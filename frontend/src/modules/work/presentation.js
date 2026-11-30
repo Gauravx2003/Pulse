@@ -40,9 +40,71 @@ export function band(value) {
   return Array.isArray(b) ? { tone: b[0] ?? '', label: b[1] ?? '' } : { tone: '', label: '' };
 }
 
-/** The signal badges of an issue: [{ tone, text }]. */
+/** The phase wait flags (change phase-dwell-time-tracker): their badge also shows the working days waited. */
+export const WAIT_FLAGS = ['Review wait', 'QA wait'];
+
+/**
+ * The signal badges of an issue: [{ tone, text }]. A Review wait or QA wait badge reads "Review wait · 2.5 d", from the
+ * issue's phase bottleneck (`phase` on list rows, `phases` in the drawer).
+ */
 export function flags(issue) {
-  return (val(issue?.flags) ?? []).map(([tone, text]) => ({ tone, text }));
+  const bottleneck = val(issue?.phase ?? issue?.phases)?.bottleneck ?? null;
+
+  return (val(issue?.flags) ?? []).map(([tone, text]) => {
+    const days = WAIT_FLAGS.includes(text) && bottleneck?.flag === text ? val(bottleneck.days) : null;
+
+    return { tone, text: days === null || days === undefined ? text : `${text} · ${Number(days).toFixed(1)} d` };
+  });
+}
+
+/**
+ * The segments of the drawer's phase bar (change phase-dwell-time-tracker, design.md decision 7), in order: Dev,
+ * Review, QA (or QA queue and Active QA when Start Time (QA) splits it) and Blocked when there is any. Each is
+ * `{ key, label, hours, days, share, current }`: `share` is its part of the bar in %, `current` marks the phase the
+ * issue is in now. Empty without status history.
+ */
+export function phaseSegments(dwell) {
+  const d = val(dwell);
+
+  if (!d?.hasHistory) {
+    return [];
+  }
+
+  const phases = d.phases ?? {};
+  const split = !!(phases.qaQueue || phases.qaActive);
+  const current = d.current?.phase ?? null;
+
+  // the current QA stint is active once Start Time (QA) has passed, which shows as active QA hours
+  const currentKey = current === 'qa' && split ? ((phases.qaActive?.hours ?? 0) > 0 ? 'qaActive' : 'qaQueue') : current;
+
+  const keys = [
+    ['dev', 'Dev'],
+    ['review', 'Review'],
+    ...(split ? [['qaQueue', 'QA queue'], ['qaActive', 'Active QA']] : [['qa', 'QA']]),
+    ['blocked', 'Blocked'],
+  ];
+
+  const rows = keys
+    .map(([key, label]) => ({ key, label, hours: phases[key]?.hours ?? 0, days: phases[key]?.days ?? 0, current: key === currentKey }))
+    .filter((r) => r.key !== 'blocked' || r.hours > 0);
+
+  const total = rows.reduce((sum, r) => sum + r.hours, 0);
+
+  return rows.map((r) => ({ ...r, share: total > 0 ? (r.hours / total) * 100 : 0 }));
+}
+
+/** "Dev 16 h · 2.0 d", the legend text of one phase segment. */
+export function phaseText(segment) {
+  return `${segment.label} ${hours(segment.hours)} · ${Number(segment.days ?? 0).toFixed(1)} d`;
+}
+
+/** The phase bar's accessible name, spelling out every value: "Phase breakdown: Dev 16 h, 2.0 working days; …". */
+export function phaseLabel(segments) {
+  const parts = segments.map(
+    (s) => `${s.label} ${hours(s.hours)}, ${Number(s.days ?? 0).toFixed(1)} working days${s.current ? ' (now)' : ''}`,
+  );
+
+  return `Phase breakdown: ${parts.join('; ')}`;
 }
 
 /** "3 working days ago", "Today", or '—'. */
@@ -83,7 +145,23 @@ export const LIVE_FILTERS = [
   { key: 'stale', label: 'Stale / not started' },
   { key: 'overdue', label: 'Overdue' },
   { key: 'review', label: 'In review' },
+  { key: 'bottlenecked', label: 'Bottlenecked' },
   { key: 'done', label: 'Done' },
+];
+
+/** Filters of the Open issues view (change jira-open-issue-flags): every open issue, whatever its sprint. */
+export const OPEN_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'overdue', label: 'Overdue' },
+  { key: 'stale', label: 'Stale' },
+  { key: 'bottlenecked', label: 'Bottlenecked' },
+  { key: 'dormant', label: 'Dormant' },
+];
+
+/** The views of Work items: the chosen period, or the person's open issues whatever the period. */
+export const VIEWS = [
+  { key: 'period', label: 'By period' },
+  { key: 'open', label: 'Open issues' },
 ];
 
 export const HISTORY_FILTERS = [
@@ -117,6 +195,72 @@ export const SOURCES = [
   { key: 'seed', label: 'Seed' },
   { key: 'jira', label: 'Jira' },
 ];
+
+/**
+ * The status an issue's badge shows: the tool's own status name when it has one ("In QA"), else Pulse's
+ * status. The tone and every filter stay on Pulse's status.
+ */
+/**
+ * Hours logged on an issue: Jira's time spent, or, when the team tracks no time in Jira, the issue's hours from
+ * its Start/End Time (intervalHours), as everywhere else in Pulse.
+ */
+export function loggedHours(issue) {
+  const spent = val(issue?.spentHours);
+
+  return spent ? spent : (val(issue?.intervalHours) ?? spent);
+}
+
+/**
+ * An issue's estimate: Jira's original estimate, or, without one, the working hours planned from Start Time (Dev)
+ * to End Time (Dev) (plannedHours, the server's split of that window).
+ */
+export function estimateHours(issue) {
+  const estimate = val(issue?.estimateHours);
+
+  return estimate ? estimate : (val(issue?.plannedHours) ?? estimate);
+}
+
+/** Whether {@link estimateHours} is the Start/End Time plan rather than Jira's estimate. */
+export function isPlanned(issue) {
+  return !val(issue?.estimateHours) && val(issue?.plannedHours) !== null && val(issue?.plannedHours) !== undefined;
+}
+
+export function statusLabel(issue) {
+  const name = val(issue?.statusName);
+
+  return typeof name === 'string' && name.trim() ? name.trim() : issue?.status ?? '';
+}
+
+/**
+ * Hover text of a status badge that shows a tool status: which Pulse status it counts as, and that it is
+ * never flagged Stale while it waits on someone else. Empty when the badge shows Pulse's own status.
+ */
+export function statusTitle(issue) {
+  const label = statusLabel(issue);
+
+  if (!issue?.status || label.toLowerCase() === issue.status.toLowerCase()) {
+    return '';
+  }
+
+  const waiting = issue.waiting ? ' · waiting on someone else, never Stale' : '';
+
+  return `Jira status · counted as ${issue.status}${waiting}`;
+}
+
+/**
+ * The unit of committed and done work: 'issues' when no issue of the sprint or period has story points (the
+ * server then counts issues), else 'SP'.
+ */
+export function deliveryUnit(m) {
+  return m?.unit === 'issues' ? 'issues' : 'SP';
+}
+
+/** Committed or done work in its unit, e.g. "12 issues" or "34 SP". */
+export function delivered(value, m) {
+  const unit = deliveryUnit(m);
+
+  return `${num(value, unit === 'issues' ? 0 : 1)} ${unit}`;
+}
 
 /** Badge of an issue's source: `{ text, tone }`; a source the list does not know shows its own name. */
 export function sourceBadge(source) {

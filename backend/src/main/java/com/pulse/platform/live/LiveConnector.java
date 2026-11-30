@@ -35,6 +35,17 @@ public interface LiveConnector extends ConnectorPort
     }
 
     /**
+     * The version of what this connector maps a tool record to. Raise it whenever a change alters the rows
+     * written for records the tool has not changed (a new column, another field read): the next sync then
+     * reads everything again instead of only what changed since the cursor, so stored rows pick up the new
+     * mapping ({@code sync_state.mapping_version}, V192).
+     */
+    default int mappingVersion()
+    {
+        return 1;
+    }
+
+    /**
      * Non-secret config fields, rendered by the generic credentials form:
      * {@code {fields: [{name, label, type, required, pattern, help, options, dependsOn}]}} with type
      * text, url, list, date, boolean or choice.

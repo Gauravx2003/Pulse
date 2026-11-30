@@ -4,6 +4,7 @@ import com.pulse.calc.core.CalcContext;
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.Formula;
 import com.pulse.calc.core.FormulaModule;
+import com.pulse.calc.core.ResultGuard;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -21,7 +22,8 @@ import java.util.UUID;
  * 3.0). The daily-update days and rules c-g come from {@code daily_updates} and
  * {@code discipline_inputs} (V250); stale tickets are the live sprint's; the PR review part of rule g
  * is the person's PR standard this month ({@code prDiscReview}), falling back to the stored value when
- * they have no PRs.
+ * they have no PRs. {@code jira: {unexcused}} feeds rule i (change jira-hygiene-and-slippage, design.md decision 7)
+ * from {@code work.jiraHygiene}; null for a person with no Jira data.
  */
 public final class DisciplineFormulas implements FormulaModule
 {
@@ -43,7 +45,7 @@ public final class DisciplineFormulas implements FormulaModule
     public List<Formula> formulas()
     {
         Set<String> topics = Set.of(DISCIPLINE, WorkloadFormulas.ISSUES, PrFormulas.PULL_REQUESTS, CalcService.PEOPLE,
-                CalcService.SPRINTS);
+                CalcService.SPRINTS, JiraHygiene.TOPIC);
 
         return List.of(Formula.of(INPUTS, Set.of("person"), topics, WorkloadFormulas.safe(DisciplineFormulas::inputs)));
     }
@@ -77,7 +79,9 @@ public final class DisciplineFormulas implements FormulaModule
             Future<Object> prs = ctx.get(PrFormulas.PERSON, new JsonObject().put("person", person.toString())
                     .put("period", "m:" + YearMonth.from(ctx.today())));
 
-            return Future.all(live, prs).map(all ->
+            Future<Object> hygiene = ctx.optional(HygieneFormulas.HYGIENE, new JsonObject().put("person", person.toString()));
+
+            return Future.all(live, prs, hygiene).map(all ->
             {
                 JsonArray updates = new JsonArray();
 
@@ -92,7 +96,12 @@ public final class DisciplineFormulas implements FormulaModule
 
                 Object comp = prs.result() instanceof JsonObject s ? s.getValue("comp") : null;
 
-                return (Object) new JsonObject()
+                // rule i (change jira-hygiene-and-slippage): the person's unexcused Jira violations, when they have Jira data
+                JsonObject jira = hygiene.result() instanceof JsonObject h && !ResultGuard.isNotApplicable(h)
+                        ? new JsonObject().put("unexcused", h.getInteger("unexcused", 0))
+                        : null;
+
+                JsonObject out = new JsonObject()
                         .put("days", updates)
                         .put("stale", stale)
                         .put("replan", new JsonArray().add(in.getInteger("replanProactive")).add(in.getInteger("replanLate")))
@@ -103,6 +112,13 @@ public final class DisciplineFormulas implements FormulaModule
                         .put("dod", in.getInteger("dod"))
                         .put("review", comp instanceof Number n ? (Object) n : in.getInteger("review"))
                         .put("standup", in.getInteger("standup"));
+
+                if (jira != null)
+                {
+                    out.put("jira", jira);
+                }
+
+                return (Object) out;
             });
         });
     }

@@ -27,3 +27,5 @@ PUT /api/v1/integrations/stub/connection {} => 400 403 403 403 403 403
 DELETE /api/v1/integrations/stub/connection => 409 403 403 403 403 403
 # Live Sync now (task 24.6): Admin only; the stub is not connected here, so the Admin gets 409 not_connected
 POST /api/v1/integrations/stub/sync => 409 403 403 403 403 403
+# Webhook secret (jira-scheduled-sync-and-webhooks 4.2): Admin only; the stub accepts no webhooks, so the Admin gets 404 and nothing is written
+POST /api/v1/integrations/stub/webhook-secret => 404 403 403 403 403 403

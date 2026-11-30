@@ -49,7 +49,7 @@ public final class SyncService
     {
         SyncLogRepository logs = new SyncLogRepository(sql);
 
-        return logs.start(logTool, triggeredBy, !connector.live()).compose(entry ->
+        return logs.start(logTool, triggeredBy, !connector.live(), SyncLogRepository.MANUAL).compose(entry ->
         {
             UUID id = UUID.fromString(entry.getString("id"));
 

@@ -7,6 +7,7 @@ import com.pulse.platform.db.ScriptCatalog;
 import com.pulse.platform.db.SqlExecutor;
 import com.pulse.platform.db.SqlScript;
 import com.pulse.platform.db.TestDb;
+import com.pulse.platform.ingest.IngestService;
 import com.pulse.platform.module.ModuleRegistry;
 import com.pulse.testsupport.RoleMatrix;
 import com.pulse.testsupport.TestApi;
@@ -223,6 +224,52 @@ class LiveIssuesTest
      * Adds a live Jira issue in the active Sprint 43, assigned to a tool account and with no stored person,
      * as the connector writes it.
      */
+    /**
+     * V291 (change jira-hygiene-and-slippage 1.1): {@code issue_events.field_id}, nullable; seed rows have none, and a
+     * live changelog item ingested with its catalogue id keeps it, while a re-read without one clears it.
+     */
+    @Test
+    void v291StoresTheFieldIdOfALiveChangelogItem() throws Exception
+    {
+        assertEquals(1, api.count("""
+                SELECT count(*) FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = 'issue_events'
+                  AND column_name = 'field_id' AND data_type = 'text' AND is_nullable = 'YES'"""));
+
+        assertEquals(0, api.count("SELECT count(*) FROM issue_events WHERE source = 'seed' AND field_id IS NOT NULL"));
+
+        live("FID-1", "fid-unmatched");
+
+        TestApi.await(new IngestService(api.sql()).ingest(fieldChange("customfield_10201")));
+
+        assertEquals("customfield_10201", api.queryOne("SELECT field_id FROM issue_events WHERE source = 'jira'"
+                + " AND external_id = 'FID-1|h1.0'").getString("field_id"));
+
+        TestApi.await(new IngestService(api.sql()).ingest(fieldChange(null)));
+
+        assertNull(api.queryOne("SELECT field_id FROM issue_events WHERE source = 'jira' AND external_id = 'FID-1|h1.0'")
+                .getString("field_id"));
+    }
+
+    private static JsonObject fieldChange(String fieldId)
+    {
+        JsonObject event = new JsonObject()
+                .put("external_id", "FID-1|h1.0")
+                .put("issue_id", new JsonObject().put(IngestService.REF, "issues").put("external_id", "FID-1"))
+                .put("occurred_at", "2026-09-21T10:00:00+05:30")
+                .put("kind", "field_change")
+                .put("field", "End Time (Dev)")
+                .put("field_id", fieldId)
+                .put("from_value", "10/Sep/26 11:00 PM")
+                .put("to_value", "17/Sep/26 11:00 PM")
+                .put("actor_name", "Person A")
+                .put("is_bot", false)
+                .put("summary", "Field “End Time (Dev)” edited");
+
+        return new JsonObject().put("source", "jira").put("entities", new JsonArray()
+                .add(new JsonObject().put("entity", "issue_events").put("records", new JsonArray().add(event))));
+    }
+
     private static void live(String key, String accountId) throws Exception
     {
         api.exec("INSERT INTO issues (key, summary, status, sprint_id, story_points, estimate_hours, remaining_hours,"

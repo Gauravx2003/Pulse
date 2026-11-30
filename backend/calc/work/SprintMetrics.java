@@ -16,7 +16,7 @@ import java.util.function.Predicate;
  * issues that went stale, with the period's time from {@link PeriodWork}. Plus the spec's reopen rate.
  *
  * <p>An issue is {@code {key, issueType, status, storyPoints, estimateHours, spentHours, cycle,
- * carriedOver, wasStale, live, reopened}}: {@code cycle} in working days from {@link #cycleDays},
+ * carriedOver, wasStale, live, reopened, devDue, devDone}}: {@code cycle} in working days from {@link #cycleDays},
  * {@code live} for an issue of the active sprint.
  */
 public final class SprintMetrics
@@ -26,10 +26,21 @@ public final class SprintMetrics
     {
     }
 
+    /** {@code unit} of {@code com} and {@code dsp}: story points, or issues when no issue has any. */
+    public static final String POINTS = "SP";
+
+    public static final String ISSUES = "issues";
+
     /**
-     * {@code {com, dsp, commit, carry, bugs, open, cyc, logged, work, cover, est, stale}}: commitment
-     * and estimate accuracy are % (null without committed points or done issues), {@code carry},
-     * {@code bugs} and {@code open} are issue keys.
+     * {@code {com, dsp, commit, unit, comSp, dspSp, issues, doneIssues, withDeadline, onTime, carry, bugs, open,
+     * cyc, logged, work, cover, est, stale}}: commitment and estimate accuracy are % (null without anything committed or done
+     * issues), {@code carry}, {@code bugs} and {@code open} are issue keys. {@code com} and {@code dsp} are
+     * story points while any issue has some; when every issue's story points are empty they are issue
+     * counts and {@code unit} is {@link #ISSUES} (a Jira without story points). {@code comSp}, {@code dspSp},
+     * {@code issues} and {@code doneIssues} keep both, so team totals pick their own unit. {@code withDeadline}
+     * counts the done issues with a Dev deadline ({@code devDue}, End Time (Dev)) and a Dev finish
+     * ({@code devDone}, handed to QA or resolved), {@code onTime} those whose Dev finished on or before the
+     * deadline day (On-time delivery, {@code WorkloadFormulas.withDevDelivery}).
      */
     public static JsonObject of(List<JsonObject> issues, JsonObject periodWork)
     {
@@ -44,6 +55,10 @@ public final class SprintMetrics
         int doneCount = 0;
 
         int stale = 0;
+
+        int withDeadline = 0;
+
+        int onTime = 0;
 
         JsonArray carry = new JsonArray();
 
@@ -70,6 +85,21 @@ public final class SprintMetrics
                 doneSpent += Workload.orZero(Workload.number(issue, "spentHours"));
 
                 doneEstimate += Workload.orZero(Workload.number(issue, "estimateHours"));
+
+                String due = day(issue.getString("devDue"));
+
+                String finished = day(issue.getString("devDone"));
+
+                if (due != null && finished != null)
+                {
+                    withDeadline++;
+
+                    // ISO dates compare as text
+                    if (finished.compareTo(due) <= 0)
+                    {
+                        onTime++;
+                    }
+                }
 
                 Double cycle = Workload.number(issue, "cycle");
 
@@ -100,14 +130,27 @@ public final class SprintMetrics
             }
         }
 
-        Integer commit = committed == 0 ? null : (int) Math.round(donePoints / committed * 100);
+        boolean byIssues = committed == 0 && !issues.isEmpty();
+
+        double com = byIssues ? issues.size() : committed;
+
+        double dsp = byIssues ? doneCount : donePoints;
+
+        Integer commit = com == 0 ? null : (int) Math.round(dsp / com * 100);
 
         Integer accuracy = doneCount == 0 || doneEstimate == 0 ? null : (int) Math.round(doneSpent / doneEstimate * 100);
 
         return new JsonObject()
-                .put("com", committed)
-                .put("dsp", donePoints)
+                .put("com", com)
+                .put("dsp", dsp)
                 .put("commit", commit)
+                .put("unit", byIssues ? ISSUES : POINTS)
+                .put("comSp", committed)
+                .put("dspSp", donePoints)
+                .put("issues", issues.size())
+                .put("doneIssues", doneCount)
+                .put("withDeadline", withDeadline)
+                .put("onTime", onTime)
                 .put("carry", carry)
                 .put("bugs", bugs)
                 .put("open", open)
@@ -223,5 +266,11 @@ public final class SprintMetrics
         int middle = sorted.size() / 2;
 
         return sorted.size() % 2 == 1 ? sorted.get(middle) : (sorted.get(middle - 1) + sorted.get(middle)) / 2;
+    }
+
+    /** The date part of an ISO date or timestamp, or null. */
+    private static String day(String value)
+    {
+        return value == null || value.length() < 10 ? null : value.substring(0, 10);
     }
 }

@@ -115,6 +115,21 @@ public final class SnapshotStore
                 + "AND superseded_at IS NULL", Tuple.of(kind, subjectKey));
     }
 
+    /** The subject keys of every live snapshot of {@code kind}, sorted. */
+    public static Future<JsonArray> liveKeys(SqlExecutor sql, String kind)
+    {
+        return sql.queryList("SELECT subject_key AS key FROM calc_snapshots WHERE kind = $1 AND superseded_at IS NULL "
+                        + "ORDER BY subject_key", Tuple.of(kind))
+                .map(rows ->
+                {
+                    JsonArray keys = new JsonArray();
+
+                    rows.forEach(r -> keys.add(((JsonObject) r).getString("key")));
+
+                    return keys;
+                });
+    }
+
     /** Every snapshot of a subject, oldest first, the superseded ones included. */
     public static Future<JsonArray> history(SqlExecutor sql, String kind, String subjectKey)
     {

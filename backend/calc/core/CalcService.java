@@ -129,7 +129,8 @@ public final class CalcService
 
                 if (type != null)
                 {
-                    invalidate(importTopic(type));
+                    // a users import changes rosters, joining dates and which person live tool accounts count for
+                    invalidate("users".equals(type) ? ALL : importTopic(type));
                 }
             }));
         }
@@ -314,6 +315,58 @@ public final class CalcService
                         inputs(period, computed, (JsonArray) people), computed, actor, reason);
             }).onSuccess(row -> invalidate(SNAPSHOTS));
         })));
+    }
+
+    /**
+     * {@link #recalculate} for every closed period that has a live snapshot, one after the other, with the
+     * same reason: after a change that alters many closed periods at once (a live connector re-mapping its
+     * history). Each replacement keeps the old snapshot as history and is audited on its own. A period that
+     * cannot be recalculated (no longer in the calendar, no formulas) is skipped and listed with its error.
+     *
+     * @return {@code {recalculated: [keys], skipped: [{key, error}], ms}}
+     */
+    public Future<JsonObject> recalculateClosed(JsonObject actor, String reason)
+    {
+        long started = System.currentTimeMillis();
+
+        return SnapshotStore.liveKeys(sql, SnapshotStore.PERIOD)
+                .compose(rows ->
+                {
+                    JsonArray recalculated = new JsonArray();
+
+                    JsonArray skipped = new JsonArray();
+
+                    Future<Void> chain = Future.succeededFuture();
+
+                    for (Object row : rows)
+                    {
+                        String key = (String) row;
+
+                        chain = chain.compose(v -> recalculate(key, actor, reason).transform(ar ->
+                        {
+                            if (ar.succeeded())
+                            {
+                                recalculated.add(key);
+                            }
+                            else
+                            {
+                                skipped.add(new JsonObject().put("key", key).put("error", String.valueOf(ar.cause().getMessage())));
+                            }
+
+                            return Future.<Void>succeededFuture();
+                        }));
+                    }
+
+                    return chain.map(v ->
+                    {
+                        log.info("Recalculated {} closed period(s), skipped {}", recalculated.size(), skipped.size());
+
+                        return new JsonObject()
+                                .put("recalculated", recalculated)
+                                .put("skipped", skipped)
+                                .put("ms", System.currentTimeMillis() - started);
+                    });
+                });
     }
 
     private Future<String> close(JsonObject period, JsonArray people, int ruleVersion)

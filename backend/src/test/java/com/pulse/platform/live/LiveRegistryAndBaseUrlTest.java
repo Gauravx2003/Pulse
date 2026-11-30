@@ -33,10 +33,11 @@ class LiveRegistryAndBaseUrlTest
             module.start(ctx);
         }
 
-        assertEquals(List.of(StubLiveConnector.TOOL), ctx.connectors().tools());
+        // the probe module also registers the webhook-capable stub (change jira-scheduled-sync-and-webhooks 4.2)
+        assertEquals(List.of(StubWebhookConnector.TOOL, StubLiveConnector.TOOL), ctx.connectors().tools());
         assertTrue(ctx.connectors().get(StubLiveConnector.TOOL).live());
 
-        JsonObject listed = ctx.connectors().list().getJsonObject(0);
+        JsonObject listed = ctx.connectors().list().getJsonObject(1);
 
         assertEquals("stub", listed.getString("tool"));
         assertEquals("stub", listed.getString("source"));

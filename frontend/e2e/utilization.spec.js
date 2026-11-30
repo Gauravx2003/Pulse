@@ -82,3 +82,95 @@ test('an Employee gets the no-access card', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
 });
+
+/**
+ * Task 3.2 (change phase-dwell-time-tracker): the Phase bottlenecks card. The seed records no status history, so
+ * `phaseBottlenecks` of GET /utilization/team is stubbed with anonymised issues (PROJ-*, Person A-D) for the live
+ * sprint and a closed month, and the drawer's GET /work/issues/PROJ-12 is stubbed too.
+ */
+const STALLED = [
+  ['PROJ-12', 'Person A', 'review', 'Review wait', 6.0, 'High'],
+  ['PROJ-14', 'Person B', 'qa', 'QA wait', 5.0, 'High'],
+  ['PROJ-15', 'Person C', 'review', 'Review wait', 4.0, 'Medium'],
+  ['PROJ-16', 'Person D', 'review', 'Review wait', 3.0, 'Medium'],
+  ['PROJ-17', 'Person A', 'qa', 'QA wait', 2.5, 'Medium'],
+].map(([key, assignee, phase, flag, days, severity]) => ({ key, summary: `Issue ${key}`, assignee, assigneeId: 'x', phase, flag, days, threshold: 2, severity }));
+
+function phaseCard(short, withHistory) {
+  const amount = (days) => ({ hours: days * 8, days });
+
+  return {
+    period: { key: 'stub', short },
+    averages: withHistory
+      ? { n: 4, phases: { dev: amount(2.0), review: amount(3.0), qa: amount(1.5), blocked: amount(0) } }
+      : { n: 0, phases: {} },
+    stalled: { items: STALLED, total: 7 },
+  };
+}
+
+async function stubPhases(page, withHistory = true) {
+  await page.route(/\/api\/v1\/utilization\/team/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+
+    await route.fulfill({ response: res, json: { ...json, phaseBottlenecks: phaseCard(json.period.short, withHistory) } });
+  });
+
+  await page.route(/\/api\/v1\/work\/issues\/PROJ-12$/, (route) =>
+    route.fulfill({
+      json: {
+        issue: { key: 'PROJ-12', summary: 'Issue PROJ-12', status: 'In Review', issueType: 'Story', source: 'jira' },
+        assignee: { name: 'Person A' },
+        flags: [['warn', 'Review wait']],
+        checks: {},
+        timeline: [],
+      },
+    }),
+  );
+}
+
+test('the Phase bottlenecks card shows the averages and the stalled issues, and a row opens the drawer', async ({ page }) => {
+  await stubPhases(page);
+  await signIn(page, DEMO.manager);
+  await page.goto('/team-utilization');
+
+  await expect(h1(page, 'Platform team · Sprint 43')).toBeVisible();
+
+  const phases = card(page, 'Phase bottlenecks · Sprint 43');
+
+  await expect(phases.getByRole('img')).toHaveAttribute('aria-label', 'Average working days per issue done, over 4 issues: Dev 2 days, Review 3 days, QA 1.5 days');
+  await expect(phases).toContainText('Based on 4 issues done with status history');
+  await expect(phases.locator('.avg-row')).toHaveCount(3);
+
+  const rows = phases.locator('tbody tr');
+
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText('PROJ-12');
+  await expect(rows.first()).toContainText('Person A');
+  await expect(rows.first()).toContainText('Review wait');
+  await expect(rows.first()).toContainText('6 d');
+  await expect(phases).toContainText('+2 more');
+  await expectNoHorizontalScroll(page);
+
+  await rows.first().click();
+
+  const drawer = page.getByRole('dialog');
+
+  await expect(drawer).toContainText('PROJ-12');
+  await expect(drawer).toContainText('Issue PROJ-12');
+});
+
+test('a closed period shows the card with its period, and "No status history" without history', async ({ page }) => {
+  await stubPhases(page, false);
+  await signIn(page, DEMO.manager);
+  await page.goto('/team-utilization');
+
+  await page.getByRole('group', { name: 'Period type' }).getByRole('button', { name: 'Month' }).click();
+  await period(page).selectOption('m:2026-09');
+
+  const phases = card(page, /^Phase bottlenecks · /);
+
+  await expect(phases).toContainText('No status history in this period');
+  await expect(phases.locator('tbody tr')).toHaveCount(5);
+  await expect(phases).toContainText('+2 more');
+});

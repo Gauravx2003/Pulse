@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
 import io.vertx.pgclient.PgConnectOptions;
+import io.vertx.pgclient.PgException;
 import io.vertx.pgclient.PgPool;
 import io.vertx.sqlclient.PoolOptions;
 import org.junit.jupiter.api.Assumptions;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Assumptions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -30,6 +32,10 @@ public final class TestDb implements AutoCloseable
     private final PgPool admin = PgPool.pool(vertx, options, new PoolOptions().setMaxSize(1));
 
     private final List<PgPool> pools = new ArrayList<>();
+
+    private static final String DEADLOCK = "40P01";
+
+    private static final int DROP_ATTEMPTS = 5;
 
     private boolean created;
 
@@ -93,11 +99,21 @@ public final class TestDb implements AutoCloseable
         return pool;
     }
 
+    /**
+     * Undeploys the verticles first (an HTTP verticle's own pool and background jobs would otherwise still
+     * query the schema while it is dropped, the cause of the occasional "deadlock detected"), closes the
+     * pools, then drops the schema, retrying a drop that still loses a deadlock.
+     */
     @Override
     public void close() throws Exception
     {
         try
         {
+            for (String id : new ArrayList<>(vertx.deploymentIDs()))
+            {
+                await(vertx.undeploy(id));
+            }
+
             for (PgPool p : pools)
             {
                 await(p.close());
@@ -105,7 +121,7 @@ public final class TestDb implements AutoCloseable
 
             if (created)
             {
-                await(admin.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE").execute());
+                dropSchema();
             }
 
             await(admin.close());
@@ -113,6 +129,30 @@ public final class TestDb implements AutoCloseable
         finally
         {
             await(vertx.close());
+        }
+    }
+
+    private void dropSchema() throws Exception
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await(admin.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE").execute());
+
+                return;
+            }
+            catch (ExecutionException e)
+            {
+                boolean deadlock = e.getCause() instanceof PgException pg && DEADLOCK.equals(pg.getSqlState());
+
+                if (!deadlock || attempt == DROP_ATTEMPTS)
+                {
+                    throw e;
+                }
+
+                Thread.sleep(200L * attempt);
+            }
         }
     }
 

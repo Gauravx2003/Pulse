@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -116,7 +117,12 @@ public final class EffortFormulas implements FormulaModule
 
             Future<Object> visits = ctx.optional("people.visitPointsByRef", new JsonObject().put("person", person.toString()));
 
-            return Future.all(work, items, visits).map(all ->
+            // a sprint period has a start, so its items tell planned from unplanned; any other period falls back
+            boolean sprint = "sprint".equals(period.getString("kind"));
+
+            Future<JsonObject> fallback = sprint ? Future.succeededFuture(null) : fallbackUnplanned(ctx, person, period);
+
+            return Future.all(work, items, visits, fallback).map(all ->
             {
                 JsonObject time = (JsonObject) work.result();
 
@@ -125,6 +131,12 @@ public final class EffortFormulas implements FormulaModule
                 List<JsonObject> list = list(items.result());
 
                 JsonObject totals = Effort.totals(list, time.getDouble("logged"), ctx.rules(), visitPoints);
+
+                if (fallback.result() != null)
+                {
+                    totals = Effort.withUnplanned(totals, fallback.result().getDouble("hours"), time.getDouble("logged"))
+                            .put("unplannedFallback", fallback.result());
+                }
 
                 JsonArray withPoints = new JsonArray();
 
@@ -513,6 +525,80 @@ public final class EffortFormulas implements FormulaModule
 
                         return (Object) out;
                     });
+        });
+    }
+
+    /**
+     * The issues a person worked on in a period, by worklogs or work intervals, with what
+     * {@link Effort#fallbackUnplanned} needs: the Jira created day (the {@code created} event) and the
+     * first day in the period the issue was reassigned to the person while In Progress or In
+     * Review (the status of the last transition before the reassignment). Their hours per day come from the
+     * person's worklogs, or, on an issue without any worklog, from the person's work intervals.
+     */
+    private static Future<JsonObject> fallbackUnplanned(CalcContext ctx, UUID person, JsonObject period)
+    {
+        LocalDate from = from(period);
+
+        LocalDate to = to(period);
+
+        Tuple range = Tuple.of(person, from, to);
+
+        String started = Effort.STARTED_STATUSES.stream().map(s -> "'" + s + "'").collect(java.util.stream.Collectors.joining(", "));
+
+        Future<JsonArray> issues = WorkSql.rows(ctx, """
+                WITH worked AS (
+                    SELECT issue_id FROM worklogs_with_person WHERE person_id = $1 AND work_date BETWEEN $2 AND $3
+                    UNION
+                    SELECT iv.issue_id FROM issue_work_intervals_with_person iv
+                    WHERE iv.person_id = $1 AND iv.starts_at IS NOT NULL
+                      AND iv.starts_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+                      AND (iv.ends_at IS NULL OR iv.ends_at > ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')))
+                SELECT i.id::text AS "issueId", i.key, i.issue_type AS "issueType",
+                       (SELECT min((c.occurred_at AT TIME ZONE 'Asia/Kolkata')::date) FROM issue_events c
+                        WHERE c.issue_id = i.id AND c.kind = 'created') AS "createdOn",
+                       (SELECT min((a.occurred_at AT TIME ZONE 'Asia/Kolkata')::date) FROM issue_events_with_actor a
+                        WHERE a.issue_id = i.id AND a.kind = 'assignee_change' AND a.to_person = $1::text AND NOT a.is_bot
+                          AND (a.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                          AND lower((SELECT t.to_value FROM issue_events t
+                                     WHERE t.issue_id = i.id AND t.kind = 'transition' AND t.occurred_at <= a.occurred_at
+                                     ORDER BY t.occurred_at DESC LIMIT 1)) IN (%s)) AS "takenOverOn"
+                FROM issues i WHERE i.id IN (SELECT issue_id FROM worked)""".formatted(started), range);
+
+        Future<JsonArray> worklogs = WorkSql.rows(ctx, """
+                SELECT issue_id::text AS "issueId", work_date AS day, sum(hours) AS hours FROM worklogs_with_person
+                WHERE person_id = $1 AND work_date BETWEEN $2 AND $3 GROUP BY issue_id, work_date""", range);
+
+        Future<JsonArray> intervals = WorkSql.rows(ctx, """
+                SELECT iv.issue_id::text AS "issueId", iv.starts_at AS "startsAt", iv.ends_at AS "endsAt"
+                FROM issue_work_intervals_with_person iv
+                WHERE iv.person_id = $1 AND iv.starts_at IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = iv.issue_id)
+                  AND iv.starts_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+                  AND (iv.ends_at IS NULL OR iv.ends_at > ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata'))""", range);
+
+        Future<WorkloadFormulas.Days> days = WorkloadFormulas.days(ctx, person);
+
+        return Future.all(issues, worklogs, intervals, days).map(all ->
+        {
+            Map<String, JsonObject> hours = new HashMap<>();
+
+            for (JsonObject w : list(worklogs.result()))
+            {
+                hours.computeIfAbsent(w.getString("issueId"), k -> new JsonObject())
+                        .put(w.getString("day"), number(w, "hours"));
+            }
+
+            Map<String, JsonArray> byIssue = new HashMap<>();
+
+            for (JsonObject iv : list(intervals.result()))
+            {
+                byIssue.computeIfAbsent(iv.getString("issueId"), k -> new JsonArray()).add(iv);
+            }
+
+            byIssue.forEach((issue, rows) -> hours.put(issue, WorkIntervals.hours(rows, from, to, days.result().person(),
+                    ctx.rules(), ctx.today(), ctx.now())));
+
+            return Effort.fallbackUnplanned(list(issues.result()), hours, from, to);
         });
     }
 

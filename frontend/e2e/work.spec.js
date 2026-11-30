@@ -62,12 +62,14 @@ test.describe('Overview', () => {
     await page.getByRole('combobox', { name: 'Period' }).selectOption('s:S42');
 
     await expect(card(page, 'Delivery · Sprint 42')).toContainText('Median cycle time');
-    await expect(card(page, 'Sprints in Sprint 42')).toContainText('Sprint 42');
+    // a single sprint would list only itself, so the sprint breakdown is for months and releases
+    await expect(card(page, 'Sprints in Sprint 42')).toHaveCount(0);
 
     await page.getByRole('group', { name: 'Period type' }).getByRole('button', { name: 'Release' }).click();
     await page.getByRole('combobox', { name: 'Period' }).selectOption('r:8.3');
 
     await expect(card(page, 'NMS 8.3 · release 8.3')).toContainText('Share of release');
+    await expect(card(page, 'Sprints in Release 8.3')).toContainText('Sprint 43');
   });
 });
 

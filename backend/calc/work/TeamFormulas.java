@@ -318,9 +318,17 @@ public final class TeamFormulas implements FormulaModule
 
             List<Future<Object>> issues = new ArrayList<>();
 
+            // the daily heatmap of a closed sprint or a month (a release spans too many days to read)
+            boolean daily = !PeriodCalendar.RELEASE.equals(p.getString("kind"));
+
+            List<Future<JsonArray>> facts = new ArrayList<>();
+
             for (JsonObject member : members)
             {
                 JsonObject withPeriod = new JsonObject().put("person", member.getString("id")).put("period", key);
+
+                facts.add(daily ? WorkloadFormulas.dayFacts(ctx, UUID.fromString(member.getString("id")), p)
+                        : Future.succeededFuture(new JsonArray()));
 
                 metrics.add(ctx.get(WorkloadFormulas.SPRINT_METRICS, withPeriod));
 
@@ -342,6 +350,8 @@ public final class TeamFormulas implements FormulaModule
             everything.addAll(utils);
 
             everything.addAll(issues);
+
+            everything.addAll(facts);
 
             everything.add(chart);
 
@@ -378,6 +388,13 @@ public final class TeamFormulas implements FormulaModule
                             .put("com", m == null ? null : m.getValue("com"))
                             .put("dsp", m == null ? null : m.getValue("dsp"))
                             .put("commit", m == null ? null : m.getValue("commit"))
+                            .put("unit", m == null ? SprintMetrics.POINTS : m.getString("unit", SprintMetrics.POINTS))
+                            .put("comSp", m == null ? null : m.getValue("comSp"))
+                            .put("dspSp", m == null ? null : m.getValue("dspSp"))
+                            .put("issuesCommitted", m == null ? null : m.getValue("issues"))
+                            .put("doneIssues", m == null ? null : m.getValue("doneIssues"))
+                            .put("onTime", m == null ? null : m.getValue("onTime"))
+                            .put("withDeadline", m == null ? null : m.getValue("withDeadline"))
                             .put("carry", m == null ? 0 : m.getJsonArray("carry", new JsonArray()).size())
                             .put("logged", m == null ? null : m.getValue("logged"))
                             .put("work", m == null ? null : m.getValue("work"))
@@ -403,11 +420,46 @@ public final class TeamFormulas implements FormulaModule
                             .put("storyPointsDone", row.getValue("dsp"))
                             .put("committed", row.getValue("com"))
                             .put("commitment", row.getValue("commit"))
+                            .put("unit", row.getString("unit"))
+                            .put("onTime", row.getValue("onTime"))
+                            .put("withDeadline", row.getValue("withDeadline"))
                             .put("carriedOver", row.getInteger("carry"))
                             .put("logged", row.getValue("logged"))
                             .put("utilization", util)
                             .put("band", Workload.band(util, rules))
                             .put("newJoiner", row.getBoolean("newJoiner")));
+                }
+
+                JsonArray heatRows = new JsonArray();
+
+                JsonArray heatDays = new JsonArray();
+
+                if (daily)
+                {
+                    Map<String, Integer> index = new HashMap<>();
+
+                    for (int i = 0; i < members.size(); i++)
+                    {
+                        index.put(members.get(i).getString("id"), i);
+                    }
+
+                    for (JsonObject row : TeamViews.byUtilization(rows))
+                    {
+                        JsonArray cells = TeamViews.periodHeatmapRow(facts.get(index.get(row.getString("id"))).result(),
+                                ctx.today(), rules);
+
+                        if (heatDays.isEmpty())
+                        {
+                            cells.forEach(cell -> heatDays.add(((JsonObject) cell).getString("date")));
+                        }
+
+                        heatRows.add(new JsonObject()
+                                .put("id", row.getString("id"))
+                                .put("name", row.getString("name"))
+                                .put("cells", cells)
+                                .put("now", (int) Math.round(row.getDouble("util")))
+                                .put("onboarding", false));
+                    }
                 }
 
                 JsonObject card = object(release.result());
@@ -427,7 +479,11 @@ public final class TeamFormulas implements FormulaModule
                         .put("kpis", kpis)
                         .put("people", table)
                         .put("release", card)
-                        .put("sprints", chart.result());
+                        .put("sprints", chart.result())
+                        .put("heatmap", daily ? new JsonObject()
+                                .put("days", heatDays)
+                                .put("today", ctx.today().toString())
+                                .put("rows", heatRows) : null);
             });
         });
     }

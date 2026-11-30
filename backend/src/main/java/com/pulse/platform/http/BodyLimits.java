@@ -25,9 +25,22 @@ public final class BodyLimits implements Handler<RoutingContext>
                 .setDeleteUploadedFilesOnEnd(true);
     }
 
+    /**
+     * Paths that read their own body with their own limit, after their own checks: the public webhook
+     * receiver rate-limits first and then caps the body at 2 MB (change jira-scheduled-sync-and-webhooks 4.3).
+     */
+    public static final String OWN_BODY_PREFIX = "/api/v1/webhooks/";
+
     @Override
     public void handle(RoutingContext ctx)
     {
+        if (ctx.request().path().startsWith(OWN_BODY_PREFIX))
+        {
+            ctx.next();
+
+            return;
+        }
+
         String type = ctx.request().getHeader("Content-Type");
 
         boolean isUpload = type != null && (type.toLowerCase().startsWith("multipart/form-data")

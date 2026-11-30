@@ -16,6 +16,12 @@ public final class WorkThresholds
     /** Stale issues of one person from which the Action center raises a Medium item. */
     public static final int STALE_ITEMS = 2;
 
+    /**
+     * A Review wait or QA wait past this many times its threshold ({@code reviewWaitAlertDays},
+     * {@code qaWaitAlertDays}) is High, not Medium (change phase-dwell-time-tracker, design.md decision 9).
+     */
+    public static final int PHASE_WAIT_HIGH = 2;
+
     /** PR compliance under this share of the month is danger; from it up to rule {@code prTarget}, accent. */
     public static final int PR_COMPLIANCE_LOW = 70;
 
@@ -47,7 +53,7 @@ public final class WorkThresholds
     /**
      * The {@code work.thresholds} result under a rule set.
      *
-     * @return {@code {staleItems, oneOnOneOverdueDays, pulse: {lowMood, highWorkload}, tones: {mood,
+     * @return {@code {staleItems, oneOnOneOverdueDays, phaseWaitHigh, pulse: {lowMood, highWorkload}, tones: {mood,
      *         workload, teamMood, teamWorkload, forecastFit, coverage, prCompliance}}}
      */
     public static JsonObject json(JsonObject rules)
@@ -55,6 +61,7 @@ public final class WorkThresholds
         return new JsonObject()
                 .put("staleItems", STALE_ITEMS)
                 .put("oneOnOneOverdueDays", ActionCenter.ONE_ON_ONE_DAYS)
+                .put("phaseWaitHigh", PHASE_WAIT_HIGH)
                 .put("pulse", new JsonObject().put("lowMood", ActionCenter.LOW_MOOD).put("highWorkload", ActionCenter.HIGH_WORKLOAD))
                 .put("tones", new JsonObject()
                         .put("mood", MOOD_TONES.copy())

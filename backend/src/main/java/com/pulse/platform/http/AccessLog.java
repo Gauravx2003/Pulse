@@ -23,6 +23,9 @@ public final class AccessLog implements Handler<RoutingContext>
     private static final Pattern ID_SEGMENT = Pattern.compile(
             "/(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|(?=[^/]*\\d)[A-Za-z0-9_-]{20,})(?=/|$)");
 
+    /** {@code /api/v1/webhooks/<tool>/<token>} (change jira-scheduled-sync-and-webhooks 4.3). */
+    private static final Pattern WEBHOOK_TOKEN = Pattern.compile("^(/api/v1/webhooks/[^/]*)/[^/]+");
+
     @Override
     public void handle(RoutingContext ctx)
     {
@@ -52,7 +55,7 @@ public final class AccessLog implements Handler<RoutingContext>
 
     /**
      * {@code path} with UUIDs and long opaque tokens (20+ URL-safe characters with a digit) replaced by
-     * {@code :id}; route words such as {@code 360} or {@code v1} stay, so a log line never
+     * {@code :id}, and the webhook token by {@code :token}; route words such as {@code 360} or {@code v1} stay, so a log line never
      * names a record. Also used by {@link FailureHandler} for its error line.
      */
     public static String safePath(String path)
@@ -62,6 +65,9 @@ public final class AccessLog implements Handler<RoutingContext>
             return "-";
         }
 
-        return ID_SEGMENT.matcher(path).replaceAll("/:id");
+        // the webhook URL's last segment is the tool's webhook secret: always hidden, whatever it looks like
+        String hidden = WEBHOOK_TOKEN.matcher(path).replaceFirst("$1/:token");
+
+        return ID_SEGMENT.matcher(hidden).replaceAll("/:id");
     }
 }

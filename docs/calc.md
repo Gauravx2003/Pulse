@@ -116,6 +116,7 @@ no data).
 | `people.cultureInputs` | person, period (quarter) | the same, for the people-measured parameters: `office_presence`, `customer_visit_rating`, `training_rating`, `kudos_received`, `incidents_handled` (done incident extra-mile items + reported Escalation visits) — registered by Track 3, oracle-checked | `core.cultureData` |
 | `work.extraMileItems` | person, period (quarter) | `[{state, points, values}]` | `core.culture` (bonus) |
 | `work.disciplineInputs` | person | `{days, stale, replan, status, block, logSame, bulk, dod, review, standup}`, as `Discipline.metrics` | `core.discipline` |
+| `work.jiraHygiene` | person | `{window, counts: {rule: {open, flagged, legit, ignored}}, unexcused, items, slippage: {issues, pushes, late, silent}}` from the stored hygiene pass (`jira_violations`, `issue_slippage`), detected rows in `hygiene.windowDays`; null with no Jira data — registered in `calc/work/HygieneFormulas`, invalidated by `work.hygiene` | `core.discipline` (rule i), the Jira violations section, the Action Center |
 | `people.attendanceDiscipline` | person | `{score, absent}` from `Attendance.stats` for the quarter | `core.discipline` (rule h) |
 | `people.visitDays` | person | `[{from, to, hours}]` — the person's customer visits; `hours` a day = reported on-site hours over the visit's days (half hours), 8 before the report — registered by visits | capacity (`WorkingDays` person `visits`) |
 | `people.visitPointsByRef` | person | `{"VIS-101": 2.5}` — each visit's points total by reference (seed external id, else visit id) — registered by visits | extra-mile visit items (`calc/work` effort) |
@@ -164,7 +165,7 @@ read through CalcService:
 | Formula | Class | Returns |
 |---|---|---|
 | `core.thresholds {}` | `calc/core/CoreThresholds` | `{newJoinerMonths, index: {exceeds, meets}, attendance: {shortNoticeDays, officePct, lateExcess, uploadDueDays}, tones: {score}}` |
-| `work.thresholds {}` | `calc/work/WorkThresholds` | `{staleItems, oneOnOneOverdueDays, pulse: {lowMood, highWorkload}, tones: {mood, workload, teamMood, teamWorkload, forecastFit, coverage, prCompliance}}`; `prCompliance` starts at rule `prTarget` |
+| `work.thresholds {}` | `calc/work/WorkThresholds` | `{staleItems, oneOnOneOverdueDays, phaseWaitHigh, pulse: {lowMood, highWorkload}, tones: {mood, workload, teamMood, teamWorkload, forecastFit, coverage, prCompliance}}`; `prCompliance` starts at rule `prTarget` |
 | `people.thresholds {}` | `calc/people/PeopleThresholds` | `{trainingWeeklyHours}` |
 
 A **tone band list** is `[{min, tone}]`, highest `min` first. A value takes the tone of the first band
@@ -186,3 +187,61 @@ period}` gives the Effort team totals and unplanned share, and `Appraisal.newCtc
 
 `RuleEditMovesScreensTest` checks that an Admin edit of `staleDays`, `d4`/`d5` and `prTarget` moves
 Overview, the Discipline panel and Progress.
+
+## 9. Phase dwell (change phase-dwell-time-tracker)
+
+`calc/work/PhaseDwell` works out where an issue spent its working time between Dev, Review and QA, from
+its status transitions (`issue_events`, `kind = 'transition'`, `field = 'status'`). `work.phaseDwell
+{issue}` returns one issue's result. `work.liveSprint`, `work.liveIssues`, `work.openIssues` and
+`work.issue` put the same result on each issue as `phase`, through `PhaseDwell.withPhase`, before
+`Workload.flags` reads it.
+
+**Phases of a status name.** Rules apply in this order, ignoring case:
+
+1. The name contains "review" → **Review** (the same rule as `JiraMapper.status`).
+2. The name is in `PhaseDwell.QA_STATUSES` (`in qa`) → **QA**. On-time delivery reads the same list.
+3. The name is a Waiting status → **Blocked**. That is either a name some issue holds today with
+   `waiting = true`, or a connector default (Waiting, Blocked).
+4. Some issue holds the name today with Pulse status In Progress → **Dev**.
+5. Anything else → no phase. This covers To Do and Done names, and names no issue holds today.
+
+Transitions carry names only, so rules 3 and 4 read how the connector categorised each name
+(`issues_with_assignee.status_name`, `status`, `waiting`).
+
+**Stints.** Each transition starts a stint in its `to_value`. The first transition's `from_value`
+covers the time from the `created` event. The last stint of an open issue runs to now.
+
+**Working time on the company calendar.** Each stint is counted by `WorkIntervals.hours` inside the
+working-day window (`workday.start`–`workday.end`), on weekdays that are not company holidays. The
+assignee's leave does not count: a wait on a reviewer or QA does not stop when the assignee is away.
+The `dayHours` cap does not apply. A day is the length of the window, and days are hours divided by
+it.
+
+**QA split (time tracking limit).** With Start Time (QA), the start of the issue's `qa` work interval,
+each QA stint is cut there into `qaQueue` (before) and `qaActive` (from it on). The connector writes
+that interval only for issues **without Jira time tracking** (V295), so an issue with time tracking
+shows undivided QA.
+
+**No status history.** An issue with no status transition has `hasHistory: false` and no phase times.
+Times are never guessed from `started_on` or `resolved_on`. A demo seed issue has only a synthetic
+"Status → In Progress" transition, so it never has a Review or QA stint.
+
+**Flags.** An open issue whose current stint is in Review for more than rule `reviewWaitAlertDays`
+working days is flagged **Review wait**. One in QA for more than `qaWaitAlertDays` is flagged **QA
+wait**. Both rules default to 2 and range from 1 to 10. Earlier stints do not count. The flag is
+`High` past `WorkThresholds.PHASE_WAIT_HIGH` (2) times its threshold, else `Medium`. A Done or Dormant
+issue is never flagged.
+
+An In Review issue whose current stint is a recorded review stint is not Stale: it is judged by
+Review wait instead. A seed In Review issue has no review stint, so it stays stalable.
+
+```json
+{"hasHistory": true,
+ "phases": {"dev": {"hours": 8.0, "days": 1.0}, "review": {...}, "qa": {...}, "blocked": {...},
+            "qaQueue": {...}, "qaActive": {...}},
+ "current": {"phase": "review", "since": "2026-11-24T15:10:00+05:30", "hours": 20.0, "days": 2.5},
+ "bottleneck": {"flag": "Review wait", "days": 2.5, "threshold": 2, "severity": "Medium"}}
+```
+
+`qaQueue` and `qaActive` are present only when there is a split. `current` is null when the last stint
+has no phase, and `bottleneck` is null when no flag applies.

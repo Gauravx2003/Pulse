@@ -2,6 +2,7 @@ package com.pulse.platform.accounts;
 
 import com.pulse.platform.db.BaseRepository;
 import com.pulse.platform.db.ListQuery;
+import com.pulse.platform.policy.PolicyService;
 import com.pulse.platform.db.SqlExecutor;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
@@ -109,6 +110,46 @@ public final class ExternalAccountRepository extends BaseRepository
                                                                  OR ev.to_value IN (e.old_id, e.old_login, e.old_name))))
                     RETURNING ev.id
                 )""");
+    }
+
+    /**
+     * Moves each person's joining date back to the first day of their live activity: the earliest work
+     * interval start, worklog day or own (non-bot) issue event, in the company's time zone, of the accounts
+     * linked to them. Only a date that is empty or later than that day changes; a person with no live
+     * activity keeps theirs. Every day before the joining date counts as "not here yet" in work figures,
+     * so a profile created on the import day would otherwise hide all the history a link brings.
+     * {@code $1} person ids, {@code $2} time zone.
+     */
+    private static final String PULL_BACK_JOINED_ON = """
+            WITH first AS (
+                SELECT p.id, least(
+                    (SELECT min(timezone($2, w.starts_at))::date FROM issue_work_intervals_with_person w WHERE w.person_id = p.id),
+                    (SELECT min(w.work_date) FROM worklogs_with_person w WHERE w.person_id = p.id),
+                    (SELECT min(timezone($2, e.occurred_at))::date FROM issue_events_with_actor e
+                     WHERE e.actor_id = p.id AND NOT e.is_bot)) AS d
+                FROM people p WHERE p.id = ANY($1)
+            )
+            UPDATE people p SET joined_on = f.d, updated_at = now(), version = p.version + 1
+            FROM first f
+            WHERE p.id = f.id AND f.d IS NOT NULL AND (p.joined_on IS NULL OR p.joined_on > f.d)
+            """;
+
+    /** Whether the live read views {@link #PULL_BACK_JOINED_ON} reads exist (the work module creates them, V290-V299). */
+    private static final String LIVE_VIEWS = "SELECT to_regclass('issue_work_intervals_with_person') IS NOT NULL "
+            + "AND to_regclass('worklogs_with_person') IS NOT NULL "
+            + "AND to_regclass('issue_events_with_actor') IS NOT NULL AS ready";
+
+    /**
+     * {@link #PULL_BACK_JOINED_ON} for these people on {@code sql}; resolves to the number of profiles moved,
+     * 0 without the work module's live views (no live activity to read).
+     */
+    public static Future<Integer> pullBackJoinedOn(SqlExecutor sql, UUID... personIds)
+    {
+        ExternalAccountRepository repo = new ExternalAccountRepository(sql);
+
+        return repo.queryOne(LIVE_VIEWS, Tuple.tuple()).compose(row -> row == null || !row.getBoolean("ready", false)
+                ? Future.succeededFuture(0)
+                : repo.execute(PULL_BACK_JOINED_ON, Tuple.of(personIds, PolicyService.ZONE.getId())));
     }
 
     public ExternalAccountRepository(SqlExecutor sql)

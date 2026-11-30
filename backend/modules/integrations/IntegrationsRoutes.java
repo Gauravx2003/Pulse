@@ -40,6 +40,7 @@ import java.util.function.Supplier;
  * PUT    /:tool/connection            {config, secret, expiresAt?, proof}: save, only with a passing test's proof
  * DELETE /:tool/connection            disconnect: delete the secret, keep every ingested row
  * POST   /:tool/sync                  live Sync now: {sync, tile}; 409 while a sync of the tool runs (task 24.6)
+ * POST   /:tool/webhook-secret        generate or regenerate the webhook secret: {url, last4}, the URL only here
  * </pre>
  * The {@code /:tool/...} routes answer only for tools with a registered live connector (404 otherwise);
  * seeded tools keep the {@code /tools/:tool/...} routes.
@@ -157,6 +158,14 @@ final class IntegrationsRoutes
 
         // live Sync now (task 24.6); /tools/:tool/sync also runs the live sync for a live tool
         router.post("/:tool/sync").handler(policy.requires(PERMISSION)).handler(this::liveSyncNow);
+
+        // webhook secret (change jira-scheduled-sync-and-webhooks task 4.2); the URL is shown once
+        router.post("/:tool/webhook-secret").handler(policy.requires(PERMISSION)).handler(this::webhookSecret);
+    }
+
+    private void webhookSecret(RoutingContext rc)
+    {
+        reply(rc, () -> live.webhookSecret(PolicyService.user(rc), rc.pathParam("tool")));
     }
 
     private void liveConnection(RoutingContext rc)

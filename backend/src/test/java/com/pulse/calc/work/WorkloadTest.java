@@ -74,6 +74,134 @@ class WorkloadTest
                 .anyMatch(f -> "Stale".equals(((JsonArray) f).getString(1))));
     }
 
+    /**
+     * Change phase-dwell-time-tracker 1.5, spec work/work-items "Waiting on a reviewer": PROJ-1 (Person A) moved
+     * to Code Review on Wednesday 23 Sep at 10:00 and nothing happened since; by Monday 28 Sep at 10:00 that is 3
+     * working days in review and 3 idle working days. It is judged by Review wait, not Stale.
+     */
+    @Test
+    void anIssueWaitingOnAReviewerIsReviewWaitNotStale()
+    {
+        JsonArray events = new JsonArray()
+                .add(new JsonObject().put("kind", "created").put("occurredAt", "2026-09-21T10:00:00+05:30"))
+                .add(transition("2026-09-21T11:00:00+05:30", "To Do", "In Progress"))
+                .add(transition("2026-09-23T10:00:00+05:30", "In Progress", "Code Review"));
+
+        JsonObject names = PhaseDwell.nameMap(new JsonArray()
+                .add(new JsonObject().put("name", "in progress").put("status", "In Progress").put("waiting", false)));
+
+        LocalDate monday = LocalDate.parse("2026-09-28");
+
+        JsonObject dwell = PhaseDwell.dwell(PhaseDwell.stints(events, names), null, WORKING, RULES, monday,
+                java.time.OffsetDateTime.parse("2026-09-28T10:00:00+05:30").toInstant());
+
+        JsonObject rules = RULES.copy().put("reviewWaitAlertDays", 2);
+
+        dwell.put("bottleneck", PhaseDwell.bottleneck(dwell, "In Review", false, rules));
+
+        JsonObject issue = new JsonObject().put("key", "PROJ-1").put("status", "In Review")
+                .put("lastActivity", "2026-09-23T10:00").put("phase", dwell);
+
+        JsonArray flags = Workload.flags(issue, monday, rules, 10, WORKING);
+
+        assertFalse(hasFlag(flags, "Stale"), flags.encode());
+        assertTrue(hasFlag(flags, "Review wait"), flags.encode());
+        assertFalse(Workload.checks(issue, monday, rules, WORKING).getBoolean("stale"), "the drawer agrees");
+
+        // the same issue without its phase is Stale, as before the change
+        assertTrue(hasFlag(Workload.flags(issue.copy().put("phase", null), monday, rules, 10, WORKING), "Stale"));
+    }
+
+    /**
+     * Spec work/work-items "Review with no recorded entry": a seed issue In Review whose only transition is its
+     * "Status → In Progress" event, idle for 3 working days, is Stale as before and has no Review wait.
+     */
+    @Test
+    void aReviewWithNoRecordedEntryStaysStalable()
+    {
+        JsonArray events = new JsonArray().add(transition("2026-09-21T10:00:00+05:30", null, "In Progress"));
+
+        JsonObject names = PhaseDwell.nameMap(new JsonArray()
+                .add(new JsonObject().put("name", "in progress").put("status", "In Progress").put("waiting", false)));
+
+        LocalDate monday = LocalDate.parse("2026-09-28");
+
+        JsonObject dwell = PhaseDwell.dwell(PhaseDwell.stints(events, names), null, WORKING, RULES, monday,
+                java.time.OffsetDateTime.parse("2026-09-28T10:00:00+05:30").toInstant());
+
+        dwell.put("bottleneck", PhaseDwell.bottleneck(dwell, "In Review", false, RULES));
+
+        JsonObject issue = new JsonObject().put("key", "PROJ-2").put("status", "In Review")
+                .put("lastActivity", "2026-09-23T10:00").put("phase", dwell);
+
+        JsonArray flags = Workload.flags(issue, monday, RULES, 10, WORKING);
+
+        assertTrue(hasFlag(flags, "Stale"), flags.encode());
+        assertFalse(hasFlag(flags, "Review wait"), flags.encode());
+    }
+
+    private static JsonObject transition(String at, String from, String to)
+    {
+        return new JsonObject().put("kind", "transition").put("occurredAt", at).put("fromValue", from).put("toValue", to);
+    }
+
+    @Test
+    void anIssueWaitingOnSomeoneElseIsNeverStale()
+    {
+        // idle since Monday 21 Sep: 5 working days by Monday 28 Sep, so Stale unless it waits on QA
+        JsonObject issue = new JsonObject().put("key", "PLAT-3").put("status", "In Progress")
+                .put("lastActivity", "2026-09-21T10:00").put("startedOn", "2026-09-21");
+
+        LocalDate today = LocalDate.parse("2026-09-28");
+
+        assertTrue(hasFlag(Workload.flags(issue, today, RULES, 10, WORKING), "Stale"));
+        assertTrue(Workload.checks(issue, today, RULES, WORKING).getBoolean("stale"));
+
+        JsonObject inQa = issue.copy().put("waiting", true);
+
+        assertFalse(hasFlag(Workload.flags(inQa, today, RULES, 10, WORKING), "Stale"));
+        assertFalse(Workload.checks(inQa, today, RULES, WORKING).getBoolean("stale"));
+        assertEquals(5, Workload.checks(inQa, today, RULES, WORKING).getInteger("idleDays"), "idle days are still shown");
+    }
+
+    @Test
+    void aBlockedIssueIsNeverNotStarted()
+    {
+        JsonObject issue = new JsonObject().put("key", "PLAT-5").put("status", "To Do").put("lastActivity", "2026-09-21");
+
+        LocalDate today = LocalDate.parse("2026-09-28");
+
+        assertTrue(hasFlag(Workload.flags(issue, today, RULES, 60, WORKING), "Not started"));
+        assertFalse(hasFlag(Workload.flags(issue.copy().put("waiting", true), today, RULES, 60, WORKING), "Not started"));
+    }
+
+    @Test
+    void lowLoggedTimeCountsWorkIntervalsWhenNoTimeIsSpent()
+    {
+        // 6 working days in progress at 6 h focus: 27 h expected; nothing in Jira's time spent
+        JsonObject issue = new JsonObject().put("key", "PLAT-4").put("status", "In Progress")
+                .put("lastActivity", "2026-09-28").put("startedOn", "2026-09-21").put("spentHours", 0);
+
+        LocalDate today = LocalDate.parse("2026-09-28");
+
+        assertTrue(hasFlag(Workload.flags(issue, today, RULES, 10, WORKING), "Low logged time"));
+
+        JsonObject intervals = issue.copy().put("intervalHours", 40);
+
+        assertFalse(hasFlag(Workload.flags(intervals, today, RULES, 10, WORKING), "Low logged time"));
+        assertEquals(40.0 / 27, Workload.checks(intervals, today, RULES, WORKING).getDouble("loggedShare"), 1e-9);
+
+        // time spent in Jira wins over intervals
+        JsonObject spent = intervals.copy().put("spentHours", 2);
+
+        assertTrue(hasFlag(Workload.flags(spent, today, RULES, 10, WORKING), "Low logged time"));
+    }
+
+    private static boolean hasFlag(JsonArray flags, String label)
+    {
+        return flags.stream().anyMatch(f -> label.equals(((JsonArray) f).getString(1)));
+    }
+
     @Test
     void drawerChecksFollowTheSpec()
     {

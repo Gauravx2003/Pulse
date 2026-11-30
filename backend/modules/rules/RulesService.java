@@ -2,6 +2,7 @@ package com.pulse.modules.rules;
 
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.RuleCatalogue;
+import com.pulse.calc.core.SnapshotStore;
 import com.pulse.platform.audit.AuditEvents;
 import com.pulse.platform.audit.AuditService;
 import com.pulse.platform.db.SqlExecutor;
@@ -132,6 +133,48 @@ final class RulesService
     }
 
     /** What Reset defaults would change for the caller: {@code {version, changes, items}}. */
+    // ------------------------------------------------------------------ closed periods
+
+    /**
+     * {@code {sprints, quarters}}: how many closed periods hold a frozen snapshot, for the confirmation of
+     * {@link #recalculateClosed}.
+     */
+    Future<JsonObject> closedPeriods()
+    {
+        return SnapshotStore.liveKeys(ctx.sql(), SnapshotStore.PERIOD).map(keys ->
+        {
+            long quarters = keys.stream().filter(k -> String.valueOf(k).startsWith("q:")).count();
+
+            return new JsonObject().put("sprints", keys.size() - quarters).put("quarters", quarters);
+        });
+    }
+
+    /**
+     * Recalculates every frozen closed sprint and quarter with today's data and rules ({@link
+     * CalcService#recalculateClosed}): after a live connector re-read its history with a new mapping, the
+     * periods frozen from the old rows show the corrected numbers. Each replacement is audited with
+     * {@code reason}; the old snapshots stay as history. Resolves to {@code {recalculated, skipped, ms}}
+     * with {@code recalculated} a count.
+     */
+    Future<JsonObject> recalculateClosed(JsonObject user, String reason)
+    {
+        String trimmed = reason == null ? "" : reason.strip();
+
+        if (trimmed.length() < SnapshotStore.MIN_REASON)
+        {
+            return Future.failedFuture(ApiException.unprocessable("invalid_field",
+                    "Say why, in at least " + SnapshotStore.MIN_REASON + " characters: it is kept in the audit log.").field("reason"));
+        }
+
+        if (ctx.calc() == null)
+        {
+            return Future.failedFuture(ApiException.conflict("calc_unavailable", "Calculations are not running."));
+        }
+
+        return ctx.calc().recalculateClosed(user, trimmed).map(result -> result.copy()
+                .put("recalculated", result.getJsonArray("recalculated").size()));
+    }
+
     Future<JsonObject> resetPreview(JsonObject user)
     {
         return current(new RulesRepository(ctx.sql())).map(current ->

@@ -102,3 +102,8 @@
 .cv-h3 {
   margin: var(--space-4) 0 var(--space-2);
 }
+
+/* the Jira violations section inside the Discipline panel (change jira-hygiene-and-slippage) */
+.cv-jira {
+  margin-top: var(--space-4);
+}

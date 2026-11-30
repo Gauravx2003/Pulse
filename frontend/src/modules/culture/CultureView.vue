@@ -40,6 +40,7 @@
         :weight="weights?.[index]"
         :can-override="page.canOverride"
         :person-name="page.person?.name ?? ''"
+        :person-id="personId"
         @override="overrideOpen = true"
         @clear="clearOpen = true"
       />

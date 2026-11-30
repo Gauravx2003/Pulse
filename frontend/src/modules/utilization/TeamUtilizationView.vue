@@ -4,7 +4,8 @@
 // rebalance suggestion, four KPIs, the daily heatmap and the people table; a closed sprint, month or
 // release shows the history KPIs, the people of the period, team utilization by sprint and the release
 // card. Every number and band comes from GET /utilization/team; a row opens that person's Overview.
-// The live sprint also lists the live Jira issues that count for no person (task 25.3).
+// The live sprint also lists the live Jira issues that count for no person (task 25.3). Both layouts show the
+// Phase bottlenecks card (change phase-dwell-time-tracker task 3.2), whose stalled rows open the Issue drawer.
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
@@ -14,7 +15,9 @@ import { setPerson } from '@/shell/person.js';
 import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints, showToast } from '@/ui/index.js';
-import { band, hours, initials, num, pct, toolUrl, val } from '../work/presentation.js';
+import IssueDrawer from '../work/IssueDrawer.vue';
+import { band, delivered, deliveryUnit, hours, initials, num, pct, toolUrl, val } from '../work/presentation.js';
+import PhaseBottlenecksCard from './PhaseBottlenecksCard.vue';
 
 const LIVE_COLUMNS = [
   { key: 'person', label: 'Person' },
@@ -31,7 +34,7 @@ const LIVE_COLUMNS = [
 const CLOSED_COLUMNS = [
   { key: 'person', label: 'Person' },
   { key: 'issues', label: 'Issues done', num: true },
-  { key: 'sp', label: 'SP done / committed', num: true },
+  { key: 'sp', label: 'Done / committed', num: true },
   { key: 'commitment', label: 'Commitment', num: true },
   { key: 'carried', label: 'Carried over', num: true },
   { key: 'logged', label: 'Hours logged', num: true },
@@ -47,6 +50,9 @@ const LEGEND = [
   { band: 'danger', label: 'Critical' },
   { label: 'Leave, visit, training or not joined yet' },
 ];
+
+// closed periods have no Training cells: onboarding is a state of today, not of a past day
+const HISTORY_LEGEND = [...LEGEND.slice(0, 5), { label: 'Leave, visit or not joined yet' }];
 
 const router = useRouter();
 const { key: periodKey, periods, kinds } = useSharedPeriod(['sprint', 'month', 'release']);
@@ -117,6 +123,10 @@ const UNASSIGNED_COLUMNS = [
 
 const release = computed(() => val(data.value?.release));
 
+const phaseBottlenecks = computed(() => val(data.value?.phaseBottlenecks));
+
+const drawerKey = ref(null);
+
 const title = computed(() => `${data.value?.team?.name ? `${data.value.team.name} team` : 'Team'} · ${data.value?.period?.short ?? ''}`);
 
 const caption = computed(() => {
@@ -173,13 +183,34 @@ const liveRows = computed(() =>
   })),
 );
 
+// Counted in issues, Done / committed would repeat Issues done: On-time says something else (as on the
+// Employee overview: Dev done by End Time (Dev), of the done issues that had one)
+const closedColumns = computed(() =>
+  deliveryUnit(kpis.value) === 'SP'
+    ? CLOSED_COLUMNS
+    : CLOSED_COLUMNS.map((c) => (c.key === 'sp' ? { key: 'onTime', label: 'On-time', num: true } : c)),
+);
+
+function onTimeCell(p) {
+  const withDeadline = val(p.withDeadline) ?? 0;
+
+  if (!withDeadline) {
+    return '—';
+  }
+
+  const onTime = val(p.onTime) ?? 0;
+
+  return `${num(onTime, 0)} / ${num(withDeadline, 0)} · ${Math.round((onTime / withDeadline) * 100)}%`;
+}
+
 const closedRows = computed(() =>
   (data.value?.people ?? []).map((p) => ({
     id: p.id,
     person: p.name,
     initials: initials(p.name),
     issues: `${num(p.issuesDone, 0)} / ${num(p.issues, 0)}`,
-    sp: `${num(p.storyPointsDone)} / ${num(p.committed)}`,
+    sp: `${num(p.storyPointsDone, deliveryUnit(p) === 'SP' ? 1 : 0)} / ${delivered(p.committed, p)}`,
+    onTime: onTimeCell(p),
     commitment: pct(p.commitment),
     carried: num(p.carriedOver, 0),
     logged: hours(p.logged),
@@ -344,6 +375,8 @@ function reassign() {
             <template #cell-status="{ row }"><Badge :text="row.status" :tone="statusTone(row.status)" /></template>
           </PlTable>
         </PlCard>
+
+        <PhaseBottlenecksCard v-if="phaseBottlenecks" :card="phaseBottlenecks" @open="drawerKey = $event" />
       </template>
 
       <!-- closed sprint, month or release -->
@@ -358,9 +391,9 @@ function reassign() {
             :badge-tone="teamBand.tone"
           />
           <StatTile
-            eyebrow="Story points done"
-            :value="num(kpis.storyPointsDone)"
-            :unit="`/ ${num(kpis.committed)}`"
+            :eyebrow="deliveryUnit(kpis) === 'SP' ? 'Story points done' : 'Issues done'"
+            :value="num(kpis.storyPointsDone, deliveryUnit(kpis) === 'SP' ? 1 : 0)"
+            :unit="`/ ${num(kpis.committed, deliveryUnit(kpis) === 'SP' ? 1 : 0)}`"
             :foot="val(kpis.commitment) !== null ? `${pct(kpis.commitment)} of commitment` : 'Nothing committed'"
           />
           <StatTile eyebrow="Carried over" :value="num(kpis.carriedOver, 0)" foot="issues" />
@@ -372,6 +405,18 @@ function reassign() {
           />
           <StatTile eyebrow="Under-used" :value="num((kpis.under ?? []).length, 0)" :foot="names(kpis.under)" />
         </PlKpiRow>
+
+        <!-- an addition to the prototype: the daily load of a closed sprint or a month (not a release) -->
+        <div v-if="heatmap.rows.length" class="heat-scroll" role="region" aria-label="Daily utilization" tabindex="0">
+          <TeamHeatmap
+            title="Daily utilization"
+            caption="Hours logged ÷ focus hours per working day · Avg: the period's utilization · click a person"
+            :days="heatmap.days"
+            :rows="heatmap.rows"
+            :legend="HISTORY_LEGEND"
+            @select="openPerson"
+          />
+        </div>
 
         <PlCard
           v-if="release"
@@ -389,7 +434,7 @@ function reassign() {
 
         <PlCard :title="`People · ${data.period.short}`" subtitle="Logged hours ÷ working days · click a person to open their overview">
           <PlTable
-            :columns="CLOSED_COLUMNS"
+            :columns="closedColumns"
             :rows="closedRows"
             row-key="id"
             label="People of the period"
@@ -416,8 +461,12 @@ function reassign() {
             <UtilizationMeter :label="s.label" :value="s.value" :band="s.tone" />
           </button>
         </PlCard>
+
+        <PhaseBottlenecksCard v-if="phaseBottlenecks" :card="phaseBottlenecks" @open="drawerKey = $event" />
       </template>
     </template>
+
+    <IssueDrawer :issue-key="drawerKey" @close="drawerKey = null" />
   </div>
 </template>
 

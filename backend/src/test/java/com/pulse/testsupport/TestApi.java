@@ -146,6 +146,12 @@ public final class TestApi implements AutoCloseable
         return new SqlExecutor(owner);
     }
 
+    /** The owner pool, for a {@code ModuleContext} that calls a platform service directly. */
+    public PgPool pool()
+    {
+        return owner;
+    }
+
     public static String newIp()
     {
         return "10.1." + (IPS.get() / 250) + "." + (IPS.getAndIncrement() % 250 + 1);

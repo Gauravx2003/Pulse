@@ -391,4 +391,153 @@ class RulesRoutesTest
         assertEquals(400, bad.statusCode());
         assertEquals("values.workday.start", TestApi.error(bad).getString("field"));
     }
+
+    /** Change jira-open-issue-flags, spec "Activity window": 30 days by default; 3 days is refused and nothing is saved. */
+    @Test
+    @Order(13)
+    void theActivityWindowDefaultsTo30DaysAndRefusesThree() throws Exception
+    {
+        JsonObject seeded = api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 1").getJsonObject("rule_set");
+
+        assertFalse(seeded.containsKey("activityDays"), "the seeded version 1 predates the activity window");
+        assertEquals(30, RuleCatalogue.withDefaults(seeded).getInteger("activityDays"));
+        assertEquals(30, rulesInForce().getInteger("activityDays"), "never changed: the default window");
+
+        assertEquals(200, save(RuleCatalogue.STALENESS, new JsonObject().put("activityDays", 45)).statusCode());
+        assertEquals(45, rulesInForce().getInteger("activityDays"));
+
+        int saved = version();
+
+        HttpResponse<Buffer> tooShort = save(RuleCatalogue.STALENESS, new JsonObject().put("activityDays", 3));
+
+        assertEquals(400, tooShort.statusCode(), tooShort.bodyAsString());
+        assertEquals("values.activityDays", TestApi.error(tooShort).getString("field"), "the message is on the field");
+        assertEquals(saved, version(), "nothing was saved");
+        assertEquals(45, rulesInForce().getInteger("activityDays"), "the previous version stays in force");
+
+        assertEquals(400, save(RuleCatalogue.STALENESS, new JsonObject().put("activityDays", 366)).statusCode());
+    }
+
+    /**
+     * Change jira-hygiene-and-slippage 2.2, spec "Jira hygiene thresholds" and "Jira hygiene Discipline rules": the
+     * defaults, a WIP limit of 1 refused, and a major cut-off below the minor one refused with the message on the field.
+     */
+    @Test
+    @Order(15)
+    void theJiraHygieneGroupHasItsDefaultsAndRefusesBadCutOffs() throws Exception
+    {
+        JsonObject seeded = api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 1").getJsonObject("rule_set");
+
+        assertFalse(seeded.containsKey("hygiene"), "the seeded version 1 predates the Jira hygiene group");
+
+        JsonObject hygiene = rulesInForce().getJsonObject("hygiene");
+
+        assertEquals(30, hygiene.getInteger("windowDays"));
+        assertEquals(1, hygiene.getInteger("startGraceDays"));
+        assertEquals(3, hygiene.getInteger("wipLimit"));
+        assertEquals(60, hygiene.getInteger("burstSeconds"));
+        assertEquals(3, hygiene.getInteger("burstIssues"));
+        assertEquals(3, hygiene.getInteger("minor"));
+        assertEquals(6, hygiene.getInteger("major"));
+        assertTrue(hygiene.getBoolean("inDiscipline"));
+
+        assertEquals(200, save(RuleCatalogue.HYGIENE, new JsonObject().put("hygiene.wipLimit", 4)).statusCode());
+        assertEquals(4, rulesInForce().getJsonObject("hygiene").getInteger("wipLimit"));
+
+        int saved = version();
+
+        HttpResponse<Buffer> wip = save(RuleCatalogue.HYGIENE, new JsonObject().put("hygiene.wipLimit", 1));
+
+        assertEquals(400, wip.statusCode(), wip.bodyAsString());
+        assertEquals("values.hygiene.wipLimit", TestApi.error(wip).getString("field"));
+
+        HttpResponse<Buffer> cutOffs = save(RuleCatalogue.HYGIENE, new JsonObject()
+                .put("hygiene.minor", 3).put("hygiene.major", 2));
+
+        assertEquals(422, cutOffs.statusCode(), cutOffs.bodyAsString());
+        assertEquals("hygiene_cutoffs", TestApi.error(cutOffs).getString("code"));
+        assertEquals("values.hygiene.major", TestApi.error(cutOffs).getString("field"), "the message is on the field");
+        assertEquals(saved, version(), "nothing was saved");
+        assertEquals(6, rulesInForce().getJsonObject("hygiene").getInteger("major"), "the previous version stays in force");
+
+        assertEquals(200, save(RuleCatalogue.HYGIENE, new JsonObject().put("hygiene.minor", 6)).statusCode(),
+                "major equal to minor is allowed");
+    }
+
+    /**
+     * Change phase-dwell-time-tracker 1.3, spec platform/rules-thresholds "Phase wait thresholds": both thresholds
+     * default to 2 working days, also for the seeded version 1, and a review wait of 0 is refused on the field with
+     * the previous version kept.
+     */
+    @Test
+    @Order(16)
+    void thePhaseWaitThresholdsDefaultToTwoDaysAndRefuseZero() throws Exception
+    {
+        JsonObject seeded = api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 1").getJsonObject("rule_set");
+
+        assertFalse(seeded.containsKey("reviewWaitAlertDays"), "the seeded version 1 predates the phase wait thresholds");
+        assertEquals(2, RuleCatalogue.withDefaults(seeded).getInteger("reviewWaitAlertDays"));
+        assertEquals(2, RuleCatalogue.withDefaults(seeded).getInteger("qaWaitAlertDays"));
+        assertEquals(2, rulesInForce().getInteger("reviewWaitAlertDays"), "never changed: the default");
+        assertEquals(2, rulesInForce().getInteger("qaWaitAlertDays"), "never changed: the default");
+
+        assertEquals(200, save(RuleCatalogue.STALENESS, new JsonObject().put("qaWaitAlertDays", 4)).statusCode());
+        assertEquals(4, rulesInForce().getInteger("qaWaitAlertDays"), "the edit applies on the next read");
+
+        int saved = version();
+
+        HttpResponse<Buffer> zero = save(RuleCatalogue.STALENESS, new JsonObject().put("reviewWaitAlertDays", 0));
+
+        assertEquals(400, zero.statusCode(), zero.bodyAsString());
+        assertEquals("values.reviewWaitAlertDays", TestApi.error(zero).getString("field"), "the message is on the field");
+        assertEquals(saved, version(), "nothing was saved");
+        assertEquals(2, rulesInForce().getInteger("reviewWaitAlertDays"), "the previous version stays in force");
+
+        assertEquals(400, save(RuleCatalogue.STALENESS, new JsonObject().put("qaWaitAlertDays", 11)).statusCode());
+    }
+
+    // ------------------------------------------------------------------ closed periods
+
+    @Test
+    @Order(14)
+    void anAdminRecalculatesEveryFrozenClosedPeriodWithAReason() throws Exception
+    {
+        api.exec("DELETE FROM calc_snapshots");
+
+        // a closed sprint frozen from data that has changed since (a live connector re-mapped its history)
+        api.exec("INSERT INTO calc_snapshots (kind, subject_key, rule_version, result) "
+                + "SELECT 'period', 's:S42', max(version), '{\"work.sprintMetrics\": {\"stale\": \"frozen before the fix\"}}' "
+                + "FROM rule_versions");
+
+        JsonObject counts = api.get("/api/v1/rules/closed-periods", admin).bodyAsJsonObject();
+
+        assertEquals(1, counts.getInteger("sprints"));
+        assertEquals(0, counts.getInteger("quarters"));
+
+        HttpResponse<Buffer> tooShort = api.post("/api/v1/rules/closed-periods/recalculate", admin,
+                new JsonObject().put("reason", "fix"));
+
+        assertEquals(422, tooShort.statusCode(), tooShort.bodyAsString());
+
+        JsonObject done = api.post("/api/v1/rules/closed-periods/recalculate", admin,
+                new JsonObject().put("reason", "Jira mapping v5 re-read the history")).bodyAsJsonObject();
+
+        assertEquals(1, done.getInteger("recalculated"), done.encode());
+        assertTrue(done.getJsonArray("skipped").isEmpty(), done.encode());
+
+        JsonObject live = await(SnapshotStore.find(api.sql(), SnapshotStore.PERIOD, "s:S42"));
+
+        assertFalse(live.getJsonObject("result").encode().contains("frozen before the fix"), "recomputed from today's data");
+        assertNotNull(live.getJsonObject("result").getValue("work.sprintMetrics"));
+        assertEquals("Jira mapping v5 re-read the history", live.getString("reason"));
+        assertEquals(2, await(SnapshotStore.history(api.sql(), SnapshotStore.PERIOD, "s:S42")).size(), "the old snapshot is kept");
+        assertEquals(1L, api.queryOne("SELECT count(*) AS n FROM audit_log WHERE action = 'calc.recalculated' "
+                + "AND target_id = 's:S42'").getLong("n"));
+
+        RoleMatrix.assertRoleMatrix(api, "GET /api/v1/rules/closed-periods", Map.of(
+                RoleMatrix.ADMIN, 200,
+                RoleMatrix.MANAGER, 403,
+                RoleMatrix.EMPLOYEE, 403,
+                RoleMatrix.PEER, 403));
+    }
 }

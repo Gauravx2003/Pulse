@@ -120,3 +120,186 @@ test('a seed-only list has no source filter and no badges, as before', async ({ 
   await expect(list.locator('tbody .pl-badge').filter({ hasText: /^(Seed|Jira)$/ })).toHaveCount(0);
   await expect(list.getByRole('link', { name: /^Open in Jira/ })).toHaveCount(0);
 });
+
+/**
+ * Change phase-dwell-time-tracker, task 2.2: the Bottlenecked chip, the Review wait / QA wait badges with the working days
+ * waited, and the drawer's Phase breakdown. The Open issues answer and three drawers are stubbed for Person A
+ * (anonymised PROJ-* issues); the stub filters like the server. Every other request reaches the real backend, whose
+ * live sprint list offers the same chip.
+ */
+test.describe('phase bottlenecks', () => {
+  const day = (hours) => ({ hours, days: Math.round((hours / 8) * 10) / 10 });
+
+  const wait = (flag, days) => ({ flag, days, threshold: 2, severity: days > 4 ? 'High' : 'Medium' });
+
+  const PHASES = {
+    // Dev 16 h, Review 12 h, QA 6 h of which 2 h queue, in QA now: spec work/work-items "Phase breakdown"
+    'PROJ-21': {
+      hasHistory: true,
+      phases: { dev: day(16), review: day(12), qa: day(6), qaQueue: day(2), qaActive: day(4), blocked: day(0) },
+      current: { phase: 'qa', since: '2026-09-28T04:30:00Z', ...day(4) },
+      bottleneck: null,
+    },
+    'PROJ-22': {
+      hasHistory: true,
+      phases: { dev: day(8), review: day(20), qa: day(0), blocked: day(0) },
+      current: { phase: 'review', since: '2026-09-23T04:30:00Z', ...day(20) },
+      bottleneck: wait('Review wait', 2.5),
+    },
+    'PROJ-23': {
+      hasHistory: true,
+      phases: { dev: day(8), review: day(4), qa: day(36), blocked: day(4) },
+      current: { phase: 'qa', since: '2026-09-22T04:30:00Z', ...day(36) },
+      bottleneck: wait('QA wait', 4.5),
+    },
+    'PROJ-24': { hasHistory: false, phases: {}, current: null, bottleneck: null },
+  };
+
+  const row = (key, status, statusName, flags) => ({
+    key, summary: `Live issue ${key}`, status, statusName, storyPoints: 3, remainingHours: 6, dueOn: null, idleDays: 1,
+    sprintKey: null, source: 'jira', htmlUrl: null, flags, dormant: false, phase: PHASES[key],
+  });
+
+  const ISSUES = [
+    row('PROJ-21', 'In Progress', 'In QA', []),
+    row('PROJ-22', 'In Review', 'Code Review', [['warn', 'Review wait']]),
+    row('PROJ-23', 'In Progress', 'In QA', [['warn', 'QA wait']]),
+    row('PROJ-24', 'In Progress', 'In Progress', []),
+  ];
+
+  const FILTERS = {
+    all: () => true,
+    overdue: () => false,
+    stale: () => false,
+    bottlenecked: (i) => i.flags.some((f) => f[1] === 'Review wait' || f[1] === 'QA wait'),
+    dormant: () => false,
+  };
+
+  const list = (page) => page.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: 'Open issues', exact: true }) });
+
+  test.beforeEach(async ({ page }) => {
+    await page.route(/\/api\/v1\/work\/people\/[^/]+\/work-items\?.*view=open/, async (route) => {
+      const filter = new URL(route.request().url()).searchParams.get('filter') ?? 'all';
+
+      await route.fulfill({
+        json: {
+          person: { id: 'stub', name: 'Person A', title: 'Software Engineer' },
+          onboarding: false,
+          view: 'open',
+          live: false,
+          activityDays: 30,
+          staleAfter: 2,
+          chips: Object.fromEntries(Object.entries(FILTERS).map(([k, f]) => [k, ISSUES.filter(f).length])),
+          sources: { all: 4, seed: 0, jira: 4 },
+          items: ISSUES.filter(FILTERS[filter]),
+          filter,
+          source: 'all',
+          sort: '-signals',
+        },
+      });
+    });
+
+    await page.route(/\/api\/v1\/work\/issues\/PROJ-\d+$/, async (route) => {
+      const key = new URL(route.request().url()).pathname.split('/').pop();
+      const issue = ISSUES.find((i) => i.key === key);
+
+      await route.fulfill({
+        json: {
+          issue: { ...issue, id: key, issueType: 'Story', assigneeId: 'stub' },
+          assignee: { id: 'stub', name: 'Person A' },
+          flags: issue.flags,
+          noEstimate: false,
+          checks: { idleDays: 1, staleAfter: 2 },
+          remainingHours: 6,
+          loggedHours: null,
+          plannedHours: null,
+          lastActivity: '2026-09-25T17:00',
+          phases: PHASES[key],
+          nudge: null,
+          slippage: null,
+          violations: [],
+          timeline: [],
+        },
+      });
+    });
+  });
+
+  test('the Bottlenecked chip counts and lists the waits, with the days waited on each badge', async ({ page }) => {
+    await signIn(page, DEMO.employee);
+    await page.goto('/work-items?view=open');
+
+    const open = list(page);
+
+    await expect(open.getByRole('tab', { name: /^All/ })).toContainText('4');
+    await expect(open.getByRole('tab', { name: /^Bottlenecked/ })).toContainText('2');
+
+    await open.getByRole('tab', { name: /^Bottlenecked/ }).click();
+
+    await expect(open.locator('tbody tr')).toHaveCount(2);
+    await expect(open.locator('tbody tr').filter({ hasText: 'PROJ-22' }).locator('.pl-badge').filter({ hasText: 'Review wait · 2.5 d' })).toBeVisible();
+    await expect(open.locator('tbody tr').filter({ hasText: 'PROJ-23' }).locator('.pl-badge').filter({ hasText: 'QA wait · 4.5 d' })).toBeVisible();
+    await expect(open.locator('tbody tr').filter({ hasText: 'Stale' })).toHaveCount(0);
+
+    // the drawer repeats the badge with its days
+    await open.locator('tbody tr').filter({ hasText: 'PROJ-22' }).locator('td').nth(1).click();
+    await expect(drawer(page).locator('.pl-badge').filter({ hasText: 'Review wait · 2.5 d' })).toBeVisible();
+
+    expect(await axe(page, '#pl-content')).toEqual([]);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('the drawer shows the phase bar in proportion, the QA split, and no bar without history', async ({ page }) => {
+    await signIn(page, DEMO.employee);
+    await page.goto('/work-items?view=open');
+
+    await list(page).locator('tbody tr').filter({ hasText: 'PROJ-21' }).locator('td').nth(1).click();
+
+    const section = drawer(page).locator('section').filter({ has: page.getByRole('heading', { name: 'Phase breakdown' }) });
+
+    await expect(section).toBeVisible();
+
+    // above Date & time verification
+    const headings = await drawer(page).locator('h3').allTextContents();
+
+    expect(headings.indexOf('Phase breakdown')).toBe(headings.indexOf('Date & time verification') - 1);
+
+    const bar = section.getByRole('img');
+
+    await expect(bar).toHaveAttribute('aria-label', /Dev 16 h, 2\.0 working days; Review 12 h, 1\.5 working days; QA queue 2 h, 0\.3 working days; Active QA 4 h, 0\.5 working days \(now\)/);
+
+    // QA shows as queue and active QA, never undivided; no Blocked time, no Blocked segment
+    await expect(bar.locator('[data-phase]')).toHaveCount(4);
+    await expect(bar.locator('[data-phase="qa"], [data-phase="blocked"]')).toHaveCount(0);
+
+    const width = async (phase) => (await bar.locator(`[data-phase="${phase}"]`).boundingBox()).width;
+
+    expect((await width('dev')) / (await width('review'))).toBeCloseTo(16 / 12, 1);
+    expect((await width('review')) / (await width('qaActive'))).toBeCloseTo(12 / 4, 0);
+
+    for (const text of ['Dev 16 h · 2.0 d', 'Review 12 h · 1.5 d', 'QA queue 2 h · 0.3 d', 'Active QA 4 h · 0.5 d']) {
+      await expect(section.locator('.phase-legend')).toContainText(text);
+    }
+
+    await expect(section.locator('.phase-legend li[data-phase="qaActive"] .pl-badge')).toHaveText('now');
+
+    expect(await axe(page, '[role="dialog"]')).toEqual([]);
+
+    // an issue without status history
+    await page.keyboard.press('Escape');
+    await list(page).locator('tbody tr').filter({ hasText: 'PROJ-24' }).locator('td').nth(1).click();
+
+    const none = drawer(page).locator('section').filter({ has: page.getByRole('heading', { name: 'Phase breakdown' }) });
+
+    await expect(none).toContainText('No status history');
+    await expect(none.getByRole('img')).toHaveCount(0);
+  });
+
+  test('the live sprint list offers the Bottlenecked chip', async ({ page }) => {
+    await signIn(page, DEMO.employee);
+    await page.goto('/work-items');
+
+    const live = page.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: 'Sprint 43', exact: true }) });
+
+    await expect(live.getByRole('tab', { name: /^Bottlenecked/ })).toContainText('0');
+  });
+});

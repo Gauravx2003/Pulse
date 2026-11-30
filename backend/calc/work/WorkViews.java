@@ -32,10 +32,17 @@ public final class WorkViews
     /**
      * Daily load: one row per company working day of the active sprint; before today the hours logged,
      * from today the remaining hours spread over the remaining capacity (0 on a day the person does not
-     * work). A leave or visit day is labelled and shows no hours.
+     * work). A leave or visit day is labelled and shows no hours. A past day carries {@code util}, its
+     * utilization % as the heatmap reads it ({@link TeamViews#dayUtilization}); when its hours partly come
+     * from work intervals, that part is {@code intervalHours} (= {@code intervalLoad}, concurrent issues summed).
+     *
+     * @param logged       hours per day, worklogs plus the work interval load
+     * @param intervalLoad the part of {@code logged} from work intervals, concurrent issues summed, per day
+     *                     ({@link WorkIntervals#load})
      */
-    public static JsonArray dailyLoad(List<LocalDate> sprintDays, LocalDate today, Map<String, Double> logged, double remaining,
-                                      int capacity, Predicate<LocalDate> working, Set<String> leave, Set<String> visits)
+    public static JsonArray dailyLoad(List<LocalDate> sprintDays, LocalDate today, Map<String, Double> logged,
+                                      JsonObject intervalLoad, double remaining, int capacity,
+                                      Predicate<LocalDate> working, Set<String> leave, Set<String> visits, JsonObject rules)
     {
         JsonArray out = new JsonArray();
 
@@ -51,12 +58,26 @@ public final class WorkViews
 
             double hours = past ? logged.getOrDefault(key, 0.0) : working.test(day) ? perDay : 0;
 
-            out.add(new JsonObject()
+            JsonObject row = new JsonObject()
                     .put("date", key)
                     .put("kind", past ? "logged" : "planned")
                     .put("hours", note == null ? hours : null)
                     .put("note", note)
-                    .put("today", day.equals(today)));
+                    .put("today", day.equals(today));
+
+            double load = intervalLoad == null ? 0 : intervalLoad.getDouble(key, 0.0);
+
+            if (past && note == null)
+            {
+                if (load > 0)
+                {
+                    row.put("intervalHours", load).put("intervalLoad", load);
+                }
+
+                row.put("util", TeamViews.dayUtilization(row, rules));
+            }
+
+            out.add(row);
         }
 
         return out;

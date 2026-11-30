@@ -88,7 +88,8 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
-      q.value = '';
+      // start from the account's own email or name, so the person it belongs to is usually the first hit
+      q.value = props.account?.email ?? props.account?.displayName ?? '';
       personId.value = '';
       formError.value = '';
       people.value = [];

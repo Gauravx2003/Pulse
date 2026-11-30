@@ -6,6 +6,7 @@ import com.pulse.calc.core.PulseClock;
 import com.pulse.calc.core.ResultGuard;
 import com.pulse.calc.work.Effort;
 import com.pulse.calc.work.EffortFormulas;
+import com.pulse.calc.work.PhaseFormulas;
 import com.pulse.calc.work.WorkViewFormulas;
 import com.pulse.calc.work.WorkloadFormulas;
 import com.pulse.platform.live.LoopbackFlag;
@@ -32,6 +33,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -310,6 +312,41 @@ class JiraShapeTest
         {
             compare(path + "[0]", e.getValue(0), l.getValue(0), out);
         }
+    }
+
+    /**
+     * Change phase-dwell-time-tracker 5.1: PROJ-10735 went Code Review -> In QA -> Done in Jira with a Start Time (QA);
+     * after the sync, its phases on the company calendar (10:00-18:00) are Dev 17 h, Review 20 h and QA 17 h. This
+     * connection configures no QA Start/End fields, so no QA interval is stored and QA stays whole (the 7 h queue /
+     * 10 h active split is checked by the live flow jira-open-issues.spec.js, which configures them). A Done issue has no
+     * current stint and no bottleneck.
+     */
+    @Test
+    void aJiraHistoryThroughReviewAndQaGivesThePhases() throws Exception
+    {
+        String id = api.queryOne("SELECT id::text AS id FROM issues WHERE source = 'jira' AND key = 'PROJ-10735'").getString("id");
+
+        JsonObject dwell = (JsonObject) get(PhaseFormulas.PHASE_DWELL, new JsonObject().put("issue", id));
+
+        assertTrue(dwell.getBoolean("hasHistory"), dwell.encode());
+
+        JsonObject phases = dwell.getJsonObject("phases");
+
+        assertEquals(17.0, phases.getJsonObject("dev").getDouble("hours"), 1e-9, phases.encode());
+        assertEquals(20.0, phases.getJsonObject("review").getDouble("hours"), 1e-9, phases.encode());
+        assertEquals(2.5, phases.getJsonObject("review").getDouble("days"), 1e-9, phases.encode());
+        assertEquals(17.0, phases.getJsonObject("qa").getDouble("hours"), 1e-9, phases.encode());
+        assertFalse(phases.containsKey("qaQueue"), phases.encode());
+        assertFalse(phases.containsKey("qaActive"), phases.encode());
+
+        assertTrue(missing(dwell.getValue("current")), dwell.encode());
+        assertTrue(missing(dwell.getValue("bottleneck")), dwell.encode());
+    }
+
+    /** Null, or the not-applicable marker the calc layer stores in its place. */
+    private static boolean missing(Object value)
+    {
+        return value == null || ResultGuard.isNotApplicable(value);
     }
 
     private static String type(Object value)

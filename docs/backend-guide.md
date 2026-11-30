@@ -513,8 +513,9 @@ public List<JobSpec> jobs()
 - **Tests**: trigger the job through that endpoint and assert the `run` and your side effects
   (see `JobsTest`). `TestApi` does not deploy the scheduler, so nothing fires on its own during tests.
 
-Raw tool-event tables are purged after 13 months by `platform.retention-purge`. List yours so the
-purge covers them; the aggregates derived from them stay:
+Raw tool-event tables are purged after 13 months by `platform.retention-purge`, which also deletes
+`webhook_events` older than 30 days (counted from the real date, since `received_at` is the real time).
+List yours so the purge covers them; the aggregates derived from them stay:
 
 ```java
 @Override

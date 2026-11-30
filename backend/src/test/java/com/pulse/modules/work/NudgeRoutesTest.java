@@ -132,6 +132,76 @@ class NudgeRoutesTest
     }
 
     @Test
+    void anIssueFlaggedQaWaitCanBeNudgedAndTheMessageNamesTheWait() throws Exception
+    {
+        // spec work/work-items "Nudge a bottlenecked issue" (change phase-dwell-time-tracker 2.3): PROJ-31, Priya's live
+        // issue, In QA since Tue 22 Sep 10:00, so more than qaWaitAlertDays 2 working days by Mon 28 Sep
+        api.exec("""
+                INSERT INTO issues (key, summary, status, status_name, waiting, assignee_id, source, external_id, synced_at)
+                SELECT 'PROJ-31', 'Live issue PROJ-31', 'In Progress', 'In QA', true, id, 'jira', 'PROJ-31', now()
+                FROM people WHERE source = 'seed' AND external_id = 'ps'""");
+
+        api.exec("""
+                INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_name, summary, source,
+                                          external_id, synced_at)
+                SELECT id, timestamptz '2026-09-21 10:00+05:30', 'transition', 'status', 'To Do', 'In Progress', 'Person A',
+                       'Status → In Progress', 'jira', 'PROJ-31:h1', now() FROM issues WHERE key = 'PROJ-31'
+                UNION ALL
+                SELECT id, timestamptz '2026-09-22 10:00+05:30', 'transition', 'status', 'In Progress', 'In QA', 'Person A',
+                       'Status → In QA', 'jira', 'PROJ-31:h2', now() FROM issues WHERE key = 'PROJ-31'""");
+
+        JsonObject before = drawer("PROJ-31", RoleMatrix.MANAGER);
+
+        assertEquals("QA wait", before.getJsonObject("phases").getJsonObject("bottleneck").getString("flag"));
+        assertTrue(before.getJsonObject("nudge").getBoolean("nudgeable"), before.getJsonObject("nudge").encode());
+
+        HttpResponse<Buffer> res = nudge("PROJ-31", RoleMatrix.MANAGER);
+
+        assertEquals(201, res.statusCode(), res.bodyAsString());
+        assertEquals("Priya Shah", res.bodyAsJsonObject().getString("recipient"), "the assignee: Pulse knows no QA owner");
+
+        String days = String.format(java.util.Locale.ROOT, "%.1f",
+                before.getJsonObject("phases").getJsonObject("bottleneck").getDouble("days"));
+
+        JsonObject message = api.queryOne("SELECT recipient, body FROM outbox WHERE payload->>'issueKey' = 'PROJ-31'");
+
+        assertEquals("priya@pulse.demo", message.getString("recipient"));
+        assertTrue(message.getString("body").startsWith("PROJ-31 (Live issue PROJ-31) has waited in QA for " + days
+                + " working days — can you chase QA?"), message.getString("body"));
+
+        JsonObject notice = api.queryOne("""
+                SELECT n.text FROM notifications n JOIN users u ON u.id = n.user_id
+                WHERE lower(u.email) = 'priya@pulse.demo' AND n.kind = 'work.stale_nudge' AND n.text LIKE '%PROJ-31%'""");
+
+        assertEquals("Nudge: PROJ-31 has waited in QA for " + days + " working days", notice.getString("text"));
+
+        // recorded, with the flag in the audit entry
+        String issue = api.queryOne("SELECT id FROM issues WHERE key = 'PROJ-31'").getString("id");
+
+        assertEquals(1, api.count("SELECT count(*) FROM nudges WHERE issue_id = '" + issue + "'"));
+        assertEquals(1, api.count("SELECT count(*) FROM audit_log WHERE action = 'work.issue.nudged' AND target_id = '" + issue
+                + "' AND summary->>'flag' = 'QA wait'"));
+
+        // the same rate limit as a stale nudge
+        assertEquals(429, nudge("PROJ-31", RoleMatrix.MANAGER).statusCode());
+    }
+
+    @Test
+    void aRefusedIssueNamesBottleneckedInTheMessage() throws Exception
+    {
+        String done = api.queryOne("""
+                SELECT i.key FROM issues i JOIN people p ON p.id = i.assignee_id
+                WHERE p.source = 'seed' AND p.external_id = 'ps' AND i.status = 'Done' ORDER BY i.key DESC LIMIT 1""").getString("key");
+
+        HttpResponse<Buffer> res = nudge(done, RoleMatrix.ADMIN);
+
+        assertEquals(422, res.statusCode(), res.bodyAsString());
+        assertEquals("not_stale", TestApi.error(res).getString("code"), "the code stays for API compatibility");
+        assertTrue(TestApi.error(res).getString("message").startsWith("Only stale, not-started or bottlenecked issues can be nudged"),
+                TestApi.error(res).encode());
+    }
+
+    @Test
     void aManagerCannotNudgeThemself() throws Exception
     {
         // the demo managers have no work of their own: give Rahul a person record and one issue for this test

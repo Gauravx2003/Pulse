@@ -5,6 +5,7 @@
         <!-- Holiday calendar import (task 16.4): the CSV pipeline's upload, open to rules.manage holders. -->
         <RouterLink class="pl-btn" :to="{ path: '/imports', query: { type: 'holidays' } }">Import holiday calendar</RouterLink>
         <button type="button" class="pl-btn" :disabled="loading || !groups.length" @click="askReset">Reset defaults</button>
+        <button v-if="isAdmin" type="button" class="pl-btn" @click="askRecalculate">Recalculate closed periods</button>
       </template>
     </PlPageHeader>
 
@@ -53,6 +54,34 @@
       @confirm="reset"
     />
 
+    <PlModal :open="recalcOpen" title="Recalculate closed periods?" @close="recalcOpen = false">
+      <p>{{ recalcMessage }}</p>
+      <p class="pl-caption">
+        Use this after the data behind closed periods changed, for example a Jira re-sync with a new mapping. The old
+        numbers stay in each period's history and every change is recorded in the audit log.
+      </p>
+      <PlField
+        v-model="recalcReason"
+        type="textarea"
+        label="Reason"
+        placeholder="Jira mapping v5: finish dates and issue counts re-read"
+        :maxlength="500"
+        :hint="`At least 10 characters; kept in the audit log.`"
+        :error="recalcError"
+      />
+      <template #actions>
+        <button type="button" class="pl-btn" :disabled="recalcBusy" @click="recalcOpen = false">Cancel</button>
+        <button
+          type="button"
+          class="pl-btn pl-btn-primary"
+          :disabled="recalcBusy || recalcReason.trim().length < 10 || !recalcCounts"
+          @click="recalculate"
+        >
+          {{ recalcBusy ? 'Recalculating…' : 'Recalculate' }}
+        </button>
+      </template>
+    </PlModal>
+
     <PlModal :open="previewOpen" title="Pull request standard" size="lg" @close="previewOpen = false">
       <ul class="checks">
         <li v-for="check in prChecks" :key="check.label">
@@ -82,6 +111,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ApiError, api } from '@/api/client.js';
 import { Badge } from '@/kit/index.js';
+import { can } from '@/shell/session.js';
 import { formatDateTime } from '@/ui/format.js';
 import { PlAlert, PlCard, PlConfirm, PlField, PlModal, PlPageHeader, showToast } from '@/ui/index.js';
 import RuleRow from './RuleRow.vue';
@@ -96,6 +126,31 @@ const loadError = ref('');
 const saving = reactive(new Set());
 const errors = reactive({});
 const revision = ref(0);
+
+// Recalculate closed periods (POST /rules/closed-periods/recalculate): rules.manage holders only
+const isAdmin = computed(() => can('rules.manage'));
+const recalcOpen = ref(false);
+const recalcCounts = ref(null);
+const recalcReason = ref('');
+const recalcError = ref('');
+const recalcBusy = ref(false);
+
+const recalcMessage = computed(() => {
+  const c = recalcCounts.value;
+
+  if (!c) {
+    return 'Counting the frozen periods…';
+  }
+
+  const n = (c.sprints ?? 0) + (c.quarters ?? 0);
+
+  if (!n) {
+    return 'No closed period is frozen yet: there is nothing to recalculate.';
+  }
+
+  return `${c.sprints} closed sprint${c.sprints === 1 ? '' : 's'} and ${c.quarters} quarter${c.quarters === 1 ? '' : 's'} `
+    + "will be recomputed from today's data and rules, replacing the numbers frozen when they closed.";
+});
 
 const resetOpen = ref(false);
 const resetPreview = ref(null);
@@ -206,6 +261,38 @@ async function save(group, field, value) {
     }
   } finally {
     saving.delete(group.key);
+  }
+}
+
+async function askRecalculate() {
+  recalcCounts.value = null;
+  recalcReason.value = '';
+  recalcError.value = '';
+  recalcOpen.value = true;
+
+  try {
+    recalcCounts.value = await api.get('/rules/closed-periods');
+  } catch {
+    recalcOpen.value = false;
+  }
+}
+
+async function recalculate() {
+  recalcBusy.value = true;
+  recalcError.value = '';
+
+  try {
+    const res = await api.post('/rules/closed-periods/recalculate', { reason: recalcReason.value.trim() });
+    const skipped = res.skipped?.length ? ` · ${res.skipped.length} skipped` : '';
+
+    showToast(`Recalculated ${res.recalculated} closed period${res.recalculated === 1 ? '' : 's'}${skipped}`);
+    recalcOpen.value = false;
+  } catch (e) {
+    if (e instanceof ApiError && e.field === 'reason') {
+      recalcError.value = e.message;
+    }
+  } finally {
+    recalcBusy.value = false;
   }
 }
 

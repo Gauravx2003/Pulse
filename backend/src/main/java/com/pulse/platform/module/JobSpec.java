@@ -32,8 +32,12 @@ import java.util.regex.Pattern;
  * @param task        the job body; must not block the event loop (use {@code executeBlocking}). Resolves
  *                    to the run's counts (e.g. {@code {"notified": 4}}), or null for none. A failed future
  *                    fails the attempt. Make it safe to run twice: a retry runs it again from the start.
+ * @param afterSync   a live tool ({@code "jira"}) whose successful syncs also start this job, whatever the
+ *                    trigger (Sync now, webhook, hourly or nightly); null for none. The scheduler runs it
+ *                    as a scheduled run, so the no-overlap rule still applies. Set with {@link #alsoAfterSync}.
  */
-public record JobSpec(String name, String schedule, String description, Function<ModuleContext, Future<JsonObject>> task)
+public record JobSpec(String name, String schedule, String description, Function<ModuleContext, Future<JsonObject>> task,
+                      String afterSync)
 {
     private static final Pattern NAME = Pattern.compile("[a-z0-9_]+(\\.[a-z0-9_-]+)+");
 
@@ -53,6 +57,12 @@ public record JobSpec(String name, String schedule, String description, Function
 
     public static JobSpec of(String name, String schedule, String description, Function<ModuleContext, Future<JsonObject>> task)
     {
-        return new JobSpec(name, schedule, description, task);
+        return new JobSpec(name, schedule, description, task, null);
+    }
+
+    /** This job, also started after each successful live sync of {@code tool}. */
+    public JobSpec alsoAfterSync(String tool)
+    {
+        return new JobSpec(name, schedule, description, task, Objects.requireNonNull(tool, "tool"));
     }
 }

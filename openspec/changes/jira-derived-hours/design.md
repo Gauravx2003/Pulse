@@ -83,7 +83,7 @@ The account is the issue's assignee at the interval's start, from the assignee c
 
 The loaders add these hours to worklog hours by person and day, with each issue taking only one source (decision 2). Everything downstream (`PeriodWork`, Effort) is unchanged.
 
-- **Why merge overlaps.** People often hold several issues "in progress" at once. Summing would give 24-hour days.
+- **Why merge overlaps.** People often hold several issues "in progress" at once. Summing would give 24-hour days. Superseded for hours logged and utilization by decision 9; `WorkIntervals.hours` keeps the merge for the time covered.
 - **Effort per issue.** Effort item hours for an issue are that issue's own clipped hours before the cross-issue merge. The per-day total stays capped, so an issue's share can be larger than its share of the capped day. This is acceptable for effort lists, and noted for review.
 
 ### 6. The working-day window rule
@@ -108,6 +108,17 @@ The loaders add these hours to worklog hours by person and day, with each issue 
 - `proposals()` adds them for custom fields of schema type `datetime` named exactly "Start Time (Dev)" and so on, ignoring case.
 - A pair with either id empty is off.
 - The ids are added to `fields=`, and so is `worklog`.
+
+### 9. Concurrent issues add up: the interval load (revised after the first live sync)
+
+The live team logs no worklogs, so every hour comes from intervals. With overlaps merged and the day capped at `dayHours`, period utilization could never pass 100%, and an overloaded person never showed in Over 100%. Hours logged and utilization now read the interval **load** instead:
+
+- `WorkIntervals.load(...)` splits and clips each issue on its own, exactly as decision 5 does. A Dev and a QA interval of the same issue still merge, and each issue's day is still capped at `dayHours`. The issues of a day are then **summed**: two issues in progress over the whole window are 16 h.
+- `dayFacts` (`PeriodWork`, Effort) and the Work items daily load add the load to worklog hours, not the merged hours. So Hours logged ÷ (working days × `dayHours`) = utilization on every screen: the heatmap's Avg column, the People table, the Over 100% card and the Employee overview.
+- The heatmap cell of a day is `worklog hours ÷ focus + interval load ÷ dayHours` (`TeamViews.dayUtilization`). One issue all day is 100% (At capacity), two are 200% (Critical). The Work items daily bars use the same per-day `util`.
+- Effort reads the same hours logged, so its time totals grow with the load too.
+- Closed periods frozen before this change keep their merged numbers until an Admin runs Rules → Recalculate closed periods.
+- **Trade-off.** An issue left "in progress" in Jira by mistake now counts as load. The Stale flag and the person's issue list are where that shows up and gets fixed.
 
 ## Risks / Trade-offs
 

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -156,6 +157,121 @@ class WorkIntervalsTest
     }
 
     // ------------------------------------------------------------------ helpers
+
+    // ------------------------------------------------------------------ load: concurrent issues summed
+
+    @Test
+    void twoIssuesInProgressAllDayMakeADoubleLoadButOneDayOfHours()
+    {
+        JsonArray intervals = list(
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "A"),
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "B"));
+
+        assertEquals(new JsonObject().put(MON.toString(), 8.0), hours(intervals, LATER, at(LATER, "12:00")),
+                "hours logged stay the time covered");
+        assertEquals(new JsonObject().put(MON.toString(), 16.0), load(intervals), "the load sums the two issues");
+    }
+
+    @Test
+    void oneIssueKeepsItsOwnOverlapsMerged()
+    {
+        // a Dev and a QA interval of the same issue overlapping 14:00-16:00
+        JsonArray intervals = list(
+                interval("2026-09-21T10:00+05:30", "2026-09-21T16:00+05:30").put("issueId", "A"),
+                interval("2026-09-21T14:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "A"));
+
+        assertEquals(new JsonObject().put(MON.toString(), 8.0), load(intervals), "one issue is never more than its day");
+    }
+
+    @Test
+    void partlyOverlappingIssuesSumTheirOwnHours()
+    {
+        JsonArray intervals = list(
+                interval("2026-09-21T10:00+05:30", "2026-09-21T14:00+05:30").put("issueId", "A"),
+                interval("2026-09-21T12:00+05:30", "2026-09-22T12:00+05:30").put("issueId", "B"),
+                interval("2026-09-22T10:00+05:30", "2026-09-22T11:00+05:30"));
+
+        // Monday: A 4 h + B 6 h (hours: 10:00-18:00 = 8); Tuesday: B 2 h + an interval without an issue 1 h
+        assertEquals(new JsonObject().put(MON.toString(), 10.0).put(TUE.toString(), 3.0), load(intervals));
+        assertEquals(new JsonObject().put(MON.toString(), 8.0).put(TUE.toString(), 2.0), hours(intervals, LATER, at(LATER, "12:00")));
+    }
+
+    // ------------------------------------------------------------------ load: sub-tasks not summed
+
+    @Test
+    void aSubTaskInProgressWithItsParentDoesNotAddToTheLoad()
+    {
+        // a Story and three of its sub-tasks all In Progress all day: 400% before, one day's load now
+        JsonArray intervals = list(
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "STORY").put("issueType", "Story"),
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "ST-1").put("issueType", "Sub-task"),
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "ST-2").put("issueType", "Sub-task"),
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "ST-3").put("issueType", "Sub-task"));
+
+        assertEquals(new JsonObject().put(MON.toString(), 8.0), load(intervals));
+    }
+
+    @Test
+    void subTaskOnlyWorkKeepsTheTimeItCovers()
+    {
+        // two sub-tasks and no parent interval: their time is kept, merged, never summed
+        JsonArray intervals = list(
+                interval("2026-09-21T10:00+05:30", "2026-09-21T14:00+05:30").put("issueId", "ST-1").put("issueType", "Sub-task"),
+                interval("2026-09-21T12:00+05:30", "2026-09-21T16:00+05:30").put("issueId", "ST-2").put("issueType", "subtask"));
+
+        assertEquals(new JsonObject().put(MON.toString(), 6.0), load(intervals), "10:00-16:00 covered");
+    }
+
+    @Test
+    void separateParentIssuesStillSum()
+    {
+        // two Tasks at once stay 200%, with a sub-task alongside adding nothing
+        JsonArray intervals = list(
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "T-1").put("issueType", "Task"),
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "T-2").put("issueType", "Story"),
+                interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "ST-1").put("issueType", "Sub Task"));
+
+        assertEquals(new JsonObject().put(MON.toString(), 16.0), load(intervals));
+    }
+
+    @Test
+    void subTaskTypesAreReadAsJiraHygieneReadsThem()
+    {
+        assertTrue(WorkIntervals.subTask("Sub-task"));
+        assertTrue(WorkIntervals.subTask("SUBTASK"));
+        assertTrue(WorkIntervals.subTask("Sub Task"));
+        assertFalse(WorkIntervals.subTask("Task"));
+        assertFalse(WorkIntervals.subTask(null));
+    }
+
+    @Test
+    void aDaysLoadIsCappedAt200PercentOfTheDay()
+    {
+        // six separate Improvements in progress all day: 48 h summed, capped at 200% of dayHours
+        JsonArray intervals = new JsonArray();
+
+        for (int i = 1; i <= 6; i++)
+        {
+            intervals.add(interval("2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30").put("issueId", "IMP-" + i).put("issueType", "Improvement"));
+        }
+
+        double dayHours = defaults().getDouble("dayHours");
+
+        assertEquals(new JsonObject().put(MON.toString(), 2 * dayHours), load(intervals));
+        assertEquals(new JsonObject().put(MON.toString(), 8.0), hours(intervals, LATER, at(LATER, "12:00")), "the time covered is not capped");
+    }
+
+    @Test
+    void noIntervalsNoLoad()
+    {
+        assertEquals(new JsonObject(), load(new JsonArray()));
+        assertEquals(new JsonObject(), WorkIntervals.load(null, MON, NEXT_MON, WEEKDAYS, defaults(), LATER, at(LATER, "12:00")));
+    }
+
+    private static JsonObject load(JsonArray intervals)
+    {
+        return WorkIntervals.load(intervals, MON, NEXT_MON, WEEKDAYS, defaults(), LATER, at(LATER, "12:00"));
+    }
 
     private static JsonObject hours(JsonArray intervals, LocalDate today, Instant now)
     {

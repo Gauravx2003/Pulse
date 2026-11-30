@@ -17,7 +17,7 @@ import io.vertx.sqlclient.Tuple;
 public final class SyncStateRepository extends BaseRepository
 {
     private static final String COLUMNS = "tool, cursor, last_run_at AS \"lastRunAt\", status, "
-            + "last_error_code AS \"lastErrorCode\"";
+            + "last_error_code AS \"lastErrorCode\", mapping_version AS \"mappingVersion\"";
 
     public SyncStateRepository(SqlExecutor sql)
     {
@@ -57,6 +57,16 @@ public final class SyncStateRepository extends BaseRepository
         return execute("UPDATE sync_state SET status = 'succeeded', "
                 + "cursor = CASE WHEN cursor IS NOT DISTINCT FROM $3 THEN COALESCE($2, cursor) ELSE cursor END, "
                 + "last_error_code = NULL WHERE tool = $1", Tuple.of(tool, cursor, from)).mapEmpty();
+    }
+
+    /**
+     * Records that every stored row of {@code tool} is now mapped with {@code version}: called after a full
+     * read succeeds. Never lowers the stored version.
+     */
+    public Future<Void> mapped(String tool, int version)
+    {
+        return execute("UPDATE sync_state SET mapping_version = greatest(mapping_version, $2) WHERE tool = $1",
+                Tuple.of(tool, version)).mapEmpty();
     }
 
     /**

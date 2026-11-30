@@ -13,6 +13,8 @@ import com.pulse.platform.ingest.SyncService;
 import com.pulse.platform.live.LiveConnector;
 import com.pulse.platform.live.LiveSyncService;
 import com.pulse.platform.live.SyncStateRepository;
+import com.pulse.platform.live.WebhookCapable;
+import com.pulse.platform.live.WebhookSecrets;
 import com.pulse.platform.module.ModuleContext;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
@@ -130,7 +132,7 @@ final class IntegrationsService
             JsonArray broad = new JsonArray(scopes.stream().map(String::valueOf)
                     .filter(sc -> sc.toLowerCase(Locale.ROOT).contains("write")).toList());
 
-            return new SyncLogRepository(ctx.sql()).recent(id, 10).map(syncs -> new JsonObject()
+            return Future.all(new SyncLogRepository(ctx.sql()).recent(id, 10), webhook(id)).map(all -> new JsonObject()
                     .put("tile", tile(t, s))
                     .put("methods", t.getJsonArray("methods"))
                     .put("method", settings.getString("method"))
@@ -150,8 +152,35 @@ final class IntegrationsService
                     .put("syncMode", settings.getString("sync_mode", SYNC_MODES.get(0)))
                     .put("syncModes", new JsonArray(SYNC_MODES))
                     .put("config", JIRA.equals(id) ? jiraConfig(settings) : null)
-                    .put("syncLog", syncs));
+                    .put("syncLog", all.<JsonArray>resultAt(0))
+                    .put("webhook", all.<JsonObject>resultAt(1)));
         });
+    }
+
+    /**
+     * The webhook block of the tool detail (change jira-scheduled-sync-and-webhooks task 4.2):
+     * {@code {supported, configured, last4, lastEventAt, url}}. {@code url} is always null: the full URL
+     * carries the secret and is answered only once, by {@code POST /:tool/webhook-secret}.
+     */
+    private Future<JsonObject> webhook(String tool)
+    {
+        if (!(ctx.connectors().get(tool) instanceof WebhookCapable))
+        {
+            return Future.succeededFuture(new JsonObject()
+                    .put("supported", false)
+                    .put("configured", false)
+                    .putNull("last4")
+                    .putNull("lastEventAt")
+                    .putNull("url"));
+        }
+
+        return new WebhookSecrets(ctx.sql(), ctx.secrets()).view(tool)
+                .map(view -> new JsonObject()
+                        .put("supported", true)
+                        .put("configured", Boolean.TRUE.equals(view.getBoolean("configured")))
+                        .put("last4", view.getString("last4"))
+                        .put("lastEventAt", view.getValue("lastEventAt"))
+                        .putNull("url"));
     }
 
     Future<JsonObject> syncLog(String tool)
@@ -388,7 +417,7 @@ final class IntegrationsService
 
         UUID actor = UUID.fromString(user.getString("id"));
 
-        return new LiveSyncService(ctx).run(connector, actor)
+        return new LiveSyncService(ctx).run(connector, actor, SyncLogRepository.MANUAL, false)
                 .compose(entry -> "failed".equals(entry.getString("outcome"))
                         ? new IntegrationsRepository(ctx.sql()).log(tool, "sync_failed",
                         "Sync failed · " + entry.getString("message"), actor).map(entry)

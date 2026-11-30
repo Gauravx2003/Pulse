@@ -46,6 +46,12 @@ class JiraFixturesTest
     /** The end-to-end flow's fixtures (task 26.3): assignees carry demo seed emails so they match people. */
     private static final String E2E = "jira-e2e";
 
+    /** The hygiene rules' fixtures (change jira-hygiene-and-slippage 1.2): Person A-D, PROJ-101..121. */
+    private static final String HYGIENE = "jira-hygiene";
+
+    /** The company name, lower case; the live Jira project key is the same word. */
+    private static final String COMPANY = "motadata";
+
     private static final String SANITIZED_DOMAIN = "@example.com";
 
     private static final String DEMO_DOMAIN = "@pulse.demo";
@@ -361,6 +367,140 @@ class JiraFixturesTest
                 "error-429.json", "error-500.json")), "scanned " + files);
     }
 
+    // ------------------------------------------------------------------ hygiene (change jira-hygiene-and-slippage 1.2)
+
+    @Test
+    void hygieneFixturesLoadAndHoldNoSecretOrRealIdentity() throws Exception
+    {
+        assertEquals(HYGIENE, LiveMockServer.load(HYGIENE).tool());
+
+        List<String> files = scan(LiveMockServer.FIXTURES_ROOT + HYGIENE + "/", List.of(SANITIZED_DOMAIN));
+
+        assertTrue(files.containsAll(List.of("routes.json", "myself.json", "field.json", "search.json", "error-401.xml",
+                "error-429.json", "error-500.json")), "scanned " + files);
+    }
+
+    /** Every case of design.md decision 10 is in the page, as the connector maps it. */
+    @Test
+    void hygieneFixturesCoverEveryCase() throws Exception
+    {
+        JsonObject batch = JiraConnector.batch(JiraConnectorContractTest.config("http://jira.test", JiraConnector.BASIC),
+                "http://jira.test", resource(HYGIENE, "search.json").getJsonArray("issues"),
+                JiraMapper.customFieldIds(new JsonArray(Files.readString(path(HYGIENE, "field.json")))));
+
+        JsonArray issues = records(batch, "issues");
+
+        JsonArray events = records(batch, "issue_events");
+
+        List<String> keys = new ArrayList<>();
+
+        for (Object o : issues)
+        {
+            keys.add(((JsonObject) o).getString("key"));
+        }
+
+        for (int n = 101; n <= 121; n++)
+        {
+            assertTrue(keys.contains("PROJ-" + n), "PROJ-" + n + " in " + keys);
+        }
+
+        // pushes: End Time (Dev) items carry the catalogue id and the display text the hygiene pass parses
+        List<JsonObject> devEnd = events.stream().map(JsonObject.class::cast)
+                .filter(e -> "End Time (Dev)".equals(e.getString("field"))).toList();
+
+        assertEquals(List.of("PROJ-101", "PROJ-102", "PROJ-103", "PROJ-120", "PROJ-120", "PROJ-121"),
+                devEnd.stream().map(e -> e.getString("external_id").split("\\|")[0]).sorted().toList());
+        devEnd.forEach(e -> assertEquals("customfield_10201", e.getString("field_id")));
+
+        JsonObject late = devEnd.stream().filter(e -> e.getString("external_id").startsWith("PROJ-101|")).findFirst().orElseThrow();
+
+        assertEquals("10/Mar/26 11:00 PM", late.getString("from_value"));
+        assertEquals("17/Mar/26 11:00 PM", late.getString("to_value"));
+
+        // the burst: Person B moves 4 distinct issues within 20 seconds
+        List<JsonObject> burst = events.stream().map(JsonObject.class::cast)
+                .filter(e -> "transition".equals(e.getString("kind")) && "person.b".equals(e.getString("actor_account_id"))
+                        && e.getString("occurred_at").startsWith("2026-03-11T10:31"))
+                .toList();
+
+        assertEquals(8, burst.size(), "4 issues, 2 moves each");
+
+        // sub-tasks never count toward WIP; PROJ-118 and PROJ-119 are the only ones
+        List<String> subTasks = issues.stream().map(JsonObject.class::cast)
+                .filter(i -> "Sub-task".equals(i.getString("issue_type"))).map(i -> i.getString("key")).sorted().toList();
+
+        assertEquals(List.of("PROJ-118", "PROJ-119"), subTasks);
+
+        // the reasons: PROJ-102 and PROJ-120 carry same-day comments by the modifier
+        assertTrue(events.stream().map(JsonObject.class::cast).anyMatch(e -> "comment".equals(e.getString("kind"))
+                && e.getString("external_id").startsWith("PROJ-102|") && "person.a".equals(e.getString("actor_account_id"))));
+    }
+
+    /**
+     * No fixture folder and no test source holds the company name, which is also the live Jira project key (change
+     * jira-hygiene-and-slippage, privacy). This file is skipped: it holds the name to look for.
+     */
+    @Test
+    void noFixtureOrTestSourceHoldsTheCompanyName() throws Exception
+    {
+        Path root = Path.of(Thread.currentThread().getContextClassLoader().getResource(LiveMockServer.FIXTURES_ROOT + "jira/routes.json")
+                .toURI()).getParent().getParent();
+
+        List<Path> checked = new ArrayList<>();
+
+        for (Path folder : List.of(root, Path.of("src", "test", "java"), Path.of("src", "test", "resources", "live-fixtures")))
+        {
+            if (!Files.isDirectory(folder))
+            {
+                continue;
+            }
+
+            try (Stream<Path> walk = Files.walk(folder))
+            {
+                for (Path file : walk.filter(Files::isRegularFile).toList())
+                {
+                    if (file.getFileName().toString().equals("JiraFixturesTest.java"))
+                    {
+                        continue;
+                    }
+
+                    assertFalse(Files.readString(file, StandardCharsets.UTF_8).toLowerCase(Locale.ROOT).contains(COMPANY),
+                            file + " holds the company name or the live project key");
+
+                    checked.add(file);
+                }
+            }
+        }
+
+        assertTrue(checked.stream().anyMatch(f -> f.toString().contains(HYGIENE)), "the hygiene fixtures are checked");
+    }
+
+    private static Path path(String tool, String file) throws Exception
+    {
+        return Path.of(Thread.currentThread().getContextClassLoader()
+                .getResource(LiveMockServer.FIXTURES_ROOT + tool + "/" + file).toURI());
+    }
+
+    private static JsonObject resource(String tool, String file) throws Exception
+    {
+        return new JsonObject(Files.readString(path(tool, file), StandardCharsets.UTF_8));
+    }
+
+    private static JsonArray records(JsonObject batch, String entity)
+    {
+        for (Object o : batch.getJsonArray("entities"))
+        {
+            JsonObject e = (JsonObject) o;
+
+            if (entity.equals(e.getString("entity")))
+            {
+                return e.getJsonArray("records");
+            }
+        }
+
+        throw new AssertionError("No " + entity + " in the batch");
+    }
+
     /**
      * Fails on an email outside {@code domains} (compared in lower case), a credential, the internal host or the
      * company name in any file of the folder.
@@ -396,7 +536,7 @@ class JiraFixturesTest
 
                 assertFalse(secret.matcher(text).find(), file.getFileName() + " holds a credential");
                 assertFalse(text.contains("172.16."), file.getFileName() + " holds the internal host");
-                assertFalse(text.toLowerCase().contains("motadata"), file.getFileName() + " holds the company name");
+                assertFalse(text.toLowerCase().contains(COMPANY), file.getFileName() + " holds the company name");
             }
         }
 

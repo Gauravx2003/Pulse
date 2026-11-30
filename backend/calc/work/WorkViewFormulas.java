@@ -102,8 +102,8 @@ public final class WorkViewFormulas implements FormulaModule
     // ------------------------------------------------------------------ formulas
 
     /**
-     * {@code work.liveIssues {person}}: the active sprint's issues of the person with their flags, "no
-     * estimate", remaining hours (with the fallback chain), last activity and idle working days, plus the
+     * {@code work.liveIssues {person}}: the active sprint's issues of the person with their {@code phase}
+     * ({@link PhaseDwell#withPhase}), flags, "no estimate", remaining hours (with the fallback chain), last activity and idle working days, plus the
      * sprint's elapsed % and the company working days left; {@code items} is empty with no active sprint.
      */
     private static Future<Object> liveIssues(CalcContext ctx, JsonObject params)
@@ -126,7 +126,10 @@ public final class WorkViewFormulas implements FormulaModule
 
             Future<Object> perPoint = ctx.get(WorkloadFormulas.HOURS_PER_POINT, params);
 
-            return Future.all(rows, days, perPoint).map(all ->
+            Future<List<JsonObject>> logged = rows.compose(r -> WorkloadFormulas.withIntervalHours(ctx, person,
+                    WorkloadFormulas.list(r))).compose(r -> PhaseDwell.withPhase(ctx, r));
+
+            return Future.all(logged, days, perPoint).map(all ->
             {
                 LocalDate today = ctx.today();
 
@@ -139,11 +142,11 @@ public final class WorkViewFormulas implements FormulaModule
 
                 JsonArray items = new JsonArray();
 
-                for (JsonObject row : WorkloadFormulas.list(rows.result()))
+                for (JsonObject row : logged.result())
                 {
                     LocalDate last = LocalDate.parse(row.getString("lastActivity").substring(0, 10));
 
-                    items.add(row.copy()
+                    items.add(row
                             .put("flags", Workload.flags(row, today, ctx.rules(), elapsed, days.result().person()))
                             .put("noEstimate", Workload.noEstimate(row))
                             .put("remainingHours", Workload.remainingHours(row, hoursPerPoint))
@@ -162,7 +165,8 @@ public final class WorkViewFormulas implements FormulaModule
     /**
      * {@code work.periodIssues {person, period}}: the person's issues of a sprint, month or release (the
      * prototype's {@code issuesIn}) with cycle time, whether they belong to the active sprint and whether
-     * they went stale.
+     * they went stale; {@code intervalHours} on an issue without time spent
+     * ({@link WorkloadFormulas#withIntervalHours}).
      */
     private static Future<Object> periodIssues(CalcContext ctx, JsonObject params)
     {
@@ -174,7 +178,9 @@ public final class WorkViewFormulas implements FormulaModule
 
             String activeKey = active == null ? null : active.getString("key").substring(2);
 
-            Future<JsonArray> rows = WorkloadFormulas.issuesIn(ctx, person, period, active);
+            // intervalHours: Estimate → Logged falls back to the issue's work interval hours without worklogs
+            Future<List<JsonObject>> rows = WorkloadFormulas.issuesIn(ctx, person, period, active)
+                    .compose(r -> WorkloadFormulas.withIntervalHours(ctx, person, WorkloadFormulas.list(r)));
 
             Future<WorkloadFormulas.Days> days = WorkloadFormulas.days(ctx, person);
 
@@ -185,7 +191,7 @@ public final class WorkViewFormulas implements FormulaModule
 
                 JsonArray items = new JsonArray();
 
-                for (JsonObject row : WorkloadFormulas.list(rows.result()))
+                for (JsonObject row : rows.result())
                 {
                     boolean live = activeKey != null && activeKey.equals(row.getString("sprintKey"));
 
@@ -236,7 +242,7 @@ public final class WorkViewFormulas implements FormulaModule
 
             Future<Object> live = ctx.get(WorkloadFormulas.LIVE_SPRINT, params);
 
-            Future<JsonObject> intervals = days.compose(d -> WorkloadFormulas.intervalHours(ctx, person, from, workEnd, d));
+            Future<WorkloadFormulas.IntervalDays> intervals = days.compose(d -> WorkloadFormulas.intervalHours(ctx, person, from, workEnd, d));
 
             return Future.all(days, logged, live, intervals).map(all ->
             {
@@ -247,7 +253,7 @@ public final class WorkViewFormulas implements FormulaModule
                     hours.put(row.getString("day"), Workload.orZero(Workload.number(row, "hours")));
                 }
 
-                WorkloadFormulas.addIntervalHours(hours, intervals.result());
+                WorkloadFormulas.addIntervalHours(hours, intervals.result().load());
 
                 List<LocalDate> sprintDays = new ArrayList<>();
 
@@ -270,8 +276,8 @@ public final class WorkViewFormulas implements FormulaModule
                 return (Object) new JsonObject()
                         .put("sprint", sprint.getString("key"))
                         .put("focus", ctx.rules().getDouble("focus", 6.0))
-                        .put("days", WorkViews.dailyLoad(sprintDays, ctx.today(), hours, metrics.getDouble("rem"),
-                                metrics.getInteger("cap"), days.result().person(), leave, visitDays(profile.getJsonArray("visits"))));
+                        .put("days", WorkViews.dailyLoad(sprintDays, ctx.today(), hours, intervals.result().load(), metrics.getDouble("rem"),
+                                metrics.getInteger("cap"), days.result().person(), leave, visitDays(profile.getJsonArray("visits")), ctx.rules()));
             });
         });
     }
@@ -408,6 +414,7 @@ public final class WorkViewFormulas implements FormulaModule
                             .put("committed", m.getValue("com"))
                             .put("done", m.getValue("dsp"))
                             .put("commitment", m.getValue("commit"))
+                            .put("unit", m.getString("unit", SprintMetrics.POINTS))
                             .put("carried", m.getJsonArray("carry").size())
                             .put("carriedPoints", carriedPoints)
                             .put("logged", m.getValue("logged"))

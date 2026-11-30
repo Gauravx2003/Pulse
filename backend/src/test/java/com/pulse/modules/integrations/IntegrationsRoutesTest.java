@@ -219,6 +219,10 @@ class IntegrationsRoutesTest
         assertEquals(entry.getString("id"), log.getJsonObject(0).getString("id"));
         assertEquals(sprints, log.getJsonObject(0).getJsonObject("counts").getJsonObject("entities")
                 .getJsonObject("sprints").getLong("unchanged").longValue());
+
+        // what started the sync (change jira-scheduled-sync-and-webhooks 1.4): Sync now is manual
+        assertEquals("manual", entry.getString("trigger"));
+        assertEquals("manual", log.getJsonObject(0).getString("trigger"));
     }
 
     @Test

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -33,11 +34,14 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>Columns {@code name, email} and optional {@code role, manager_email, title, department, level,
- *       status, ctc}. Only Admin, Manager and Employee roles (a trainee or intern is an Employee).</li>
+ *       status, ctc, joined_on}. {@code joined_on} is the Employee's joining date: every day before it counts
+ *       as "not here yet" in work figures. Without it a new profile has no date until a linked tool account's
+ *       earliest activity sets one, and a link always pulls a later date back to that activity. Only Admin, Manager and Employee roles (a trainee or intern is an Employee).</li>
  *   <li>users.team holders add and edit only Employees reporting to them: other roles are errors, their
  *       new users report to them, and {@code ctc} is ignored with a warning (users.all only).</li>
  *   <li>A manager may be a new user in the same file; nobody edits their own account here.</li>
- *   <li>New users are Invited and get a set-password link; Employees get a performance profile.</li>
+ *   <li>New users are Invited and get a set-password link; Employees get a performance profile, linked to the
+ *       live tool accounts (Jira, …) already seen under their email.</li>
  *   <li>Undo restores the type itself (accounts, profiles and effective-dated reporting lines): a created
  *       account is removed again unless it was used meanwhile, an updated one gets its old values back.</li>
  * </ul>
@@ -88,7 +92,8 @@ public class UsersImportType implements ImportType
                 CsvColumns.optional("department", CsvColumns.TEXT, "team"),
                 CsvColumns.optional("level", CsvColumns.TEXT),
                 CsvColumns.optional("status", CsvColumns.TEXT),
-                CsvColumns.optional("ctc", CsvColumns.NUMBER));
+                CsvColumns.optional("ctc", CsvColumns.NUMBER),
+                CsvColumns.optional("joined_on", CsvColumns.DATE, "joined", "joining_date", "date_of_joining", "doj"));
     }
 
     @Override
@@ -104,7 +109,7 @@ public class UsersImportType implements ImportType
     {
         return new JsonObject().put("name", "Ishaan Rao").put("email", "ishaan@pulse.demo").put("role", "Employee")
                 .put("manager_email", "rahul@pulse.demo").put("title", "Software Engineer").put("department", "Platform")
-                .put("level", "L2").put("status", "").put("ctc", "");
+                .put("level", "L2").put("status", "").put("ctc", "").put("joined_on", "2026-04-01");
     }
 
     @Override
@@ -338,6 +343,22 @@ public class UsersImportType implements ImportType
             }
         }
 
+        String joinedOn = v.getString("joined_on");
+
+        if (joinedOn != null)
+        {
+            if (!"Employee".equals(role))
+            {
+                warn(row, "joined_on", "joined_on ignored — only Employees have a performance profile.");
+
+                joinedOn = null;
+            }
+            else if (LocalDate.parse(joinedOn).isAfter(LocalDate.now(PolicyService.ZONE)))
+            {
+                warn(row, "joined_on", "Joins in the future — their work figures start on " + joinedOn + ".");
+            }
+        }
+
         String title = v.getString("title");
 
         if (title != null && TRAINEE.matcher(title).find() && "Employee".equals(role))
@@ -356,7 +377,8 @@ public class UsersImportType implements ImportType
                 .put("department", v.getString("department"))
                 .put("level", level)
                 .put("status", status)
-                .put("ctc", ctc == null ? null : ctc.toPlainString());
+                .put("ctc", ctc == null ? null : ctc.toPlainString())
+                .put("joinedOn", joinedOn);
 
         if (current == null)
         {
@@ -405,6 +427,7 @@ public class UsersImportType implements ImportType
                 .put("level", level == null ? current.getString("level") : level)
                 .put("status", status == null ? current.getString("status") : status)
                 .put("ctc", ctc == null ? text(current.getValue("ctc")) : user.getString("ctc"))
+                .put("joinedOn", joinedOn == null || current.getString("personId") == null ? current.getString("joinedOn") : joinedOn)
                 .put("hasProfile", current.getString("personId") != null);
 
         if ("Invited".equals(user.getString("status")) && !"Invited".equals(current.getString("status")))
@@ -422,7 +445,8 @@ public class UsersImportType implements ImportType
                 && Objects.equals(current.getString("department"), user.getString("department"))
                 && Objects.equals(current.getString("level"), user.getString("level"))
                 && Objects.equals(current.getString("status"), user.getString("status"))
-                && sameNumber(current.getValue("ctc"), user.getString("ctc"));
+                && sameNumber(current.getValue("ctc"), user.getString("ctc"))
+                && Objects.equals(current.getString("joinedOn"), user.getString("joinedOn"));
 
         row.put("user", user).put("action", same ? "unchanged" : "update");
     }
@@ -443,6 +467,8 @@ public class UsersImportType implements ImportType
         List<JsonObject> fresh = new ArrayList<>();
 
         List<JsonObject> updates = new ArrayList<>();
+
+        AtomicInteger linked = new AtomicInteger();
 
         for (Object item : rows)
         {
@@ -472,7 +498,8 @@ public class UsersImportType implements ImportType
 
                             Future<Integer> profile = !"Employee".equals(u.getString("role")) ? Future.succeededFuture(0)
                                     : users.insertProfile(id, u.getString("name"), u.getString("title"), u.getString("department"),
-                                                    u.getString("level"), today)
+                                                    u.getString("level"), u.getString("joinedOn") == null ? null : LocalDate.parse(u.getString("joinedOn")))
+                                            .onSuccess(p -> linked.addAndGet(p.getInteger("linkedAccounts", 0)))
                                             .compose(p -> u.getString("ctc") == null ? Future.succeededFuture(0)
                                                     : repo.setCtc(id, new BigDecimal(u.getString("ctc"))));
 
@@ -516,7 +543,9 @@ public class UsersImportType implements ImportType
                     Future<Integer> profile = !u.getBoolean("hasProfile", false) ? Future.succeededFuture(0)
                             : users.syncProfile(id, u.getString("name"), u.getString("title"), u.getString("department"), u.getString("level"))
                                     .compose(n -> u.getString("ctc") == null ? Future.succeededFuture(0)
-                                            : repo.setCtc(id, new BigDecimal(u.getString("ctc"))));
+                                            : repo.setCtc(id, new BigDecimal(u.getString("ctc"))))
+                                    .compose(n -> u.getString("joinedOn") == null ? Future.succeededFuture(0)
+                                            : repo.setJoinedOn(id, LocalDate.parse(u.getString("joinedOn"))));
 
                     return repo.updateUser(id, u.getString("name"), UUID.fromString(u.getString("roleId")), u.getString("title"),
                                     u.getString("department"), u.getString("level"), u.getString("status"))
@@ -543,11 +572,18 @@ public class UsersImportType implements ImportType
                 }));
             }
 
-            return chain.map(v -> new JsonObject()
-                    .put("imported", rows.size())
-                    .put("changes", changes)
-                    .put("notes", JsonArray.of(fresh.size() + " new user" + (fresh.size() == 1 ? "" : "s")
-                            + " · each gets an invite email with a set-password link", updates.size() + " updated")));
+            return chain.map(v ->
+            {
+                JsonArray notes = JsonArray.of(fresh.size() + " new user" + (fresh.size() == 1 ? "" : "s")
+                        + " · each gets an invite email with a set-password link", updates.size() + " updated");
+
+                if (linked.get() > 0)
+                {
+                    notes.add(linked.get() + " tool account" + (linked.get() == 1 ? "" : "s") + " (Jira, …) linked to the new users by email");
+                }
+
+                return new JsonObject().put("imported", rows.size()).put("changes", changes).put("notes", notes);
+            });
         });
     }
 

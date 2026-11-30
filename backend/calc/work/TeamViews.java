@@ -5,6 +5,7 @@ import io.vertx.core.json.JsonObject;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -241,13 +242,11 @@ public final class TeamViews
     /**
      * One heatmap row over the active sprint's working days (spec "Daily heatmap"), from the person's
      * {@code work.dailyLoad} days: "—" before joining, then Leave, Visit and Training (onboarding) cells
-     * with no value, else logged ÷ focus hours before today and the live utilization from today, each
+     * with no value, else {@link #dayUtilization} before today and the live utilization from today, each
      * with its band.
      */
     public static JsonArray heatmapRow(JsonArray load, String joinedOn, boolean onboarding, Integer util, JsonObject rules)
     {
-        double focus = rules.getDouble("focus", 6.0);
-
         JsonArray cells = new JsonArray();
 
         for (Object item : load)
@@ -280,11 +279,57 @@ public final class TeamViews
             {
                 boolean past = "logged".equals(day.getString("kind"));
 
-                int value = past ? (int) Math.round(number(day, "hours") / focus * 100) : util == null ? 0 : util;
+                int value = past ? dayUtilization(day, rules) : util == null ? 0 : util;
 
                 cells.add(cell.put("kind", past ? "logged" : "planned")
                         .put("value", value)
                         .put("band", Workload.band(value, rules)));
+            }
+        }
+
+        return cells;
+    }
+
+    /**
+     * One heatmap row of a closed sprint or a month (an addition to the prototype, which has the heatmap for
+     * the live sprint only): the person's {@code dayFacts} on the company's working days up to {@code today},
+     * "—" before joining, Leave and Visit with no value, else {@link #dayUtilization} with its band. A
+     * period without an active sprint (a Jira whose sprints are never started) still shows the daily load.
+     */
+    public static JsonArray periodHeatmapRow(JsonArray facts, LocalDate today, JsonObject rules)
+    {
+        JsonArray cells = new JsonArray();
+
+        for (Object item : facts)
+        {
+            JsonObject day = (JsonObject) item;
+
+            String date = day.getString("date");
+
+            if (!day.getBoolean("weekday", false) || day.getBoolean("holiday", false) || date.compareTo(today.toString()) > 0)
+            {
+                continue;
+            }
+
+            JsonObject cell = new JsonObject().put("date", date).put("today", date.equals(today.toString()));
+
+            if (day.getBoolean("beforeJoining", false))
+            {
+                cells.add(cell.put("kind", "prejoin").put("label", "—"));
+            }
+            else if (day.getBoolean("leave", false))
+            {
+                cells.add(cell.put("kind", "leave").put("label", "Leave"));
+            }
+            else if (day.getBoolean("visit", false))
+            {
+                cells.add(cell.put("kind", "visit").put("label", "Visit"));
+            }
+            else
+            {
+                int value = dayUtilization(day, rules);
+
+                cells.add(cell.put("kind", "logged").put("value", value).put("band", Workload.band(value, rules)));
             }
         }
 
@@ -310,6 +355,10 @@ public final class TeamViews
 
         double done = 0;
 
+        double committedIssues = 0;
+
+        double doneIssues = 0;
+
         int carried = 0;
 
         JsonArray over = new JsonArray();
@@ -322,9 +371,16 @@ public final class TeamViews
 
             work += number(row, "work");
 
-            committed += number(row, "com");
+            // a row from SprintMetrics carries both units; an older row holds points in com and dsp
+            boolean issueRow = SprintMetrics.ISSUES.equals(row.getString("unit"));
 
-            done += number(row, "dsp");
+            committed += row.containsKey("comSp") ? number(row, "comSp") : issueRow ? 0 : number(row, "com");
+
+            done += row.containsKey("dspSp") ? number(row, "dspSp") : issueRow ? 0 : number(row, "dsp");
+
+            committedIssues += row.containsKey("issuesCommitted") ? number(row, "issuesCommitted") : issueRow ? number(row, "com") : 0;
+
+            doneIssues += row.containsKey("doneIssues") ? number(row, "doneIssues") : issueRow ? number(row, "dsp") : 0;
 
             carried += row.getInteger("carry", 0);
 
@@ -341,6 +397,16 @@ public final class TeamViews
 
         int team = work > 0 ? (int) Math.round(logged / (work * dayHours) * 100) : 0;
 
+        // story points while anyone's issues have some, else issue counts (SprintMetrics#of)
+        boolean byIssues = committed == 0 && committedIssues > 0;
+
+        if (byIssues)
+        {
+            committed = committedIssues;
+
+            done = doneIssues;
+        }
+
         return new JsonObject()
                 .put("people", rows.size())
                 .put("utilization", team)
@@ -348,6 +414,7 @@ public final class TeamViews
                 .put("storyPointsDone", done)
                 .put("committed", committed)
                 .put("commitment", committed > 0 ? (Integer) (int) Math.round(done / committed * 100) : null)
+                .put("unit", byIssues ? SprintMetrics.ISSUES : SprintMetrics.POINTS)
                 .put("carriedOver", carried)
                 .put("over", over)
                 .put("under", low);
@@ -466,6 +533,30 @@ public final class TeamViews
         }
 
         return Integer.parseInt(level.substring(1));
+    }
+
+    /**
+     * One day's utilization % in the heatmap. Its {@code hours} can come from two sources: Jira worklogs
+     * (time spent on the task) count against {@code focus} hours per day, while the part in
+     * {@code intervalHours} (an issue in progress, read from its status or start-end interval) is time present
+     * on the task and counts against {@code dayHours}. For that part the heatmap reads {@code intervalLoad}, the
+     * issues in progress summed rather than merged ({@link WorkIntervals#load}): one issue in progress over the
+     * whole working window is 100% (At capacity), two at once 200% (Critical). Without {@code intervalLoad}
+     * the merged {@code intervalHours} count. A day never reads above {@link WorkIntervals#MAX_DAY_LOAD_PCT}%.
+     */
+    public static int dayUtilization(JsonObject day, JsonObject rules)
+    {
+        double focus = rules.getDouble("focus", 6.0);
+
+        double dayHours = rules.getDouble("dayHours", 8.0);
+
+        double hours = number(day, "hours");
+
+        double fromIntervals = Math.min(number(day, "intervalHours"), hours);
+
+        double load = day.getValue("intervalLoad") instanceof Number n ? Math.max(n.doubleValue(), fromIntervals) : fromIntervals;
+
+        return (int) Math.min(WorkIntervals.MAX_DAY_LOAD_PCT, Math.round(((hours - fromIntervals) / focus + load / dayHours) * 100));
     }
 
     private static double number(JsonObject row, String key)

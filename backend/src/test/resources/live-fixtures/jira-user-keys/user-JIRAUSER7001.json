@@ -1,0 +1,9 @@
+{
+  "self": "{{baseUrl}}/rest/api/2/user?username=dev.seven",
+  "key": "JIRAUSER7001",
+  "name": "dev.seven",
+  "emailAddress": "dev.seven@pulse.demo",
+  "displayName": "Dev Seven",
+  "active": true,
+  "timeZone": "Asia/Kolkata"
+}

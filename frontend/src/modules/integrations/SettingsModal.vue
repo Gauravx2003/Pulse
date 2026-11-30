@@ -66,10 +66,40 @@
           type="select"
           required
           :options="(tool?.syncModes ?? []).map((m) => ({ value: m, label: SYNC_MODE_LABELS[m] ?? m }))"
+          :hint="syncHelp"
         />
         <button type="button" class="pl-btn pl-btn-sm save-sync" :disabled="busy || syncMode === tool?.syncMode" @click="saveSync">
           Save sync mode
         </button>
+        <section v-if="showWebhook" class="webhook" aria-labelledby="webhook-heading">
+          <h3 id="webhook-heading" class="pl-field-label">Webhook</h3>
+          <template v-if="generated">
+            <p class="pl-caption">
+              Copy this URL now and register it in {{ tool?.tile?.name }}. It is shown only once; afterwards only its last 4
+              characters are.
+            </p>
+            <div class="webhook-url">
+              <code class="pl-mono" data-test="webhook-url">{{ generated.url }}</code>
+              <button type="button" class="pl-btn pl-btn-sm" @click="copyUrl">Copy URL</button>
+            </div>
+          </template>
+          <dl v-else class="facts">
+            <dt>URL</dt>
+            <dd class="pl-mono" data-test="webhook-masked">{{ webhook.configured ? `••••${webhook.last4 ?? ''}` : 'Not generated yet' }}</dd>
+          </dl>
+          <p class="pl-caption" data-test="webhook-last-event">{{ lastEvent }}</p>
+          <p class="pl-note">
+            {{ registerNote }} Full steps: <span class="pl-mono">{{ WEBHOOK_RUNBOOK }}</span>.
+          </p>
+          <button
+            type="button"
+            class="pl-btn pl-btn-sm webhook-generate"
+            :disabled="busy"
+            @click="webhook.configured || generated ? (confirmRegenerate = true) : generate()"
+          >
+            {{ webhook.configured || generated ? 'Regenerate secret' : 'Generate webhook URL' }}
+          </button>
+        </section>
         <PlTable :columns="SYNC_COLUMNS" :rows="syncRows" label="Recent syncs" empty-text="No syncs yet." />
       </template>
     </div>
@@ -87,6 +117,16 @@
       <button type="button" class="pl-btn pl-btn-primary" @click="emit('close')">Close</button>
     </template>
   </PlModal>
+
+  <PlConfirm
+    :open="confirmRegenerate"
+    title="Regenerate the webhook secret?"
+    :message="`The current webhook URL stops working at once. Register the new URL in ${tool?.tile?.name ?? 'the tool'} to keep near-real-time syncs; the hourly poll covers the gap.`"
+    confirm-label="Regenerate"
+    :busy="busy"
+    @cancel="confirmRegenerate = false"
+    @confirm="generate"
+  />
 
   <PlConfirm
     :open="confirmDisconnect"
@@ -115,7 +155,8 @@ import { Badge } from '@/kit/index.js';
 import { uid } from '@/ui/dialog.js';
 import { formatDateTime, formatDateWithYear } from '@/ui/format.js';
 import { PlAlert, PlConfirm, PlField, PlModal, PlTable, PlTabs, showToast } from '@/ui/index.js';
-import { SYNC_MODE_LABELS } from './presentation.js';
+import { can } from '@/shell/session.js';
+import { SYNC_MODE_LABELS, WEBHOOK_RUNBOOK, lastEventText, syncModeHelp, webhookRegisterNote } from './presentation.js';
 
 const TABS = [
   { key: 'credentials', label: 'Credentials' },
@@ -143,6 +184,9 @@ const tab = ref('credentials');
 const syncMode = ref('');
 const busy = ref(false);
 const confirmDisconnect = ref(false);
+const confirmRegenerate = ref(false);
+/** {url, last4} right after Generate; the only time the full URL is on screen (cleared on close). */
+const generated = ref(null);
 
 watch(
   () => [props.open, props.tool],
@@ -156,16 +200,28 @@ watch(
 
 watch(
   () => props.open,
-  (open) => {
-    if (open) {
-      tab.value = 'credentials';
-    }
+  () => {
+    tab.value = 'credentials';
+    generated.value = null;
+    confirmRegenerate.value = false;
   },
 );
+
+// the webhook panel (change jira-scheduled-sync-and-webhooks 6.1): tools whose connector accepts webhooks,
+// for Admins only; the full URL is shown once, right after Generate, then only its last 4 characters
+const webhook = computed(() => props.tool?.webhook ?? { supported: false, configured: false });
+const showWebhook = computed(() => Boolean(webhook.value.supported) && can('integrations.manage'));
+const lastEvent = computed(() => lastEventText(webhook.value.lastEventAt));
+const registerNote = computed(() => webhookRegisterNote(props.tool?.tile?.id, props.tool?.tile?.name));
 
 // live once a live connection was saved; until then a live-capable tool keeps its Phase 1 settings
 const live = computed(() => Boolean(props.connection?.connection));
 const stored = computed(() => props.connection?.connection ?? null);
+
+/** What the selected sync mode does for this tool: automatic syncs for a live tool, stored only for a seeded one. */
+const syncHelp = computed(() =>
+  syncModeHelp(syncMode.value, { liveConnector: Boolean(props.tool?.tile?.liveConnector), live: live.value }),
+);
 
 /** Stored config values labelled by the connector's own schema. */
 const liveFacts = computed(() =>
@@ -219,6 +275,30 @@ async function saveSync() {
   }
 }
 
+async function generate() {
+  busy.value = true;
+
+  try {
+    generated.value = await api.post(`/integrations/${encodeURIComponent(props.tool.tile.id)}/webhook-secret`, {});
+    confirmRegenerate.value = false;
+    showToast(`Webhook URL generated · ${props.tool.tile.name}`);
+    emit('changed');
+  } catch {
+    // shown by the API client
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function copyUrl() {
+  try {
+    await navigator.clipboard.writeText(generated.value.url);
+    showToast('Webhook URL copied');
+  } catch {
+    showToast('Copy is blocked here — select the URL and copy it');
+  }
+}
+
 async function disconnect() {
   busy.value = true;
 
@@ -262,7 +342,37 @@ async function disconnect() {
   overflow-wrap: anywhere;
 }
 
-.save-sync {
+.save-sync,
+.webhook-generate {
   align-self: flex-start;
+}
+
+.webhook {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+
+.webhook h3 {
+  margin: 0;
+}
+
+.webhook p {
+  margin: 0;
+}
+
+.webhook-url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.webhook-url code {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1 1 240px;
 }
 </style>

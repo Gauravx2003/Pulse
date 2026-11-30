@@ -11,6 +11,7 @@ import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -32,7 +33,11 @@ public class WorkModule implements PulseModule
     @Override
     public List<String> auditEvents()
     {
-        return NudgeService.AUDIT_EVENTS;
+        List<String> events = new ArrayList<>(NudgeService.AUDIT_EVENTS);
+
+        events.addAll(HygieneService.AUDIT_EVENTS);
+
+        return events;
     }
 
     @Override
@@ -48,6 +53,13 @@ public class WorkModule implements PulseModule
     }
 
     /**
+     * The stored Jira hygiene pass (change jira-hygiene-and-slippage task 3.3, design.md decision 4): hourly at :20,
+     * after the :05 poll, and after each successful Jira sync. The grace period and WIP runs close with time, so it
+     * also runs when nothing was synced.
+     */
+    public static final String HYGIENE_JOB = "work.jira-hygiene-refresh";
+
+    /**
      * Daily stale-signal refresh (task 5.5): "stale" and "not started" depend on today, so the cached work
      * results are dropped each morning and recomputed on the next read. Counts: {@code {invalidated}}.
      * TODO(Track 2): extend if the stale signals need more than a cache refresh (owner: Track 2).
@@ -56,17 +68,26 @@ public class WorkModule implements PulseModule
     public List<JobSpec> jobs()
     {
         return List.of(JobSpec.of("work.stale-signal-refresh", "0 6 * * *",
-                "Recomputes the stale and not-started work signals for the new day", ctx ->
-                {
-                    CalcService.publish(ctx.vertx(), WorkloadFormulas.ISSUES);
+                        "Recomputes the stale and not-started work signals for the new day", ctx ->
+                        {
+                            CalcService.publish(ctx.vertx(), WorkloadFormulas.ISSUES);
 
-                    return Future.succeededFuture(new JsonObject().put("invalidated", WorkloadFormulas.ISSUES));
-                }));
+                            return Future.succeededFuture(new JsonObject().put("invalidated", WorkloadFormulas.ISSUES));
+                        }),
+                JobSpec.of(HYGIENE_JOB, "20 * * * *",
+                        "Detects Jira end-date pushes and hygiene violations from the stored changelog",
+                        ctx -> new HygieneRefresh(ctx).run()).alsoAfterSync(HygieneRepository.JIRA));
     }
 
     @Override
     public List<ActionProvider> actionProviders()
     {
-        return WorkloadActionProvider.all();
+        List<ActionProvider> providers = new ArrayList<>(WorkloadActionProvider.all());
+
+        providers.add(new JiraHygieneActionProvider());
+
+        providers.add(new PhaseBottleneckActionProvider());
+
+        return providers;
     }
 }

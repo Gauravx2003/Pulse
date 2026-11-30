@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import static com.pulse.testsupport.TestApi.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -116,6 +117,86 @@ class UsersImportRoutesTest
         assertEquals(200, undo(importId).statusCode());
 
         assertEquals(0, count("SELECT count(*) FROM users WHERE email IN ('tara.iyer@pulse.demo', 'maya.k@pulse.demo')"));
+    }
+
+    @Test
+    void aNewEmployeeTakesTheUnlinkedToolAccountsSeenUnderTheirEmail() throws Exception
+    {
+        // seen by a Jira sync before the person existed: a sync matches by email only on first sight
+        api.exec("DELETE FROM external_accounts WHERE tool = 'jira' AND tool_account_id IN ('rhea.n', 'JIRAUSER9101', 'rhea.bot')");
+        api.exec("INSERT INTO external_accounts (tool, tool_account_id, login, display_name, email) VALUES "
+                + "('jira', 'rhea.n', 'rhea.n', 'Rhea Nair', 'Rhea.Nair@Pulse.Demo'), "
+                + "('jira', 'JIRAUSER9101', 'JIRAUSER9101', 'Rhea Nair', NULL)");
+        api.exec("INSERT INTO external_accounts (tool, tool_account_id, login, display_name, email, is_bot) VALUES "
+                + "('jira', 'rhea.bot', 'rhea.bot', 'Rhea Bot', 'rhea.nair@pulse.demo', true)");
+
+        JsonObject checked = check(RoleMatrix.ADMIN, UsersImportType.UPSERT, """
+                name,email,role,manager_email,title,department,level
+                Rhea Nair,rhea.nair@pulse.demo,Employee,,Software Engineer,Platform,L2
+                """);
+
+        HttpResponse<Buffer> res = api.post("/api/v1/imports/users/commit", RoleMatrix.session(api, RoleMatrix.ADMIN),
+                new JsonObject().put("checkId", checked.getString("checkId")));
+
+        assertEquals(200, res.statusCode(), res.bodyAsString());
+
+        assertTrue(res.bodyAsString().contains("1 tool account (Jira, …) linked to the new users by email"), res.bodyAsString());
+
+        String person = "(SELECT p.id FROM people p JOIN users u ON u.id = p.user_id WHERE u.email = 'rhea.nair@pulse.demo')";
+
+        assertEquals(1, count("SELECT count(*) FROM external_accounts WHERE tool_account_id = 'rhea.n' AND person_id = " + person),
+                "the email matches in another letter case");
+        assertEquals(0, count("SELECT count(*) FROM external_accounts WHERE tool_account_id IN ('JIRAUSER9101', 'rhea.bot') "
+                + "AND person_id IS NOT NULL"), "no email, or a bot: left for the Admin");
+
+        // undo removes the person, and with them the link
+        assertEquals(200, undo(res.bodyAsJsonObject().getString("importId")).statusCode());
+
+        assertEquals(1, count("SELECT count(*) FROM external_accounts WHERE tool_account_id = 'rhea.n' AND person_id IS NULL"));
+
+        api.exec("DELETE FROM external_accounts WHERE tool = 'jira' AND tool_account_id IN ('rhea.n', 'JIRAUSER9101', 'rhea.bot')");
+    }
+
+    @Test
+    void joinedOnSetsTheJoiningDateOfNewAndExistingEmployees() throws Exception
+    {
+        String joined = "SELECT p.joined_on::text AS d FROM people p JOIN users u ON u.id = p.user_id WHERE u.email = 'kabir.s@pulse.demo'";
+
+        // without joined_on (and no tool account) a new profile has no date; with it, that date (any accepted format)
+        commit(RoleMatrix.ADMIN, check(RoleMatrix.ADMIN, UsersImportType.UPSERT, """
+                name,email,role,date_of_joining
+                Kabir Sethi,kabir.s@pulse.demo,Employee,03-02-2025
+                Lina Dsouza,lina.d@pulse.demo,Employee,
+                """));
+
+        assertNull(api.queryOne("SELECT p.joined_on::text AS d FROM people p JOIN users u ON u.id = p.user_id "
+                + "WHERE u.email = 'lina.d@pulse.demo'").getString("d"));
+
+        assertEquals("2025-02-03", api.queryOne(joined).getString("d"));
+
+        // an update moves it, and undo puts it back
+        JsonObject checked = check(RoleMatrix.ADMIN, UsersImportType.UPSERT, """
+                name,email,joined_on
+                Kabir Sethi,kabir.s@pulse.demo,2024-07-15
+                """);
+
+        assertEquals(1, checked.getInteger("update"), checked.encodePrettily());
+
+        String importId = commit(RoleMatrix.ADMIN, checked);
+
+        assertEquals("2024-07-15", api.queryOne(joined).getString("d"));
+
+        assertEquals(200, undo(importId).statusCode());
+
+        assertEquals("2025-02-03", api.queryOne(joined).getString("d"));
+
+        // a Manager has no profile: the date is ignored with a warning
+        JsonObject manager = check(RoleMatrix.ADMIN, UsersImportType.UPSERT, """
+                name,email,role,joined_on
+                Ira Menon,ira.m@pulse.demo,Manager,2024-01-01
+                """);
+
+        assertTrue(manager.encode().contains("joined_on ignored"), manager.encodePrettily());
     }
 
     @Test

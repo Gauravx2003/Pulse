@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -269,6 +270,103 @@ class TeamViewsTest
     }
 
     @Test
+    void withoutStoryPointsTheTeamCountsIssues()
+    {
+        JsonObject a = SprintMetrics.of(List.of(issue("A-1", "Done", null), issue("A-2", "Done", null), issue("A-3", "In Progress", null)),
+                new JsonObject());
+
+        JsonObject b = SprintMetrics.of(List.of(issue("B-1", "Done", 0.0)), new JsonObject());
+
+        assertEquals("issues", a.getString("unit"));
+        assertEquals(3.0, a.getDouble("com"), 1e-9);
+        assertEquals(2.0, a.getDouble("dsp"), 1e-9);
+        assertEquals(67, a.getInteger("commit"), "2 of 3 issues");
+
+        List<JsonObject> team = new ArrayList<>();
+
+        for (JsonObject m : List.of(a, b))
+        {
+            team.add(new JsonObject().put("id", m.hashCode() + "").put("name", "P").put("logged", 0.0).put("work", 1.0)
+                    .put("com", m.getValue("com")).put("dsp", m.getValue("dsp")).put("unit", m.getString("unit"))
+                    .put("comSp", m.getValue("comSp")).put("dspSp", m.getValue("dspSp"))
+                    .put("issuesCommitted", m.getValue("issues")).put("doneIssues", m.getValue("doneIssues"))
+                    .put("carry", 0).put("util", 80.0));
+        }
+
+        JsonObject kpis = TeamViews.closedKpis(team, rules);
+
+        assertEquals("issues", kpis.getString("unit"));
+        assertEquals(4.0, kpis.getDouble("committed"), 1e-9);
+        assertEquals(3.0, kpis.getDouble("storyPointsDone"), 1e-9);
+        assertEquals(75, kpis.getInteger("commitment"));
+    }
+
+    @Test
+    void anyStoryPointsKeepPointsForTheSprintAndTheTeam()
+    {
+        JsonObject m = SprintMetrics.of(List.of(issue("A-1", "Done", 3.0), issue("A-2", "In Progress", null)), new JsonObject());
+
+        assertEquals("SP", m.getString("unit"));
+        assertEquals(3.0, m.getDouble("com"), 1e-9);
+        assertEquals(100, m.getInteger("commit"));
+
+        JsonObject empty = SprintMetrics.of(List.of(), new JsonObject());
+
+        assertEquals("SP", empty.getString("unit"));
+        assertNull(empty.getValue("commit"), "nothing committed");
+    }
+
+    @Test
+    void onTimeDeliveryCountsDoneIssuesWhoseDevFinishedByTheDevDeadline()
+    {
+        JsonObject m = SprintMetrics.of(List.of(
+                issue("A-1", "Done", null).put("devDue", "2026-11-20").put("devDone", "2026-11-19"),
+                issue("A-2", "Done", null).put("devDue", "2026-11-20").put("devDone", "2026-11-20"),
+                issue("A-3", "Done", null).put("devDue", "2026-11-20").put("devDone", "2026-11-23"),
+                issue("A-4", "Done", null).put("devDone", "2026-11-19"),
+                issue("A-5", "In Progress", null).put("devDue", "2026-11-18")), new JsonObject());
+
+        assertEquals(3, m.getInteger("withDeadline"), "done with a Dev deadline; no deadline and not done are left out");
+        assertEquals(2, m.getInteger("onTime"), "handed on on the deadline day counts as on time");
+    }
+
+    private static JsonObject issue(String key, String status, Double points)
+    {
+        return new JsonObject().put("key", key).put("status", status).put("storyPoints", points);
+    }
+
+    @Test
+    void aClosedPeriodHeatmapShowsLoggedHoursOnWorkingDaysUpToToday()
+    {
+        JsonArray facts = new JsonArray()
+                .add(day("2026-11-02", true, false).put("beforeJoining", true))
+                .add(day("2026-11-03", true, false).put("hours", 6.0))
+                .add(day("2026-11-04", true, false).put("leave", true))
+                .add(day("2026-11-05", true, false).put("visit", true).put("hours", 8.0))
+                .add(day("2026-11-06", true, true))
+                .add(day("2026-11-07", false, false).put("hours", 3.0))
+                .add(day("2026-11-09", true, false).put("hours", 1.5))
+                .add(day("2026-11-10", true, false).put("hours", 9.0));
+
+        JsonArray cells = TeamViews.periodHeatmapRow(facts, java.time.LocalDate.parse("2026-11-09"), rules);
+
+        // the holiday, the weekend and the day after today are left out
+        assertEquals(List.of("2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-09"),
+                cells.stream().map(c -> ((JsonObject) c).getString("date")).toList());
+        assertEquals("—", cells.getJsonObject(0).getString("label"));
+        assertEquals(6.0 / rules.getDouble("focus", 6.0) * 100, cells.getJsonObject(1).getInteger("value"), 1);
+        assertEquals("Leave", cells.getJsonObject(2).getString("label"));
+        assertEquals("Visit", cells.getJsonObject(3).getString("label"));
+        assertTrue(cells.getJsonObject(4).getBoolean("today"));
+        assertNotNull(cells.getJsonObject(4).getString("band"));
+    }
+
+    private static JsonObject day(String date, boolean weekday, boolean holiday)
+    {
+        return new JsonObject().put("date", date).put("weekday", weekday).put("holiday", holiday).put("hours", 0.0);
+    }
+
+    @Test
     void sprintUtilizationIsAForecastForTheLiveSprint()
     {
         assertEquals(70, TeamViews.sprintUtilization(true, List.of(100.0, 40.0), 0, 0, rules));
@@ -315,6 +413,126 @@ class TeamViewsTest
     private static JsonObject skill(String name, int current)
     {
         return new JsonObject().put("skill", name).put("current", current);
+    }
+
+    // ------------------------------------------------------------------ interval vs worklog hours
+
+    /** Focus 6 h, day 8 h and the default bands, independent of the prototype's rules. */
+    private static final JsonObject SPLIT_RULES = new JsonObject()
+            .put("focus", 6.0).put("dayHours", 8.0).put("under", 60.0).put("healthy", 85.0).put("over", 120.0);
+
+    @Test
+    void aFullDayInProgressFromWorkIntervalsIsAtCapacityNotCritical()
+    {
+        JsonObject fullDay = new JsonObject().put("hours", 8.0).put("intervalHours", 8.0);
+
+        assertEquals(100, TeamViews.dayUtilization(fullDay, SPLIT_RULES), "8 h of intervals over 8 day hours");
+        assertEquals("At capacity", Workload.band(TeamViews.dayUtilization(fullDay, SPLIT_RULES), SPLIT_RULES).getString(1));
+
+        assertEquals(50, TeamViews.dayUtilization(new JsonObject().put("hours", 4.0).put("intervalHours", 4.0), SPLIT_RULES));
+    }
+
+    @Test
+    void aDayNeverReadsAbove200Percent()
+    {
+        // five issues in progress at once (40 h of load on an 8 h day) read 200%, still Critical
+        JsonObject parallel = new JsonObject().put("hours", 8.0).put("intervalHours", 8.0).put("intervalLoad", 40.0);
+
+        assertEquals(200, TeamViews.dayUtilization(parallel, SPLIT_RULES));
+        assertEquals("Critical", Workload.band(TeamViews.dayUtilization(parallel, SPLIT_RULES), SPLIT_RULES).getString(1));
+
+        // worklogs alone cannot pass the cap either: 18 h logged of 6 focus hours
+        assertEquals(200, TeamViews.dayUtilization(new JsonObject().put("hours", 18.0), SPLIT_RULES));
+
+        // just under the cap is kept as it is
+        assertEquals(150, TeamViews.dayUtilization(new JsonObject().put("hours", 8.0).put("intervalHours", 8.0).put("intervalLoad", 12.0),
+                SPLIT_RULES));
+    }
+
+    @Test
+    void worklogHoursStillCountAgainstFocusHours()
+    {
+        assertEquals(133, TeamViews.dayUtilization(new JsonObject().put("hours", 8.0), SPLIT_RULES), "8 h logged of 6 focus hours");
+        assertEquals(100, TeamViews.dayUtilization(new JsonObject().put("hours", 6.0).put("intervalHours", 0.0), SPLIT_RULES));
+        assertEquals(0, TeamViews.dayUtilization(new JsonObject().put("hours", 0.0), SPLIT_RULES));
+        assertEquals(0, TeamViews.dayUtilization(new JsonObject(), SPLIT_RULES), "no hours at all");
+    }
+
+    @Test
+    void aMixedDayDividesEachSourceByItsOwnHours()
+    {
+        // 3 h logged on one issue (3 / 6 = 50%) and 4 h in progress on another (4 / 8 = 50%)
+        assertEquals(100, TeamViews.dayUtilization(new JsonObject().put("hours", 7.0).put("intervalHours", 4.0), SPLIT_RULES));
+
+        // interval hours never count for more than the day's hours
+        assertEquals(100, TeamViews.dayUtilization(new JsonObject().put("hours", 8.0).put("intervalHours", 12.0), SPLIT_RULES));
+    }
+
+    @Test
+    void concurrentIssuesInProgressRaiseTheDayAboveCapacity()
+    {
+        // two issues in progress 10:00-18:00: 8 h covered, a 16 h load
+        JsonObject twoIssues = new JsonObject().put("hours", 8.0).put("intervalHours", 8.0).put("intervalLoad", 16.0);
+
+        assertEquals(200, TeamViews.dayUtilization(twoIssues, SPLIT_RULES));
+        assertEquals("Critical", Workload.band(200, SPLIT_RULES).getString(1));
+
+        // one issue all day and one half the day: 12 h load
+        assertEquals(150, TeamViews.dayUtilization(new JsonObject().put("hours", 8.0).put("intervalHours", 8.0)
+                .put("intervalLoad", 12.0), SPLIT_RULES));
+
+        // one issue all day: the load is its hours
+        assertEquals(100, TeamViews.dayUtilization(new JsonObject().put("hours", 8.0).put("intervalHours", 8.0)
+                .put("intervalLoad", 8.0), SPLIT_RULES));
+
+        // 3 h of worklogs (50%) and two issues in progress for 4 h each (8 h load, 100%)
+        assertEquals(150, TeamViews.dayUtilization(new JsonObject().put("hours", 7.0).put("intervalHours", 4.0)
+                .put("intervalLoad", 8.0), SPLIT_RULES));
+    }
+
+    @Test
+    void theHeatmapsReadTheIntervalLoad()
+    {
+        JsonArray load = new JsonArray().add(day("2026-09-21", "logged", 8.0, null).put("intervalHours", 8.0).put("intervalLoad", 16.0));
+
+        assertEquals(200, TeamViews.heatmapRow(load, null, false, 90, SPLIT_RULES).getJsonObject(0).getInteger("value"));
+
+        JsonArray facts = new JsonArray().add(day("2026-11-03", true, false).put("hours", 8.0).put("intervalHours", 8.0)
+                .put("intervalLoad", 12.0));
+
+        JsonObject cell = TeamViews.periodHeatmapRow(facts, java.time.LocalDate.parse("2026-11-03"), SPLIT_RULES).getJsonObject(0);
+
+        assertEquals(150, cell.getInteger("value"));
+        assertEquals("Critical", cell.getJsonArray("band").getString(1));
+    }
+
+    @Test
+    void bothHeatmapsUseDayHoursForIntervalDays()
+    {
+        JsonArray load = new JsonArray()
+                .add(day("2026-09-21", "logged", 8.0, null).put("intervalHours", 8.0))
+                .add(day("2026-09-22", "logged", 8.0, null))
+                .add(day("2026-09-23", "logged", 0.0, null));
+
+        JsonArray live = TeamViews.heatmapRow(load, null, false, 90, SPLIT_RULES);
+
+        assertEquals(100, live.getJsonObject(0).getInteger("value"), "a full day in progress");
+        assertEquals("At capacity", live.getJsonObject(0).getJsonArray("band").getString(1));
+        assertEquals(133, live.getJsonObject(1).getInteger("value"), "8 h of worklogs");
+        assertEquals(0, live.getJsonObject(2).getInteger("value"));
+
+        JsonArray facts = new JsonArray()
+                .add(day("2026-11-03", true, false).put("hours", 8.0).put("intervalHours", 8.0))
+                .add(day("2026-11-04", true, false).put("hours", 8.0))
+                .add(day("2026-11-05", true, false).put("hours", 7.0).put("intervalHours", 4.0));
+
+        JsonArray closed = TeamViews.periodHeatmapRow(facts, java.time.LocalDate.parse("2026-11-05"), SPLIT_RULES);
+
+        assertEquals(100, closed.getJsonObject(0).getInteger("value"));
+        assertEquals("At capacity", closed.getJsonObject(0).getJsonArray("band").getString(1));
+        assertEquals(133, closed.getJsonObject(1).getInteger("value"));
+        assertEquals("Critical", closed.getJsonObject(1).getJsonArray("band").getString(1));
+        assertEquals(100, closed.getJsonObject(2).getInteger("value"));
     }
 
     private static JsonObject day(String date, String kind, Double hours, String note)

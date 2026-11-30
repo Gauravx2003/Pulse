@@ -23,6 +23,7 @@ import com.pulse.platform.http.SecurityHeaders;
 import com.pulse.platform.http.SecuritySettings;
 import com.pulse.platform.jobs.JobRoutes;
 import com.pulse.platform.jobs.JobRunner;
+import com.pulse.platform.live.WebhookRoutes;
 import com.pulse.platform.module.ModuleContext;
 import com.pulse.platform.module.ModuleRegistry;
 import com.pulse.platform.module.PulseModule;
@@ -158,6 +159,9 @@ public class HttpServerVerticle extends AbstractVerticle
         // public, so it is mounted before the session guard that AuthRoutes installs
         ShellRoutes.mountPublic(router, API_PREFIX, shell, RuntimeProfile.from(config()).demoSeed());
 
+        // public too: a tool authenticates with its webhook secret, not a session (jira-scheduled-sync-and-webhooks 4.3)
+        WebhookRoutes webhooks = new WebhookRoutes(vertx).mount(router, API_PREFIX, authSettings.trustProxy());
+
         Navigation navigation = Navigation.of(registry);
 
         AuthRoutes.mount(router, API_PREFIX, auth, new PasswordService(vertx, sql, auth), navigation,
@@ -186,6 +190,8 @@ public class HttpServerVerticle extends AbstractVerticle
         {
             module.start(moduleContext);
         }
+
+        webhooks.start(moduleContext);
 
         for (PulseModule module : registry.modules())
         {

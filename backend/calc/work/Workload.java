@@ -127,7 +127,8 @@ public final class Workload
 
     /**
      * {@code flags}: the issue's signals as [tone, label] pairs, in the prototype's order: Overdue,
-     * Stale, Not started, Estimate +50%, Low logged time. A Done issue has none.
+     * Stale, then Review wait or QA wait from {@code phase.bottleneck} (change phase-dwell-time-tracker), Not
+     * started, Estimate +50%, Low logged time. A Done issue has none.
      */
     public static JsonArray flags(JsonObject issue, LocalDate today, JsonObject rules, int sprintElapsedPct,
                                   Predicate<LocalDate> working)
@@ -150,12 +151,19 @@ public final class Workload
             out.add(new JsonArray().add("danger").add("Overdue"));
         }
 
-        if (("In Progress".equals(status) || "In Review".equals(status)) && idle > rules.getInteger("staleDays", 2))
+        if (stalable(issue) && idle > rules.getInteger("staleDays", 2))
         {
             out.add(new JsonArray().add("accent").add("Stale"));
         }
 
-        if ("To Do".equals(status) && sprintElapsedPct > rules.getInteger("notStartedPct", 40))
+        JsonObject bottleneck = bottleneck(issue);
+
+        if (bottleneck != null)
+        {
+            out.add(new JsonArray().add("warn").add(bottleneck.getString("flag")));
+        }
+
+        if ("To Do".equals(status) && !issue.getBoolean("waiting", false) && sprintElapsedPct > rules.getInteger("notStartedPct", 40))
         {
             out.add(new JsonArray().add("accent").add("Not started"));
         }
@@ -165,6 +173,8 @@ public final class Workload
         double spent = orZero(number(issue, "spentHours"));
 
         double remaining = orZero(number(issue, "remainingHours"));
+
+        double logged = loggedHours(issue);
 
         if (estimate != null && estimate != 0 && (spent + remaining) / estimate >= ESTIMATE_GROWTH)
         {
@@ -177,13 +187,62 @@ public final class Workload
         {
             double expected = count(started, today, working) * focus(rules) * EXPECTED_SHARE_OF_FOCUS;
 
-            if (expected > 0 && spent / expected < LOW_LOGGED)
+            if (expected > 0 && logged / expected < LOW_LOGGED)
             {
                 out.add(new JsonArray().add("info").add("Low logged time"));
             }
         }
 
         return out;
+    }
+
+    /**
+     * Whether idleness can make the issue Stale: In Progress or In Review, and not {@code waiting} (in a tool
+     * status where the next step is someone else's, such as Jira's In QA). An In Review issue whose entry into
+     * review is recorded ({@code phase.current.phase} is review) is judged by Review wait instead (change
+     * phase-dwell-time-tracker, design.md decision 6); a seed In Review issue has no review transition and stays
+     * stalable.
+     */
+    static boolean stalable(JsonObject issue)
+    {
+        String status = issue.getString("status");
+
+        if ("In Review".equals(status) && reviewRecorded(issue))
+        {
+            return false;
+        }
+
+        return ("In Progress".equals(status) || "In Review".equals(status)) && !issue.getBoolean("waiting", false);
+    }
+
+    /** Whether the issue's current status stint is a recorded review stint ({@code phase.current.phase}). */
+    private static boolean reviewRecorded(JsonObject issue)
+    {
+        JsonObject phase = issue.getJsonObject("phase");
+
+        JsonObject current = phase == null ? null : phase.getJsonObject("current");
+
+        return current != null && PhaseDwell.REVIEW.equals(current.getString("phase"));
+    }
+
+    /** The issue's phase bottleneck ({@code phase.bottleneck}: Review wait or QA wait), or null. */
+    static JsonObject bottleneck(JsonObject issue)
+    {
+        JsonObject phase = issue.getJsonObject("phase");
+
+        return phase == null ? null : phase.getJsonObject("bottleneck");
+    }
+
+    /**
+     * The hours logged on the issue for "Low logged time": its time spent, or, when the tool tracks none, the
+     * hours of its work intervals ({@code intervalHours}, change jira-derived-hours), which is how a team
+     * without Jira time tracking records its time.
+     */
+    static double loggedHours(JsonObject issue)
+    {
+        double spent = orZero(number(issue, "spentHours"));
+
+        return spent > 0 ? spent : orZero(number(issue, "intervalHours"));
     }
 
     /**
@@ -223,18 +282,16 @@ public final class Workload
 
         Double estimate = number(issue, "estimateHours");
 
-        Double logged = expected > 0 ? spent / expected : null;
+        Double logged = expected > 0 ? loggedHours(issue) / expected : null;
 
         Double drift = estimate == null || estimate == 0 ? null : (spent + remaining) / estimate;
 
         Double estimateDays = estimate == null || estimate == 0 ? null : estimate / focus;
 
-        boolean judged = !"Done".equals(status) && !"To Do".equals(status);
-
         return new JsonObject()
                 .put("idleDays", idle)
                 .put("staleAfter", rules.getInteger("staleDays", 2))
-                .put("stale", judged && idle > rules.getInteger("staleDays", 2))
+                .put("stale", stalable(issue) && idle > rules.getInteger("staleDays", 2))
                 .put("workingDaysInProgress", inProgress)
                 .put("expectedHours", expected)
                 .put("loggedShare", logged)
@@ -265,6 +322,81 @@ public final class Workload
         }
 
         return out;
+    }
+
+    /**
+     * {@code dormant}: no activity by anyone ({@code lastAnyActivity}) for more than rule {@code activityDays}
+     * calendar days (change jira-open-issue-flags decision 3); false without a last activity.
+     */
+    public static boolean dormant(JsonObject issue, LocalDate today, JsonObject rules)
+    {
+        LocalDate last = date(issue, "lastAnyActivity");
+
+        return last != null && last.plusDays(rules.getInteger("activityDays", 30)).isBefore(today);
+    }
+
+    /**
+     * One open issue outside the sprint rules: {@link #flags} with sprint progress 0, so Not started never
+     * fires; a dormant issue drops Stale and keeps Overdue (change jira-open-issue-flags decision 3). Returns
+     * a copy with {@code flags}, {@code dormant} and {@code idle}.
+     */
+    public static JsonObject openIssue(JsonObject issue, LocalDate today, JsonObject rules, Predicate<LocalDate> working)
+    {
+        JsonArray flags = flags(issue, today, rules, 0, working);
+
+        boolean dormant = dormant(issue, today, rules);
+
+        if (dormant)
+        {
+            JsonArray kept = new JsonArray();
+
+            for (Object flag : flags)
+            {
+                if (!"Stale".equals(((JsonArray) flag).getString(1)))
+                {
+                    kept.add(flag);
+                }
+            }
+
+            flags = kept;
+        }
+
+        return issue.copy()
+                .put("flags", flags)
+                .put("dormant", dormant)
+                .put("idle", idle(issue, today, working));
+    }
+
+    /**
+     * Whether an issue's {@code flags} hold the given label.
+     */
+    public static boolean hasFlag(JsonObject issue, String label)
+    {
+        return issue.getJsonArray("flags", new JsonArray()).stream().anyMatch(f -> label.equals(((JsonArray) f).getString(1)));
+    }
+
+    /**
+     * {@code counts} of the Open issues view: {@code {all, overdue, stale, dormant}} over issues from
+     * {@link #openIssue}.
+     */
+    public static JsonObject openIssueCounts(List<JsonObject> issues)
+    {
+        int overdue = 0;
+
+        int stale = 0;
+
+        int dormant = 0;
+
+        for (JsonObject issue : issues)
+        {
+            overdue += hasFlag(issue, "Overdue") ? 1 : 0;
+
+            stale += hasFlag(issue, "Stale") ? 1 : 0;
+
+            dormant += issue.getBoolean("dormant", false) ? 1 : 0;
+        }
+
+        return new JsonObject().put("all", issues.size()).put("overdue", overdue).put("stale", stale).put("dormant", dormant);
     }
 
     /**

@@ -7,24 +7,45 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Tuple;
 
+import java.util.Set;
 import java.util.UUID;
 
-/** The {@code sync_log} table (V100): one row per sync run, never a secret in {@code message}. */
+/**
+ * The {@code sync_log} table (V100, {@code trigger} from V191): one row per sync run, never a secret in
+ * {@code message}.
+ */
 public final class SyncLogRepository extends BaseRepository
 {
+    /** Sync now, and every seeded or start-up sync. */
+    public static final String MANUAL = "manual";
+
+    public static final String HOURLY = "hourly";
+
+    public static final String NIGHTLY = "nightly";
+
+    public static final String WEBHOOK = "webhook";
+
+    /** Every value of {@code sync_log.trigger}. */
+    public static final Set<String> TRIGGERS = Set.of(MANUAL, HOURLY, NIGHTLY, WEBHOOK);
+
     private static final String COLUMNS = "id, tool, started_at, finished_at, outcome, counts, message, "
-            + "triggered_by, simulated";
+            + "triggered_by, simulated, trigger";
 
     public SyncLogRepository(SqlExecutor sql)
     {
         super(sql);
     }
 
-    /** Opens a run with outcome {@code running}; resolves to the row. */
-    public Future<JsonObject> start(String tool, UUID triggeredBy, boolean simulated)
+    /**
+     * Opens a run with outcome {@code running}; resolves to the row.
+     *
+     * @param trigger what started the run: {@code manual}, {@code hourly}, {@code nightly} or {@code webhook}
+     *                (V191 checks it)
+     */
+    public Future<JsonObject> start(String tool, UUID triggeredBy, boolean simulated, String trigger)
     {
-        return queryOne("INSERT INTO sync_log (tool, outcome, triggered_by, simulated) VALUES ($1, 'running', $2, $3) "
-                + "RETURNING " + COLUMNS, Tuple.of(tool, triggeredBy, simulated));
+        return queryOne("INSERT INTO sync_log (tool, outcome, triggered_by, simulated, trigger) "
+                + "VALUES ($1, 'running', $2, $3, $4) RETURNING " + COLUMNS, Tuple.of(tool, triggeredBy, simulated, trigger));
     }
 
     /** Closes a run with {@code success} or {@code failed}; resolves to the row. */

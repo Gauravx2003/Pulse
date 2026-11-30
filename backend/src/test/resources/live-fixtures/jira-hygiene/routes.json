@@ -1,0 +1,56 @@
+{
+  "notes": [
+    "Change jira-hygiene-and-slippage 1.2 (design.md decision 10): one search page in the recorded shape of ../jira/ (myself.json, field.json and the error answers are copies), written by hand for the hygiene rules. People are Person A-D (person.a .. person.d @example.com), keys PROJ-101..121, all in March 2026 (Mon 2 - Fri 13 Mar), Asia/Kolkata. Dev fields: Start customfield_10200, End customfield_10201, as in field.json; deadlines are at 23:00.",
+    "Push rule: a push is a change past the latest End Time (Dev) ever promised on the issue; days count from that date; a push is late when the promised date had passed, unless it was already past when entered. Every push here moves past its issue's highest date, so the counts are the same under either reading.",
+    "PROJ-101 late silent push: End Time (Dev) 10 Mar -> 17 Mar on 12 Mar by Person A, Person A comments only on 13 Mar.",
+    "PROJ-102 push with a reason: 10 Mar -> 13 Mar on 8 Mar, before the deadline, with Person A's comment that day.",
+    "PROJ-103 year typo: 13 Jan 2026 -> 13 Jan 2027 (ignored, typo).",
+    "PROJ-104..107 burst: Person B moves 4 issues To Do -> In Progress -> Done on 11 Mar between 10:31:00 and 10:31:16 (ignored, bulk update).",
+    "PROJ-108 Start Time filled within grace: In Progress Tue 10 Mar, Start Time (Dev) set Wed 11 Mar 09:30 (no violation with 1 working day), In Review Wed 11 Mar 17:00.",
+    "PROJ-109 Start Time never filled: In Progress Tue 10 Mar (Missing Start Time).",
+    "PROJ-110 Done without End Time (Dev): In Progress -> In Review -> Done on 6 Mar (Missing End Time).",
+    "PROJ-111 To Do -> Done on 4 Mar.",
+    "PROJ-112 Reopened: Done on 5 Mar, back to In Progress on 9 Mar, Done again the same day.",
+    "PROJ-113 QA send-back: In QA -> In Progress on 6 Mar.",
+    "PROJ-114 Waiting without a comment: Waiting on 2 Mar 15:00, the only comment 4 Mar 16:00 (outside 24 h).",
+    "PROJ-115..117 WIP run: Person C holds 3 stories In Progress Mon 9 - Wed 11 Mar, started at 09:05, 09:20 and 09:35 so they are not a burst (115 leaves Wed 18:00, so Thursday has 2); PROJ-118 and PROJ-119 are sub-tasks In Progress from Monday and never count.",
+    "PROJ-120 pushed twice, both before the deadline and both with a comment: 10 Mar -> 17 Mar (9 Mar) -> 24 Mar (16 Mar): 2 pushes, 14 days.",
+    "PROJ-121 attribution: Person A pushes 10 Mar -> 18 Mar on 11 Mar while assigned, the issue goes to Person D on 12 Mar; the push stays with Person A.",
+    "Every other assignee's In Progress days stay under 3, so PROJ-115..117 is the only WIP run: Person D's PROJ-110 starts on Wed 4 Mar and PROJ-113 goes to In Review on Tue 3 Mar 16:00, and PROJ-108 leaves In Progress before PROJ-121 reaches Person D."
+  ],
+  "routes": [
+    {
+      "path": "/rest/api/2/myself",
+      "file": "myself.json"
+    },
+    {
+      "path": "/rest/api/2/field",
+      "file": "field.json"
+    },
+    {
+      "path": "/rest/api/2/search",
+      "query": {
+        "startAt": "0"
+      },
+      "file": "search.json"
+    }
+  ],
+  "errors": {
+    "401": {
+      "file": "error-401.xml",
+      "headers": {
+        "Content-Type": "application/xml;charset=UTF-8",
+        "WWW-Authenticate": "OAuth realm=\"http%3A%2F%2Fjira.example.local%3A8080\""
+      }
+    },
+    "429": {
+      "file": "error-429.json",
+      "headers": {
+        "Retry-After": "60"
+      }
+    },
+    "500": {
+      "file": "error-500.json"
+    }
+  }
+}

@@ -1,11 +1,13 @@
 package com.pulse.modules.integrations;
 
 import com.pulse.calc.core.CalcService;
+import com.pulse.platform.live.LiveConnectorRegistry;
 import com.pulse.platform.live.LiveSyncService;
 import com.pulse.platform.live.LoopbackFlag;
 import com.pulse.platform.live.StubLiveConnector;
 import com.pulse.platform.live.SyncStateRepository;
 import com.pulse.platform.live.testkit.LiveMockServer;
+import com.pulse.platform.module.ModuleContext;
 import com.pulse.platform.secrets.SecretBox;
 import com.pulse.testsupport.RoleMatrix;
 import com.pulse.testsupport.TestApi;
@@ -25,10 +27,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -368,6 +373,153 @@ class LiveSyncRoutesTest
 
         assertTrue(published.stream().anyMatch(t -> t.contains(CalcService.ALL) && t.contains("stub_items")),
                 String.valueOf(published));
+    }
+
+    // ------------------------------------------------------------------ trigger and full read
+
+    /** The orchestrator itself, as the scheduled jobs and the webhook debounce call it (no route). */
+    private static LiveSyncService service()
+    {
+        return new LiveSyncService(new ModuleContext(api.vertx(), api.config(), api.pool(), null, null, null,
+                new LiveConnectorRegistry().register(new StubLiveConnector())));
+    }
+
+    private static final String OLDER_CURSOR = "2026-11-01T00:00:00Z";
+
+    @Test
+    void syncNowRecordsTheManualTrigger() throws Exception
+    {
+        connect();
+
+        JsonObject entry = syncOk().getJsonObject("sync");
+
+        assertEquals("manual", entry.getString("trigger"));
+        assertEquals("manual", api.queryOne("SELECT trigger FROM sync_log WHERE id = '" + entry.getString("id") + "'")
+                .getString("trigger"));
+    }
+
+    @Test
+    void anIncrementalRunReadsFromTheStoredCursorAndRecordsItsTrigger() throws Exception
+    {
+        connect();
+
+        api.exec("INSERT INTO sync_state (tool, cursor, status) VALUES ('stub', '" + OLDER_CURSOR + "', 'succeeded')");
+
+        JsonObject entry = TestApi.await(service().run(new StubLiveConnector(), null, "hourly", false));
+
+        assertEquals("success", entry.getString("outcome"));
+        assertEquals("hourly", entry.getString("trigger"));
+        assertNull(entry.getString("triggered_by"));
+        assertEquals(OLDER_CURSOR, mock.requests().get(0).getJsonObject("query").getString("since"));
+    }
+
+    @Test
+    void aNewerMappingVersionMakesTheNextRunAFullReadOnce() throws Exception
+    {
+        connect();
+
+        syncOk();
+
+        api.exec("UPDATE sync_state SET cursor = '" + OLDER_CURSOR + "' WHERE tool = 'stub'");
+
+        assertEquals(1, api.queryOne("SELECT mapping_version FROM sync_state WHERE tool = 'stub'").getInteger("mapping_version"));
+
+        StubLiveConnector remapped = new StubLiveConnector()
+        {
+            @Override
+            public int mappingVersion()
+            {
+                return 2;
+            }
+        };
+
+        mock.reset();
+
+        // an hourly (incremental) run reads everything because the stored rows have mapping 1
+        assertEquals("success", TestApi.await(service().run(remapped, null, "hourly", false)).getString("outcome"));
+
+        for (JsonObject req : mock.requests())
+        {
+            assertNull(req.getJsonObject("query").getString("since"), req.encode());
+        }
+
+        assertEquals(2, api.queryOne("SELECT mapping_version FROM sync_state WHERE tool = 'stub'").getInteger("mapping_version"));
+
+        // the next run is incremental again
+        mock.reset();
+
+        assertEquals("success", TestApi.await(service().run(remapped, null, "hourly", false)).getString("outcome"));
+        assertEquals("2026-11-21T11:15:00Z", mock.requests().get(0).getJsonObject("query").getString("since"));
+    }
+
+    @Test
+    void aFullRunReadsFromNoCursorAndEndsWithTheNewGreatestCursor() throws Exception
+    {
+        connect();
+
+        syncOk();
+
+        api.exec("UPDATE sync_state SET cursor = '" + OLDER_CURSOR + "' WHERE tool = 'stub'");
+
+        mock.reset();
+
+        JsonObject entry = TestApi.await(service().run(new StubLiveConnector(), null, "nightly", true));
+
+        assertEquals("success", entry.getString("outcome"));
+        assertEquals("nightly", entry.getString("trigger"));
+
+        // every request without since, every item read again, none duplicated
+        assertFalse(mock.requests().isEmpty());
+
+        for (JsonObject req : mock.requests())
+        {
+            assertNull(req.getJsonObject("query").getString("since"), req.encode());
+        }
+
+        assertEquals(4, entry.getJsonObject("counts").getInteger("total"));
+        assertEquals(0, entry.getJsonObject("counts").getJsonObject("entities").getJsonObject("stub_items")
+                .getInteger("inserted"));
+        assertEquals(4, liveRows());
+
+        // the stored cursor was the conditional "from", so the greatest cursor of the read replaces it
+        assertEquals("2026-11-21T11:15:00Z", cursor());
+        assertEquals("succeeded", api.queryOne("SELECT status FROM sync_state WHERE tool = 'stub'").getString("status"));
+    }
+
+    @Test
+    void aFailedFullRunLeavesTheCursorUnchanged() throws Exception
+    {
+        connect();
+
+        api.exec("INSERT INTO sync_state (tool, cursor, status) VALUES ('stub', '" + OLDER_CURSOR + "', 'succeeded')");
+
+        mock.faultAt(2, LiveMockServer.status(500));
+
+        JsonObject entry = TestApi.await(service().run(new StubLiveConnector(), null, "nightly", true));
+
+        assertEquals("failed", entry.getString("outcome"));
+        assertEquals("500", entry.getString("message"));
+        assertEquals("nightly", entry.getString("trigger"));
+        assertNull(mock.requests().get(0).getJsonObject("query").getString("since"));
+
+        // page 1 stays, the cursor does not move
+        assertEquals(2, liveRows());
+        assertEquals(OLDER_CURSOR, cursor());
+        assertEquals("sync_failed", tile().getString("state"));
+    }
+
+    @Test
+    void anUnknownTriggerIsRefusedBeforeTheLock() throws Exception
+    {
+        connect();
+
+        ExecutionException e = assertThrows(ExecutionException.class,
+                () -> TestApi.await(service().run(new StubLiveConnector(), null, "cron", false)));
+
+        assertInstanceOf(IllegalArgumentException.class, e.getCause());
+        assertNull(api.queryOne("SELECT status FROM sync_state WHERE tool = 'stub'"));
+        assertEquals(0, api.count("SELECT count(*) FROM sync_log WHERE tool = 'stub'"));
+        assertTrue(mock.requests().isEmpty());
     }
 
     // ------------------------------------------------------------------ failure

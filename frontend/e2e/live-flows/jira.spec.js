@@ -11,6 +11,8 @@ import { startMockTool } from './mockTool.js';
  *  1. Admin enters the base URL, username and password; the `http` warning shows.
  *  2. Test passes and proposes the field ids; Admin confirms them and saves.
  *  3. Sync now runs, and the issue appears with a Jira badge.
+ *  3b. Priya's late, silent End Time (Dev) push on PROJ-301 shows in Rahul's Do today; Mark legit removes it,
+ *      and her Overview's Jira violations shows it as Legit (change jira-hygiene-and-slippage 7.1).
  *  4. Workload, Discipline, index and the appraisal draft score move, and every screen reads one number.
  *  4b. Hours logged of the closed sprint 146 ("Atlas 2.4.0") come from the Start/End (Dev) fields (change jira-derived-hours
  *      5.1): Team utilization and Effort read 15 h for Priya; arjun.m's 16 h count only once he is linked (5).
@@ -274,6 +276,58 @@ test('Jira Server: connect, sync, figures, link, 409, 401 and disconnect', async
     ).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Sprint 147', exact: true })).toHaveCount(0);
     await expect(row.getByRole('link', { name: /^Open in Jira PUL-201/ })).toHaveAttribute('href', `${mock.baseUrl}/browse/PUL-201`);
+  });
+
+  await test.step('3b · A late, silent End Time push shows in Do today; Mark legit clears it', async () => {
+    // jira-hygiene-and-slippage 7.1. PROJ-301 promised End Time (Dev) 18 Nov and moved it to 25 Nov on 20 Nov,
+    // two days late and with no comment that day. The hygiene refresh runs on its own after the sync, so the
+    // Action center is reloaded until the push is stored.
+    await as(page, DEMO.manager);
+
+    const push = () => card(page, 'Do today').locator('.todo-item').filter({ hasText: 'PROJ-301' });
+
+    await expect(async () => {
+      await page.goto('/actions');
+      await expect(push()).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+
+    const item = push();
+
+    await expect(item).toContainText(PRIYA);
+    await expect(item).toContainText('High');
+    await expect(item).toContainText('18 Nov → 25 Nov');
+    await expect(item).toContainText('late, silent');
+
+    await item.getByRole('button', { name: /^Mark legit/ }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Mark legit' });
+
+    await dialog.getByLabel('Note (optional)').fill('Scope grew after QA feedback');
+    await dialog.getByRole('button', { name: 'Mark legit' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marked legit' })).toBeVisible();
+    await expect(push()).toHaveCount(0);
+
+    // the review is stored: a fresh read keeps the item out
+    await page.reload();
+    await expect(card(page, 'Do today')).toBeVisible();
+    await expect(push()).toHaveCount(0);
+
+    // Priya's own Overview lists the push as Legit, with no review buttons for her
+    await as(page, DEMO.employee);
+    await page.goto('/overview');
+
+    const row = card(page, 'Jira violations')
+      .getByRole('list', { name: 'Jira violations' })
+      .locator(':scope > li')
+      .filter({ hasText: 'End date pushed' })
+      .filter({ hasText: 'PROJ-301' });
+
+    // (PROJ-301 is also listed in Priya's WIP row of 23-26 Nov, a separate violation)
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('18 Nov → 25 Nov · push 1 · late, silent');
+    await expect(row).toContainText('Legit by Rahul Nair');
+    await expect(row).toContainText('Scope grew after QA feedback');
+    await expect(row.getByRole('button', { name: 'Mark legit' })).toHaveCount(0);
   });
 
   await test.step('4 · Workload, Discipline, index and the appraisal draft score move consistently', async () => {

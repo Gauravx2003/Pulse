@@ -275,7 +275,7 @@ Every task that adds a handler, service or repository must comply with them.
 
 ## 7. Docs, end-to-end and acceptance
 
-- [ ] 7.1 (Track 3) Extend `live-fixtures/jira-e2e/` and the live-flow spec: after Sync now, Person A's late silent push on `PROJ-*` shows in Do today; Mark legit removes it and the Overview section shows it as Legit.
+- [x] 7.1 (Track 3) Extend `live-fixtures/jira-e2e/` and the live-flow spec: after Sync now, Person A's late silent push on `PROJ-*` shows in Do today; Mark legit removes it and the Overview section shows it as Legit.
 
   Verify: `npm run test:live-flows` passes on a fresh database.
 - [ ] 7.2 (Track 1) `docs/live-connectors.md`: `field_id`, the cursor clear, and the refresh job. `docs/demo.md`: each rule, what is ignored and why, the review actions, rule i and its gate, the hygiene rules, and the fixed status names.

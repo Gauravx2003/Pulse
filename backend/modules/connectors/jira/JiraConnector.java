@@ -4,16 +4,21 @@ import com.pulse.platform.live.BaseUrls;
 import com.pulse.platform.live.LiveConnector;
 import com.pulse.platform.live.LiveContext;
 import com.pulse.platform.live.LiveHttpException;
+import com.pulse.platform.live.WebhookCapable;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -41,9 +46,12 @@ import org.slf4j.LoggerFactory;
  *       changelog, until {@code startAt + issues >= total}. Each page becomes one batch of sprints,
  *       issues and issue events. The cursor is the greatest {@code updated} seen; the next run asks
  *       from one minute before it (JQL has minute precision) and the upsert absorbs the repeats.</li>
+ *   <li><b>Webhooks.</b> {@link WebhookCapable}: an authentic Jira webhook delivery only names its event
+ *       (change jira-scheduled-sync-and-webhooks decision 3); the sync it requests reads Jira as above, so
+ *       nothing here maps the payload.</li>
  * </ul>
  */
-public class JiraConnector implements LiveConnector
+public class JiraConnector implements LiveConnector, WebhookCapable
 {
     public static final String TOOL = "jira";
 
@@ -726,5 +734,73 @@ public class JiraConnector implements LiveConnector
         }
 
         return new JsonObject().put("source", TOOL).put("entities", entities);
+    }
+
+    // ------------------------------------------------------------------ webhooks
+
+    /** The header Jira sends the delivery id in, when it sends one (lower case, as the platform passes headers). */
+    static final String WEBHOOK_ID_HEADER = "x-atlassian-webhook-identifier";
+
+    /** The header that carries {@code sha256=<hex HMAC>} of the body when a secret is set in Jira. */
+    static final String SIGNATURE_HEADER = "X-Hub-Signature";
+
+    /**
+     * {@code {eventId, type}} of an authentic Jira webhook delivery (change jira-scheduled-sync-and-webhooks
+     * decision 3). The id is the {@value #WEBHOOK_ID_HEADER} header when Jira sends one; otherwise the hex
+     * SHA-256 of {@code webhookEvent|timestamp|issue.id|changelog.id|worklog.id|comment.id}, an absent part
+     * being empty, since Jira Server does not always send the header. A retried delivery carries the same
+     * parts, so it gets the same id; two changes differ in one of them. The type is {@code webhookEvent}.
+     * A body that is not a JSON object with a {@code webhookEvent} is not a Jira event and is refused.
+     * Pure: no I/O, and nothing of the body is logged.
+     */
+    @Override
+    public JsonObject webhookEvent(JsonObject headers, Buffer body)
+    {
+        JsonObject event = new JsonObject(body);
+
+        String type = event.getValue("webhookEvent") instanceof String s && !s.isBlank() ? s.strip() : null;
+
+        if (type == null)
+        {
+            throw new IllegalArgumentException("Not a Jira webhook event: no webhookEvent");
+        }
+
+        String header = headers == null ? null : headers.getString(WEBHOOK_ID_HEADER);
+
+        String eventId = header != null && !header.isBlank()
+                ? header.strip()
+                : sha256(String.join("|", type, part(event.getValue("timestamp")), id(event, "issue"),
+                        id(event, "changelog"), id(event, "worklog"), id(event, "comment")));
+
+        return new JsonObject().put("eventId", eventId).put("type", type);
+    }
+
+    @Override
+    public String signatureHeader()
+    {
+        return SIGNATURE_HEADER;
+    }
+
+    /** The {@code id} of the payload's {@code name} object, or empty when the delivery has none. */
+    private static String id(JsonObject event, String name)
+    {
+        return event.getValue(name) instanceof JsonObject object ? part(object.getValue("id")) : "";
+    }
+
+    private static String part(Object value)
+    {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static String sha256(String text)
+    {
+        try
+        {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        }
+        catch (NoSuchAlgorithmException e)
+        {
+            throw new IllegalStateException(e);
+        }
     }
 }

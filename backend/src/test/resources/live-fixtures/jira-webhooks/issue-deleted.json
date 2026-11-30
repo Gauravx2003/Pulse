@@ -1,0 +1,42 @@
+{
+  "timestamp": 1795850000321,
+  "webhookEvent": "jira:issue_deleted",
+  "user": {
+    "self": "http://jira.example.local:8080/rest/api/2/user?username=person.a",
+    "name": "person.a",
+    "key": "JIRAUSERa001",
+    "emailAddress": "person.a@example.com",
+    "displayName": "Person A",
+    "active": true,
+    "timeZone": "Asia/Kolkata"
+  },
+  "issue": {
+    "id": "90810",
+    "self": "http://jira.example.local:8080/rest/api/2/issue/90810",
+    "key": "PROJ-310",
+    "fields": {
+      "summary": "Retry failed exports",
+      "issuetype": {
+        "name": "Task",
+        "subtask": false
+      },
+      "status": {
+        "name": "In Progress",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      },
+      "assignee": {
+        "self": "http://jira.example.local:8080/rest/api/2/user?username=person.a",
+        "name": "person.a",
+        "key": "JIRAUSERa001",
+        "emailAddress": "person.a@example.com",
+        "displayName": "Person A",
+        "active": true,
+        "timeZone": "Asia/Kolkata"
+      },
+      "updated": "2026-11-27T11:05:00.000+0530",
+      "customfield_10201": "2026-12-02T18:00:00.000+0530"
+    }
+  }
+}

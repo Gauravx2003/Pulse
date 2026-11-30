@@ -1,0 +1,14 @@
+{
+  "timestamp": 1795843800000,
+  "webhookEvent": "sprint_started",
+  "sprint": {
+    "id": 150,
+    "self": "http://jira.example.local:8080/rest/agile/1.0/sprint/150",
+    "state": "active",
+    "name": "Atlas 2.5.0",
+    "startDate": "2026-11-30T10:00:00.000+05:30",
+    "endDate": "2026-12-11T19:00:00.000+05:30",
+    "originBoardId": 1,
+    "goal": ""
+  }
+}

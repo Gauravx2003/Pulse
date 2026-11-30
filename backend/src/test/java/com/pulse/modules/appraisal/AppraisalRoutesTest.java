@@ -296,14 +296,24 @@ class AppraisalRoutesTest
 
         assertEquals(200, users.statusCode(), users.bodyAsString());
 
-        // The ctc column stays in the template layout so a file checks back, but it is never filled.
+        // The ctc column stays in the template layout so a file checks back, but it is never filled. It is
+        // found by name: later columns (joined_on) may follow it.
         String[] lines = users.bodyAsString().replace("\uFEFF", "").split("\r?\n");
 
-        assertTrue(lines[0].endsWith(",ctc"), lines[0]);
+        int ctc = java.util.Arrays.asList(lines[0].split(",", -1)).indexOf("ctc");
+
+        assertTrue(ctc >= 0, lines[0]);
 
         for (int i = 1; i < lines.length; i++)
         {
-            assertTrue(lines[i].isEmpty() || lines[i].endsWith(","), lines[i]);
+            if (lines[i].isEmpty())
+            {
+                continue;
+            }
+
+            String[] cells = lines[i].split(",", -1);
+
+            assertTrue(cells.length > ctc && cells[ctc].isEmpty(), "ctc is never filled: " + lines[i]);
         }
     }
 

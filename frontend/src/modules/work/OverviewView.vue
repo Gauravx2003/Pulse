@@ -4,6 +4,7 @@
 // the history KPIs, delivery and the sprints of the period, and a release adds its card. Utilization by
 // sprint and Bugs & support follow. An onboarding joiner gets the Onboarding badge and utilization shows
 // Training in every period (live sprint, closed sprint, month, release). Every number comes from GET /work/people/:id/overview.
+// The Jira violations section follows (change jira-hygiene-and-slippage), hidden for a person with no Jira data.
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
@@ -13,7 +14,8 @@ import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints } from '@/ui/index.js';
 import IssueDrawer from './IssueDrawer.vue';
-import { band, flags, hours, idleText, identityCaption, num, pct, val } from './presentation.js';
+import JiraViolationsCard from './JiraViolationsCard.vue';
+import { band, deliveryUnit, flags, hours, idleText, identityCaption, num, pct, val } from './presentation.js';
 import { useViewedPerson } from './useViewedPerson.js';
 
 const ATTENTION_COLUMNS = [
@@ -151,6 +153,37 @@ const trendRows = computed(() =>
     .map((s) => ({ key: s.period, label: `${s.short}${s.live ? ' · forecast' : ''}`, value: val(s.util), tone: band(s.band).tone })),
 );
 
+const carriedText = computed(() => `${num((val(metrics.value.carry) ?? []).length, 0)} carried over`);
+
+// with issue counts the carried-over count moves here from the Issues tile, which On-time delivery replaces
+const commitText = computed(() => {
+  const commit = val(metrics.value.commit) !== null ? `${pct(metrics.value.commit)} of commitment` : 'Nothing committed';
+
+  return deliveryUnit(metrics.value) === 'SP' ? commit : `${commit} · ${carriedText.value}`;
+});
+
+const onTime = computed(() => {
+  const withDeadline = val(metrics.value.withDeadline) ?? 0;
+  const done = val(metrics.value.onTime) ?? 0;
+
+  return { withDeadline, onTime: done, pct: withDeadline ? Math.round((done / withDeadline) * 100) : null };
+});
+
+// the % is of the issues that had an End Time (Dev): say how many of the done issues that is
+const onTimeText = computed(() => {
+  const done = val(metrics.value.doneIssues) ?? 0;
+  const { withDeadline } = onTime.value;
+
+  if (!withDeadline) {
+    return done ? `None of ${num(done, 0)} done issues had a deadline` : 'No done issue yet';
+  }
+
+  return `${pct(onTime.value.pct)} on time · ${num(withDeadline, 0)} of ${num(done, 0)} had deadlines`;
+});
+
+// a sprint period would list only itself: the breakdown is for months and releases
+const isSprintPeriod = computed(() => data.value?.period?.kind === 'sprint');
+
 const sprintRows = computed(() =>
   (data.value?.sprints ?? []).map((s) => ({
     period: s.period,
@@ -284,16 +317,25 @@ function openWorkItems() {
         </PlCard>
 
         <PlKpiRow :columns="5" :label="data.period.short">
+          <!-- counted in issues, an Issues tile would repeat Issues done: On-time delivery says something else -->
           <StatTile
+            v-if="deliveryUnit(metrics) === 'SP'"
             eyebrow="Issues"
             :value="num(issueCount, 0)"
-            :foot="`${num((val(metrics.carry) ?? []).length, 0)} carried over`"
+            :foot="carriedText"
           />
           <StatTile
-            eyebrow="Story points"
-            :value="num(metrics.dsp)"
-            :unit="`/ ${num(metrics.com)}`"
-            :foot="val(metrics.commit) !== null ? `${pct(metrics.commit)} of commitment` : 'Nothing committed'"
+            v-else
+            eyebrow="On-time delivery"
+            :value="onTime.withDeadline ? num(onTime.onTime, 0) : '—'"
+            :unit="onTime.withDeadline ? `/ ${num(onTime.withDeadline, 0)}` : ''"
+            :foot="onTimeText"
+          />
+          <StatTile
+            :eyebrow="deliveryUnit(metrics) === 'SP' ? 'Story points' : 'Issues done'"
+            :value="num(metrics.dsp, deliveryUnit(metrics) === 'SP' ? 1 : 0)"
+            :unit="`/ ${num(metrics.com, deliveryUnit(metrics) === 'SP' ? 1 : 0)}`"
+            :foot="commitText"
           />
           <StatTile eyebrow="Hours logged" :value="num(metrics.logged)" unit="h" :foot="`${num(metrics.work, 0)} working days`" />
           <StatTile
@@ -316,7 +358,7 @@ function openWorkItems() {
           <StatTile eyebrow="Performance index" :value="indexValue" unit="/ 5" :foot="indexFoot" />
         </PlKpiRow>
 
-        <div class="pl-grid two">
+        <div class="pl-grid" :class="{ two: !isSprintPeriod }">
           <PlCard :title="`Delivery · ${data.period.short}`">
             <template #actions>
               <button type="button" class="pl-btn pl-btn-sm" @click="openWorkItems">All work items →</button>
@@ -329,7 +371,7 @@ function openWorkItems() {
             </div>
           </PlCard>
 
-          <PlCard :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
+          <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
             <PlTable
               :columns="SPRINT_COLUMNS"
               :rows="sprintRows"
@@ -377,6 +419,8 @@ function openWorkItems() {
         </PlCard>
       </div>
     </template>
+
+    <JiraViolationsCard v-if="data && personId" :person-id="personId" :person-name="person?.name ?? ''" />
 
     <IssueDrawer :issue-key="drawerKey" @close="drawerKey = null" />
   </div>

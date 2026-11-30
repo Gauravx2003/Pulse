@@ -9,10 +9,86 @@ export const SYNC_MODE_LABELS = {
   nightly: 'Nightly only',
 };
 
+/** What each sync mode does for a live tool (change jira-scheduled-sync-and-webhooks, design decision 1). */
+export const SYNC_MODE_HELP = {
+  webhooks_hourly:
+    'Webhook events sync it within about a minute, once its webhook is registered. An hourly poll at minute 5 picks up anything missed, and a full re-read runs nightly at 01:00.',
+  hourly: 'An hourly poll at minute 5, and a full re-read nightly at 01:00. Webhook events are ignored.',
+  nightly: 'A full re-read nightly at 01:00 only. Use Sync now for anything sooner.',
+};
+
+/**
+ * Help text under the sync mode. A live tool syncs on its own as its mode says (only once it is
+ * connected live, which is when the scheduled jobs list it); a seeded tool's mode is stored only.
+ */
+export function syncModeHelp(mode, { liveConnector = false, live = false } = {}) {
+  if (!liveConnector) {
+    return 'Stored only: this tool is read from the demo data, so no scheduled job or webhook syncs it. Sync now re-reads the demo data.';
+  }
+
+  const what = SYNC_MODE_HELP[mode] ?? '';
+
+  return live ? `${what} Sync now always works.` : `${what} Applies once the tool is connected with live credentials.`;
+}
+
+/** What started a sync, as the sync log shows it; rows written before triggers existed are Sync now. */
+export const TRIGGER_LABELS = {
+  manual: 'Manual',
+  hourly: 'Hourly poll',
+  nightly: 'Nightly reconcile',
+  webhook: 'Webhook',
+};
+
+export function triggerLabel(trigger) {
+  return TRIGGER_LABELS[trigger] ?? TRIGGER_LABELS.manual;
+}
+
 /** Jira boards offered by the board picker (reference 11.3). */
 export const JIRA_BOARDS = ['PLAT', 'NET', 'UI'];
 
 /** HTML input type for a catalogue field type; secrets are password inputs. */
 export function inputType(fieldType) {
   return { secret: 'password', url: 'url', email: 'email', textarea: 'textarea' }[fieldType] ?? 'text';
+}
+
+/**
+ * Where to register a tool's webhook (change jira-scheduled-sync-and-webhooks 6.1); the full steps are in
+ * the runbook below. A tool without a note gets the generic text.
+ */
+export const WEBHOOK_REGISTER_NOTES = {
+  jira:
+    'Register in Jira: Administration → System → WebHooks. Events: issue created, updated and deleted; worklog; comment; sprint started and closed. Optionally limit it with JQL, for example project in (…).',
+};
+
+export const WEBHOOK_RUNBOOK = 'docs/live-connectors.md → “Jira webhooks”';
+
+export function webhookRegisterNote(toolId, toolName) {
+  return WEBHOOK_REGISTER_NOTES[toolId] ?? `Register this URL as a webhook in ${toolName ?? 'the tool'}.`;
+}
+
+/** "Last event 5 min ago" / "No events yet" for the webhook's last authentic event. */
+export function lastEventText(lastEventAt, now = Date.now()) {
+  if (!lastEventAt) {
+    return 'No events yet';
+  }
+
+  const minutes = Math.max(0, Math.floor((now - new Date(lastEventAt).getTime()) / 60_000));
+
+  if (minutes < 1) {
+    return 'Last event just now';
+  }
+
+  if (minutes < 60) {
+    return `Last event ${minutes} min ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+
+  if (hours < 24) {
+    return `Last event ${hours} h ago`;
+  }
+
+  const days = Math.floor(hours / 24);
+
+  return `Last event ${days} ${days === 1 ? 'day' : 'days'} ago`;
 }

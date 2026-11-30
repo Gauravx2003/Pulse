@@ -423,6 +423,8 @@ textarea.pl-input {
   display: grid;
   place-items: center;
   padding: var(--space-4);
+  /* above drawers (51): a modal opened from a drawer, such as the Jira review dialog, stays on top */
+  z-index: 60;
 }
 
 .pl-modal-box {

@@ -1,5 +1,6 @@
 package com.pulse.modules.action_center;
 
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
 import java.util.List;
@@ -9,7 +10,8 @@ import java.util.List;
  * every {@link com.pulse.platform.module.ActionProvider}: {@code {key, priority, source, personId,
  * personName, text, button, target}}, where {@code priority} is High, Medium or Low, {@code personName}
  * is a person or "Team", and {@code target} names the screen, tab and person the one action opens
- * ({@code {module, tab?, personId?, id?}}).
+ * ({@code {module, tab?, personId?, id?}}). An item may also carry {@code actions}, extra in-place buttons
+ * ({@code [{id, label, ...}]}); items without them render with their one button.
  */
 public final class ActionItems
 {
@@ -53,6 +55,24 @@ public final class ActionItems
                 .put("text", text)
                 .put("button", button)
                 .put("target", target == null ? new JsonObject() : target);
+    }
+
+    /**
+     * One item with extra in-place actions besides its main button (change jira-hygiene-and-slippage, design.md
+     * decision 8): {@code actions} is {@code [{id, label, ...}]}, rendered as more buttons; an empty or null array
+     * leaves the item as {@link #item(String, String, String, String, String, String, String, JsonObject)} makes it.
+     */
+    public static JsonObject item(String key, String priority, String source, String personId, String personName,
+                                  String text, String button, JsonObject target, JsonArray actions)
+    {
+        JsonObject item = item(key, priority, source, personId, personName, text, button, target);
+
+        if (actions != null && !actions.isEmpty())
+        {
+            item.put("actions", actions.copy());
+        }
+
+        return item;
     }
 
     /**

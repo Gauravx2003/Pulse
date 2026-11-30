@@ -109,7 +109,12 @@ class WorkViewFormulasTest
 
             JsonObject port = (JsonObject) get(WorkViewFormulas.DAILY_LOAD, person(id));
 
-            assertSame(id, prototype, port.getJsonArray("days"));
+            // util (a past day's utilization %, TeamViews.dayUtilization) is port-only: the prototype's bar is hours / focus
+            JsonArray days = new JsonArray();
+
+            port.getJsonArray("days").forEach(d -> days.add(without(((JsonObject) d).copy())));
+
+            assertSame(id, prototype, days);
         }
     }
 
@@ -145,6 +150,9 @@ class WorkViewFormulasTest
                         + "(person('" + id + "'),perOf('" + period + "'))");
 
                 JsonObject port = (JsonObject) get(WorkViewFormulas.SPRINT_BREAKDOWN, person(id).put("period", period));
+
+                // the port's own addition: the unit of committed and done (SP in the seed)
+                port.getJsonArray("sprints").forEach(row -> ((JsonObject) row).remove("unit"));
 
                 assertSame(id + " " + period, prototype, port.getJsonArray("sprints"));
             }
@@ -357,5 +365,12 @@ class WorkViewFormulasTest
         {
             diffs.add(path + ": prototype " + expected + ", port " + a);
         }
+    }
+
+    private static JsonObject without(JsonObject day)
+    {
+        day.remove("util");
+
+        return day;
     }
 }

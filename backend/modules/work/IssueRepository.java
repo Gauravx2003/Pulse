@@ -33,7 +33,7 @@ public class IssueRepository extends ScopedRepository
                    i.remaining_hours AS "remainingHours", i.due_on AS "dueOn", i.started_on AS "startedOn",
                    i.resolved_on AS "resolvedOn", i.carried_over AS "carriedOver", i.reopened,
                    i.was_stale AS "wasStale", i.source, i.external_id AS "externalId", i.synced_at AS "syncedAt",
-                   i.html_url AS "htmlUrl"
+                   i.html_url AS "htmlUrl", i.status_name AS "statusName", i.waiting
             FROM issues_with_assignee i
             """;
 
@@ -71,7 +71,7 @@ public class IssueRepository extends ScopedRepository
         return scopedList(scope, "i.assignee_id", """
                 SELECT e.id, e.occurred_at AS "occurredAt", e.kind, e.field, e.from_value AS "fromValue",
                        e.to_value AS "toValue", e.actor_id AS "actorId", e.actor_name AS "actorName",
-                       e.is_bot AS "isBot", e.summary
+                       e.is_bot AS "isBot", e.summary, e.external_id AS "externalId"
                 FROM issue_events_with_actor e JOIN issues_with_assignee i ON i.id = e.issue_id
                 WHERE e.issue_id = $1 AND {scope}
                 ORDER BY e.occurred_at DESC, e.id""", Tuple.of(issueId));

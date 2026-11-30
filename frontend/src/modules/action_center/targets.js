@@ -7,6 +7,7 @@ import { setPerson } from '@/shell/person.js';
  * of the person pages; the tab and id go in the query.
  */
 const PATHS = {
+  overview: '/overview',
   'work-items': '/work-items',
   work: '/work-items',
   utilization: '/team-utilization',

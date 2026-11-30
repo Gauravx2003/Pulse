@@ -97,10 +97,11 @@ public final class ActionCenterService
                 }
             }
 
+            // a provider may send a key as null (an HR item has no person), not only leave it out
             items.sort(Comparator.comparingInt((JsonObject item) -> ActionItems.rank(item.getString("priority")))
-                    .thenComparing(item -> item.getString("source", ""))
-                    .thenComparing(item -> item.getString("personName", ""))
-                    .thenComparing(item -> item.getString("text", "")));
+                    .thenComparing(item -> text(item, "source"))
+                    .thenComparing(item -> text(item, "personName"))
+                    .thenComparing(item -> text(item, "text")));
 
             JsonObject counts = new JsonObject();
 
@@ -112,5 +113,13 @@ public final class ActionCenterService
                     .put("empty", items.isEmpty() ? ActionItems.EMPTY : null)
                     .put("unavailable", unavailable));
         });
+    }
+
+    /**
+     * An item's text field for sorting: "" when absent or null.
+     */
+    private static String text(JsonObject item, String key)
+    {
+        return item.getValue(key) instanceof String value ? value : "";
     }
 }

@@ -4,8 +4,13 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * Task 25.4 (Track 2's review of the Jira mapping, change pulse-v2-live-connectors): the changelog values
@@ -58,6 +63,56 @@ class JiraMapperReviewTest
         assertEquals("dev.user2", change.getString("from_value"));
         assertEquals("dev.user1", change.getString("to_value"));
         assertEquals("Assigned to Dev User 1", change.getString("summary"));
+    }
+
+    @Test
+    void jiraServerUserKeysInTheAssigneeChangelogReadAsUsernames()
+    {
+        // the assignee and the change author carry both the username and the user key; the change item only the key
+        JsonObject hit = hit(new JsonObject().put("field", "assignee").put("from", "JIRAUSER10190").put("fromString", "Dev User 2")
+                .put("to", "JIRAUSER10113").put("toString", "Dev User 1"));
+
+        hit.getJsonObject("fields").put("assignee", user("dev.user1", "JIRAUSER10113"));
+
+        hit.getJsonObject("changelog").getJsonArray("histories").getJsonObject(0).put("author", user("dev.user2", "JIRAUSER10190"));
+
+        Map<String, String> known = new HashMap<>();
+
+        JsonArray named = JiraMapper.withUserNames(new JsonArray().add(hit), known);
+
+        JsonObject change = change(JiraMapper.events(named.getJsonObject(0), true));
+
+        assertEquals("dev.user2", change.getString("from_value"));
+        assertEquals("dev.user1", change.getString("to_value"), "the username, which V294 resolves to the linked person");
+        assertEquals("dev.user1", JiraMapper.creditedAccount(named.getJsonObject(0), OffsetDateTime.parse("2026-11-26T12:00:00+05:30")),
+                "intervals are credited to the username too");
+        assertEquals("JIRAUSER10113", hit.getJsonObject("changelog").getJsonArray("histories").getJsonObject(0)
+                .getJsonArray("items").getJsonObject(0).getString("to"), "the page read from Jira is left as it is");
+
+        // a later page reuses the keys an earlier page showed
+        JsonObject later = hit(new JsonObject().put("field", "assignee").put("from", "JIRAUSER10113").put("to", "JIRAUSER99999"));
+
+        JsonObject laterChange = change(JiraMapper.events(JiraMapper.withUserNames(new JsonArray().add(later), known).getJsonObject(0), true));
+
+        assertEquals("dev.user1", laterChange.getString("from_value"));
+        assertEquals("JIRAUSER99999", laterChange.getString("to_value"), "a key no user object has shown stays as it is");
+    }
+
+    @Test
+    void usernamesThatAreNotKeysAreLeftAlone()
+    {
+        JsonObject hit = hit(new JsonObject().put("field", "assignee").put("from", "dev.user2").put("to", "dev.user1"));
+
+        hit.getJsonObject("fields").put("assignee", new JsonObject().put("name", "dev.user1").put("key", "dev.user1"));
+
+        JsonArray issues = new JsonArray().add(hit);
+
+        assertSame(hit, JiraMapper.withUserNames(issues, new HashMap<>()).getJsonObject(0), "nothing to change, no copy");
+    }
+
+    private static JsonObject user(String name, String key)
+    {
+        return new JsonObject().put("name", name).put("key", key).put("displayName", name);
     }
 
     @Test

@@ -1,7 +1,8 @@
 <script setup>
 // Action center (reference 6.1 "Screen detail — Action center", spec insight/action-center): the manager's
 // landing page. Five KPIs; Do today (every module's items, High → Medium → Low, one button each opening
-// the right screen, tab and person); people signals (click → Progress); the sprint forecast; next-sprint
+// the right screen, tab and person, plus any in-place actions an item carries; an item about one issue opens the
+// issue drawer on this page); people signals (click → Progress); the sprint forecast; next-sprint
 // capacity with a team total; skills coverage; team pulse and team wins; the Weekly digest preview. The
 // page loads in one request (GET /action_center/overview); a section that fails shows its own error.
 import { computed, onMounted, reactive, ref } from 'vue';
@@ -12,9 +13,11 @@ import { heatClass } from '@/kit/tones.js';
 import { loadPeriods } from '@/shell/period.js';
 import { setPerson } from '@/shell/person.js';
 import { formatDate } from '@/ui/format.js';
-import { PlAlert, PlCard, PlKpiRow, PlPageHeader, PlTable } from '@/ui/index.js';
+import { PlAlert, PlCard, PlKpiRow, PlPageHeader, PlTable, showToast } from '@/ui/index.js';
 import { initials, num, val } from '../work/presentation.js';
 import WinsList from '../progress/WinsList.vue';
+import IssueDrawer from '../work/IssueDrawer.vue';
+import JiraReviewDialog from '../work/JiraReviewDialog.vue';
 import DigestModal from './DigestModal.vue';
 import { openTarget } from './targets.js';
 
@@ -139,6 +142,82 @@ function firstNames(names) {
   return names.map((n) => n.split(' ')[0]).join(', ');
 }
 
+// in-place review actions of an item (change jira-hygiene-and-slippage task 6.3): Mark legit or Keep flagged / Nudge
+// open the review dialog; on success the item leaves Do today
+const reviewing = ref(null);
+const reviewItem = ref(null);
+const decision = ref('legit');
+
+function openAction(item, action) {
+  if (action.id === 'nudge') {
+    nudgeItem(item, action);
+
+    return;
+  }
+
+  decision.value = action.id === 'flagged' ? 'flagged' : 'legit';
+  reviewItem.value = item;
+  reviewing.value = {
+    id: action.review,
+    version: action.version,
+    label: item.source,
+    issueKey: item.target?.id ?? null,
+    personName: item.personName,
+  };
+}
+
+function reviewed() {
+  const done = reviewItem.value;
+
+  reviewing.value = null;
+  reviewItem.value = null;
+
+  if (done && data.items?.items) {
+    data.items = { ...data.items, items: data.items.items.filter((i) => i !== done) };
+  }
+}
+
+// the Nudge of a phase bottleneck item (change phase-dwell-time-tracker task 4.1) DMs the assignee in place; on
+// success the item stays in Do today, as the wait itself has not ended
+const nudging = ref(null);
+
+async function nudgeItem(item, action) {
+  nudging.value = item.key;
+
+  try {
+    const sent = await api.post(`/work/issues/${encodeURIComponent(action.issue)}/nudge`, {}, { quiet: true });
+
+    showToast(`${sent.channel === 'teams' ? 'Teams' : 'Slack'} DM sent to ${sent.recipient} about ${sent.key}`);
+  } catch (e) {
+    showToast(e.message || 'The nudge could not be sent.');
+  } finally {
+    nudging.value = null;
+  }
+}
+
+// an item about one issue (a Jira push) opens the issue drawer here, so the manager stays on the Action center;
+// every other item opens its screen
+const drawerKey = ref(null);
+
+function openItem(item) {
+  const target = item.target ?? {};
+
+  if (target.module === 'work-items' && target.id) {
+    drawerKey.value = target.id;
+
+    return;
+  }
+
+  openTarget(router, target);
+}
+
+// a review made in the drawer takes the push it reviewed out of Do today
+function reviewedInDrawer(violationId) {
+  if (violationId && data.items?.items) {
+    data.items = { ...data.items, items: data.items.items.filter((i) => !(i.actions ?? []).some((a) => a.review === violationId)) };
+  }
+}
+
 function openPerson(row) {
   if (row?.id) {
     setPerson(row.id);
@@ -224,13 +303,24 @@ function meter(value) {
             </div>
             <div>{{ i.text }}</div>
           </div>
-          <button
-            type="button"
-            class="pl-btn pl-btn-sm"
-            :class="{ 'pl-btn-primary': i.priority === 'High' }"
-            :aria-label="`${i.button}: ${i.personName} · ${i.text}`"
-            @click="openTarget(router, i.target)"
-          >{{ i.button }}</button>
+          <div class="todo-actions">
+            <button
+              type="button"
+              class="pl-btn pl-btn-sm"
+              :class="{ 'pl-btn-primary': i.priority === 'High' }"
+              :aria-label="`${i.button}: ${i.personName} · ${i.text}`"
+              @click="openItem(i)"
+            >{{ i.button }}</button>
+            <button
+              v-for="a in i.actions ?? []"
+              :key="a.id"
+              type="button"
+              class="pl-btn pl-btn-sm"
+              :aria-label="`${a.label}: ${i.personName} · ${i.text}`"
+              :disabled="nudging === i.key"
+              @click="openAction(i, a)"
+            >{{ a.label }}</button>
+          </div>
         </li>
       </ul>
       <p v-if="unavailable.length" class="pl-caption">Some sources could not be read just now: {{ unavailable.join(', ') }}.</p>
@@ -374,6 +464,8 @@ function meter(value) {
     </div>
 
     <DigestModal :open="digestOpen" @close="digestOpen = false" />
+    <JiraReviewDialog :item="reviewing" :decision="decision" @cancel="reviewing = null" @done="reviewed" />
+    <IssueDrawer :issue-key="drawerKey" @close="drawerKey = null" @reviewed="reviewedInDrawer" />
   </div>
 </template>
 
@@ -403,6 +495,13 @@ function meter(value) {
   align-items: center;
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--border);
+}
+
+.todo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .todo-item:last-child {

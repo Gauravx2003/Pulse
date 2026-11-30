@@ -1,0 +1,33 @@
+{
+  "notes": [
+    "jira mapping 9: Jira Server's assignee changelog names users by key. PUL-301 on page 1 was assigned Gone User (JIRAUSER7999) -> Dev Seven (JIRAUSER7001) -> Priya (JIRAUSER2101); Dev Seven's user object first comes on page 2 (PUL-302), so page 1 asks /rest/api/2/user?key=JIRAUSER7001. JIRAUSER7999 is a deleted user: Jira answers 404 (no route). field.json is a copy of ../jira-e2e/."
+  ],
+  "routes": [
+    {
+      "path": "/rest/api/2/field",
+      "file": "field.json"
+    },
+    {
+      "path": "/rest/api/2/search",
+      "query": {
+        "startAt": "0"
+      },
+      "file": "search-page1.json"
+    },
+    {
+      "path": "/rest/api/2/search",
+      "query": {
+        "startAt": "1"
+      },
+      "file": "search-page2.json"
+    },
+    {
+      "path": "/rest/api/2/user",
+      "query": {
+        "key": "JIRAUSER7001"
+      },
+      "file": "user-JIRAUSER7001.json"
+    }
+  ],
+  "errors": {}
+}

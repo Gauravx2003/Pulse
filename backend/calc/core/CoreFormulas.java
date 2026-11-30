@@ -225,10 +225,15 @@ public final class CoreFormulas implements FormulaModule
 
             JsonObject att = rules.getJsonObject("att", new JsonObject());
 
+            JsonObject hygiene = rules.getJsonObject("hygiene", new JsonObject());
+
             JsonObject r = new JsonObject()
                     .put("d5", rules.getValue("d5", 95)).put("d4", rules.getValue("d4", 85))
                     .put("d3", rules.getValue("d3", 70)).put("d2", rules.getValue("d2", 50))
-                    .put("attInCulture", att.getBoolean("inCulture", true));
+                    .put("attInCulture", att.getBoolean("inCulture", true))
+                    .put("hygieneInDiscipline", hygiene.getBoolean("inDiscipline", true))
+                    .put("hygieneMinor", hygiene.getValue("minor", 3))
+                    .put("hygieneMajor", hygiene.getValue("major", 6));
 
             JsonObject in = inputs.result() instanceof JsonObject i ? i.copy() : null;
 

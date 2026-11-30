@@ -5,7 +5,10 @@
 // period and the issue list with its own filters. A row opens the issue drawer. The server filters,
 // searches and sorts (GET /work/people/:id/work-items). Once live Jira rows exist (task 25.2), each row
 // shows its source (Seed / Jira), a Jira row links to the issue in Jira, and a source filter appears.
+// The Open issues view (change jira-open-issue-flags, ?view=open) lists every issue of the person that is not
+// Done, in any sprint or none, with Overdue, Stale and Dormant; it does not follow the period picker.
 import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
 import { statusTone } from '@/kit/tones.js';
@@ -19,15 +22,23 @@ import {
   HISTORY_SORTS,
   LIVE_FILTERS,
   LIVE_SORTS,
+  OPEN_FILTERS,
   SOURCES,
+  VIEWS,
   band,
+  delivered,
+  deliveryUnit,
+  estimateHours,
   flags,
   hours,
   idleText,
   identityCaption,
+  loggedHours,
   num,
   pct,
   sourceBadge,
+  statusLabel,
+  statusTitle,
   toolUrl,
   val,
 } from './presentation.js';
@@ -43,6 +54,9 @@ const LIVE_COLUMNS = [
   { key: 'last', label: 'Last activity' },
   { key: 'signals', label: 'Signals' },
 ];
+
+// the open view adds the sprint: its issues come from any sprint, or none
+const OPEN_COLUMNS = [...LIVE_COLUMNS.slice(0, 3), { key: 'sprint', label: 'Sprint' }, ...LIVE_COLUMNS.slice(3)];
 
 const HISTORY_COLUMNS = [
   { key: 'key', label: 'Key' },
@@ -70,6 +84,19 @@ const SPRINT_COLUMNS = [
 
 const { id: personId } = useViewedPerson();
 const { key: periodKey, periods, kinds } = useSharedPeriod(['sprint', 'month', 'release']);
+const route = useRoute();
+const router = useRouter();
+
+const view = computed({
+  get() {
+    return route.query.view === 'open' ? 'open' : 'period';
+  },
+  set(value) {
+    router.replace({ query: { ...route.query, view: value === 'open' ? 'open' : undefined } });
+  },
+});
+
+const openView = computed(() => view.value === 'open');
 
 const data = ref(null);
 const loading = ref(false);
@@ -81,10 +108,26 @@ const query = ref('');
 const drawerKey = ref(null);
 const nudging = ref(false);
 
+// an Action center item opens an issue's drawer with ?id=KEY (change jira-hygiene-and-slippage)
+watch(
+  () => route.query.id,
+  (key) => {
+    if (typeof key === 'string' && key) {
+      drawerKey.value = key;
+    }
+  },
+  { immediate: true },
+);
+
 let request = 0;
 let typing = null;
 
-watch([personId, periodKey], () => {
+watch([personId, periodKey, view], (now, before) => {
+  // the open view does not follow the period picker
+  if (before && openView.value && now[0] === before[0] && now[2] === before[2]) {
+    return;
+  }
+
   filter.value = 'all';
   source.value = 'all';
   sort.value = '';
@@ -99,7 +142,7 @@ watch(query, () => {
 });
 
 async function load() {
-  if (!personId.value || !periodKey.value) {
+  if (!personId.value || (!openView.value && !periodKey.value)) {
     return;
   }
 
@@ -111,7 +154,8 @@ async function load() {
   try {
     const body = await api.get(`/work/people/${personId.value}/work-items`, {
       query: {
-        period: periodKey.value,
+        view: openView.value ? 'open' : null,
+        period: openView.value ? null : periodKey.value,
         filter: filter.value,
         source: source.value === 'all' ? null : source.value,
         q: query.value.trim() || null,
@@ -133,18 +177,30 @@ async function load() {
   }
 }
 
-const live = computed(() => !!data.value?.live);
+// the shown body: 'open', 'live' or 'history', from the answer, so a list never renders in the wrong layout
+const shown = computed(() => {
+  if (data.value?.view === 'open') {
+    return 'open';
+  }
+
+  return data.value?.live ? 'live' : 'history';
+});
+const live = computed(() => shown.value === 'live');
 const kpis = computed(() => data.value?.kpis ?? {});
 const metrics = computed(() => data.value?.metrics ?? {});
 const release = computed(() => val(data.value?.release));
 const closedBand = computed(() => band(data.value?.utilizationBand));
 const onboarding = computed(() => !!data.value?.onboarding);
 
-const chips = computed(() =>
-  (live.value ? LIVE_FILTERS : HISTORY_FILTERS).map((f) => ({ ...f, count: data.value?.chips?.[f.key] ?? 0 })),
-);
+const FILTERS = { open: OPEN_FILTERS, live: LIVE_FILTERS, history: HISTORY_FILTERS };
 
-const sorts = computed(() => (live.value ? LIVE_SORTS : HISTORY_SORTS));
+const chips = computed(() => FILTERS[shown.value].map((f) => ({ ...f, count: data.value?.chips?.[f.key] ?? 0 })));
+
+const sorts = computed(() => (shown.value === 'history' ? HISTORY_SORTS : LIVE_SORTS));
+
+const openSubtitle = computed(
+  () => `Not done, in any sprint or none · Dormant: no activity by anyone for over ${num(data.value?.activityDays, 0)} days`,
+);
 
 // the source filter and badges appear once the person has live rows; seed-only lists look as before
 const showSource = computed(() => (data.value?.sources?.jira ?? 0) > 0 || source.value !== 'all');
@@ -156,11 +212,15 @@ const liveRows = computed(() =>
     key: i.key,
     summary: i.summary,
     status: i.status,
+    statusLabel: statusLabel(i),
+    statusTitle: statusTitle(i),
     sp: num(i.storyPoints),
     remaining: hours(i.remainingHours),
     due: formatDate(val(i.dueOn)),
     last: idleText(i.idleDays),
     flags: flags(i),
+    dormant: !!i.dormant,
+    sprint: val(i.sprintKey) ?? '—',
     source: sourceBadge(i.source),
     url: toolUrl(i),
   })),
@@ -174,8 +234,11 @@ const historyRows = computed(() =>
     sprint: val(i.sprintName) ?? val(i.sprintKey) ?? '—',
     release: val(i.releaseKey) ?? '—',
     status: i.status,
+    statusLabel: statusLabel(i),
+    statusTitle: statusTitle(i),
     sp: num(i.storyPoints),
-    estimate: `${hours(i.estimateHours)} → ${hours(i.spentHours)}`,
+    // without Jira estimates and worklogs: planned (Start → End Time (Dev)) vs actual (Start/End Time so far)
+    estimate: `${hours(estimateHours(i))} → ${hours(loggedHours(i))}`,
     cycle: val(i.cycle) !== null ? `${num(i.cycle, 0)} d` : '—',
     resolved: formatDate(val(i.resolvedOn)),
     carried: !!i.carriedOver,
@@ -184,14 +247,17 @@ const historyRows = computed(() =>
   })),
 );
 
+// a sprint period would list only itself: the breakdown is for months and releases
+const isSprintPeriod = computed(() => data.value?.period?.kind === 'sprint');
+
 const sprintRows = computed(() =>
   (data.value?.sprints ?? []).map((s) => ({
     period: s.period,
     // The live sprint's utilization is planned work vs capacity, not hours logged: say so.
     sprint: s.live ? `${s.short} · live` : s.short,
     issues: num(s.issues, 0),
-    committed: num(s.committed),
-    done: num(s.done),
+    committed: delivered(s.committed, s),
+    done: delivered(s.done, s),
     commitment: pct(s.commitment),
     carried: num(s.carried, 0),
     hours: hours(s.logged),
@@ -217,10 +283,18 @@ const daily = computed(() => {
       note: val(day.note),
       today: day.today,
       hours: h,
-      width: focus && h !== null ? Math.min(h / focus, 1.4) / 1.4 : 0,
+      // a past day's util is the heatmap's (worklogs ÷ focus + work intervals ÷ day hours); planned hours ÷ focus
+      width: barWidth(val(day.util), focus && h !== null ? (h / focus) * 100 : null),
     };
   });
 });
+
+/** The bar's share of the track: 100% sits on the focus mark, the track ends at 140%. */
+function barWidth(util, fallback) {
+  const pct = util ?? fallback;
+
+  return pct === null ? 0 : Math.min(pct / 100, 1.4) / 1.4;
+}
 
 const focusMark = `${(1 / 1.4) * 100}%`;
 
@@ -247,6 +321,15 @@ async function nudgeStale() {
 
   showToast(sent ? `Slack DM sent about ${sent} stale issue${sent === 1 ? '' : 's'}` : 'Nothing stale to nudge, or already nudged today');
 }
+
+// closing the drawer also drops ?id, so a reload does not open it again
+function closeDrawer() {
+  drawerKey.value = null;
+
+  if (route.query.id) {
+    router.replace({ query: { ...route.query, id: undefined } });
+  }
+}
 </script>
 
 <template>
@@ -254,7 +337,8 @@ async function nudgeStale() {
     <PlPageHeader eyebrow="Work items" :title="data?.person?.name ?? 'Work items'" :caption="identityCaption(data?.person)">
       <template #actions>
         <Badge v-if="onboarding" text="Onboarding" tone="info" />
-        <PlPeriodControl v-model="periodKey" :kinds="kinds" :periods="periods" />
+        <PlTabs v-model="view" :tabs="VIEWS" label="Work items view" />
+        <PlPeriodControl v-if="!openView" v-model="periodKey" :kinds="kinds" :periods="periods" />
       </template>
     </PlPageHeader>
 
@@ -268,14 +352,64 @@ async function nudgeStale() {
     <PlLoading v-if="!data && !error" />
 
     <template v-if="data">
+      <!-- open issues, whatever the period -->
+      <template v-if="shown === 'open'">
+        <PlCard title="Open issues" :subtitle="openSubtitle">
+          <div class="controls">
+            <div class="chips"><PlTabs v-model="filter" :tabs="chips" label="Filter open issues" /></div>
+            <input v-model="query" class="pl-input is-sm search" type="search" placeholder="Search key or summary" aria-label="Search key or summary" />
+            <select v-if="showSource" v-model="source" class="pl-input is-sm" aria-label="Source">
+              <option v-for="s in sourceOptions" :key="s.key" :value="s.key">{{ s.label }} ({{ s.count }})</option>
+            </select>
+            <select v-model="sort" class="pl-input is-sm" aria-label="Sort by">
+              <option value="">Sort: default</option>
+              <option v-for="s in sorts" :key="s.key" :value="s.key">Sort: {{ s.label }}</option>
+            </select>
+          </div>
+          <PlTable
+            :columns="OPEN_COLUMNS"
+            :rows="liveRows"
+            row-key="key"
+            label="Open issues"
+            clickable
+            :loading="loading"
+            :flagged="(row) => row.flags.some((f) => f.text === 'Overdue' || f.text === 'Stale')"
+            empty-text="No open issues match."
+            @row-click="drawerKey = $event.key"
+          >
+            <template #cell-key="{ row }">
+              <span class="key-cell">
+                <span class="pl-key">{{ row.key }}</span>
+                <Badge v-if="showSource" :text="row.source.text" :tone="row.source.tone" />
+                <a v-if="row.url" class="tool-link" :href="row.url" target="_blank" rel="noopener noreferrer" @click.stop @keydown.enter.stop>
+                  Open in Jira<span class="pl-sr-only"> {{ row.key }}, opens in a new tab</span>
+                </a>
+              </span>
+            </template>
+            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
+            <template #cell-signals="{ row }">
+              <span class="badges">
+                <Badge v-for="f in row.flags" :key="f.text" :text="f.text" :tone="f.tone" />
+                <Badge v-if="row.dormant" text="Dormant" tone="" />
+              </span>
+            </template>
+          </PlTable>
+        </PlCard>
+      </template>
+
       <!-- live sprint -->
-      <template v-if="live">
+      <template v-else-if="live">
         <PlKpiRow :columns="4" label="Live sprint">
-          <StatTile eyebrow="Committed" :value="num(kpis.issues, 0)" unit="issues" :foot="`${num(kpis.committed)} SP at sprint start`" />
+          <StatTile
+            eyebrow="Committed"
+            :value="num(kpis.issues, 0)"
+            unit="issues"
+            :foot="deliveryUnit(kpis) === 'SP' ? `${num(kpis.committed)} SP at sprint start` : 'No story points: counted in issues'"
+          />
           <StatTile
             eyebrow="Done"
-            :value="num(kpis.done)"
-            unit="SP"
+            :value="num(kpis.done, deliveryUnit(kpis) === 'SP' ? 1 : 0)"
+            :unit="deliveryUnit(kpis)"
             :foot="val(kpis.commitment) !== null ? `${pct(kpis.commitment)} of commitment` : 'Nothing committed'"
           />
           <StatTile
@@ -334,7 +468,7 @@ async function nudgeStale() {
                 </a>
               </span>
             </template>
-            <template #cell-status="{ row }"><Badge :text="row.status" :tone="statusTone(row.status)" /></template>
+            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
             <template #cell-signals="{ row }">
               <span class="badges"><Badge v-for="f in row.flags" :key="f.text" :text="f.text" :tone="f.tone" /></span>
             </template>
@@ -359,11 +493,16 @@ async function nudgeStale() {
       <!-- closed sprint, month or release -->
       <template v-else>
         <PlKpiRow :columns="5" :label="data.period.short">
-          <StatTile eyebrow="Committed" :value="num(metrics.com)" unit="SP" :foot="`${num(data.sources?.all ?? data.chips?.all, 0)} issues`" />
+          <StatTile
+            eyebrow="Committed"
+            :value="num(metrics.com, deliveryUnit(metrics) === 'SP' ? 1 : 0)"
+            :unit="deliveryUnit(metrics)"
+            :foot="deliveryUnit(metrics) === 'SP' ? `${num(data.sources?.all ?? data.chips?.all, 0)} issues` : 'No story points: counted in issues'"
+          />
           <StatTile
             eyebrow="Done"
-            :value="num(metrics.dsp)"
-            unit="SP"
+            :value="num(metrics.dsp, deliveryUnit(metrics) === 'SP' ? 1 : 0)"
+            :unit="deliveryUnit(metrics)"
             :foot="val(metrics.commit) !== null ? `${pct(metrics.commit)} of commitment` : 'Nothing committed'"
           />
           <StatTile eyebrow="Carried over" :value="num((val(metrics.carry) ?? []).length, 0)" unit="issues" foot="To the next sprint" />
@@ -396,7 +535,7 @@ async function nudgeStale() {
           </div>
         </PlCard>
 
-        <PlCard :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
+        <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
           <PlTable
             :columns="SPRINT_COLUMNS"
             :rows="sprintRows"
@@ -440,13 +579,13 @@ async function nudgeStale() {
                 </a>
               </span>
             </template>
-            <template #cell-status="{ row }"><Badge :text="row.status" :tone="statusTone(row.status)" /></template>
+            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
           </PlTable>
         </PlCard>
       </template>
     </template>
 
-    <IssueDrawer :issue-key="drawerKey" @close="drawerKey = null" @nudged="load" />
+    <IssueDrawer :issue-key="drawerKey" @close="closeDrawer" @nudged="load" />
   </div>
 </template>
 

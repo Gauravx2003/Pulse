@@ -2,7 +2,7 @@
   "expand": "schema,names",
   "startAt": 0,
   "maxResults": 5,
-  "total": 10,
+  "total": 15,
   "issues": [
     {
       "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",

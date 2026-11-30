@@ -10,6 +10,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,12 +37,66 @@ class WorkRoutesTest
 
     private static String priya;
 
+    /** Person A (change phase-dwell-time-tracker task 2.1): 2 issues in review, 1 in QA, 4 others, all in Sprint 43. */
+    private static String personA;
+
+    private static final String ACCOUNT_A = "person.a.phase";
+
     @BeforeAll
     static void start() throws Exception
     {
         api = TestApi.start(PORT, new JsonObject().put("today", "2026-09-28"), "work", "pull_requests", "bugs", "effort", "progress");
 
         priya = api.queryOne("SELECT id FROM people WHERE source = 'seed' AND external_id = 'ps'").getString("id");
+
+        bottleneckedIssues();
+    }
+
+    /**
+     * Person A's live issues in the active Sprint 43 for the scenario "Filter bottlenecked": PROJ-21 in Code Review since
+     * Tue 22 Sep and PROJ-22 since Wed 23 Sep (Review wait), PROJ-23 In QA since Tue 22 Sep (QA wait), and PROJ-24 to
+     * PROJ-27 In Progress, touched by Person A on Fri 25 Sep (no flag).
+     */
+    private static void bottleneckedIssues() throws Exception
+    {
+        personA = api.queryOne("INSERT INTO people (name, source, external_id) VALUES ('Person A', 'test', 'phase-a') RETURNING id")
+                .getString("id");
+
+        api.exec("INSERT INTO external_accounts (tool, tool_account_id, login, person_id) VALUES ('jira', '" + ACCOUNT_A + "', '"
+                + ACCOUNT_A + "', '" + personA + "')");
+
+        liveIssue("PROJ-21", "In Review", "Code Review", false);
+        liveTransition("PROJ-21", 1, "2026-09-21 10:00", "To Do", "In Progress");
+        liveTransition("PROJ-21", 2, "2026-09-22 10:00", "In Progress", "Code Review");
+
+        liveIssue("PROJ-22", "In Review", "Code Review", false);
+        liveTransition("PROJ-22", 1, "2026-09-21 10:00", "To Do", "In Progress");
+        liveTransition("PROJ-22", 2, "2026-09-23 10:00", "In Progress", "Code Review");
+
+        liveIssue("PROJ-23", "In Progress", "In QA", true);
+        liveTransition("PROJ-23", 1, "2026-09-21 10:00", "To Do", "In Progress");
+        liveTransition("PROJ-23", 2, "2026-09-22 10:00", "In Progress", "In QA");
+
+        for (int n = 24; n <= 27; n++)
+        {
+            liveIssue("PROJ-" + n, "In Progress", "In Progress", false);
+            liveTransition("PROJ-" + n, 1, "2026-09-25 17:00", "To Do", "In Progress");
+        }
+    }
+
+    private static void liveIssue(String key, String status, String statusName, boolean waiting) throws Exception
+    {
+        api.exec("INSERT INTO issues (key, summary, status, status_name, waiting, story_points, sprint_id, source, external_id,"
+                + " synced_at, assignee_account_id) VALUES ('" + key + "', 'Live issue " + key + "', '" + status + "', '" + statusName
+                + "', " + waiting + ", 3, (SELECT id FROM sprints WHERE number = 43), 'jira', '" + key + "', now(), '" + ACCOUNT_A + "')");
+    }
+
+    private static void liveTransition(String key, int n, String at, String from, String to) throws Exception
+    {
+        api.exec("INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_name, summary, source,"
+                + " external_id, synced_at, actor_account_id) SELECT id, '" + at + "+05:30', 'transition', 'status', '" + from + "', '"
+                + to + "', 'Person A', 'Status → " + to + "', 'jira', '" + key + ":h" + n + "', now(), '" + ACCOUNT_A
+                + "' FROM issues WHERE key = '" + key + "'");
     }
 
     @AfterAll
@@ -196,6 +252,43 @@ class WorkRoutesTest
     }
 
     @Test
+    void theBottleneckedChipCountsAndListsReviewAndQaWaits() throws Exception
+    {
+        // spec work/work-items "Filter bottlenecked": 2 Review wait, 1 QA wait and 4 other open issues, in both views
+        for (String view : List.of("", "&view=open"))
+        {
+            JsonObject body = get(API + "/people/" + personA + "/work-items?filter=bottlenecked" + view, RoleMatrix.ADMIN);
+
+            JsonObject chips = body.getJsonObject("chips");
+
+            assertEquals(7, chips.getInteger("all"), view + ": " + chips.encode());
+            assertEquals(3, chips.getInteger("bottlenecked"), view + ": " + chips.encode());
+
+            JsonArray items = body.getJsonArray("items");
+
+            assertEquals(List.of("PROJ-21", "PROJ-22", "PROJ-23"), items.stream().map(i -> ((JsonObject) i).getString("key")).sorted()
+                    .toList(), view + ": " + items.encode());
+
+            for (Object item : items)
+            {
+                JsonObject issue = (JsonObject) item;
+
+                String expected = "PROJ-23".equals(issue.getString("key")) ? "QA wait" : "Review wait";
+
+                assertTrue(issue.getJsonArray("flags").stream().anyMatch(f -> expected.equals(((JsonArray) f).getString(1))),
+                        issue.encode());
+                assertFalse(issue.getJsonArray("flags").stream().anyMatch(f -> "Stale".equals(((JsonArray) f).getString(1))),
+                        "judged by the wait, not Stale: " + issue.encode());
+
+                JsonObject bottleneck = issue.getJsonObject("phase").getJsonObject("bottleneck");
+
+                assertEquals(expected, bottleneck.getString("flag"));
+                assertTrue(bottleneck.getDouble("days") > 2.0, "working days waited: " + bottleneck.encode());
+            }
+        }
+    }
+
+    @Test
     void historyFiltersAndSprintsForAMonth() throws Exception
     {
         JsonObject body = get(API + "/people/" + priya + "/work-items?period=m:2026-08&filter=done", RoleMatrix.EMPLOYEE);
@@ -241,6 +334,32 @@ class WorkRoutesTest
         assertTrue(timeline.stream().map(e -> (JsonObject) e).anyMatch(e -> e.getBoolean("isBot") && !e.getBoolean("counted")));
         assertTrue(timeline.stream().map(e -> (JsonObject) e).anyMatch(e -> "sprint_change".equals(e.getString("kind")) && !e.getBoolean("counted")));
         assertTrue(timeline.stream().map(e -> (JsonObject) e).anyMatch(e -> e.getBoolean("counted")));
+
+        // a seed issue has only its synthetic "Status → In Progress" event: no phase times
+        JsonObject phases = body.getJsonObject("phases");
+
+        assertFalse(phases.getBoolean("hasHistory"), phases.encode());
+        assertTrue(phases.getJsonObject("phases").isEmpty(), phases.encode());
+    }
+
+    @Test
+    void theDrawerReturnsThePhaseBreakdown() throws Exception
+    {
+        JsonObject phases = get(API + "/issues/PROJ-21", RoleMatrix.ADMIN).getJsonObject("phases");
+
+        assertTrue(phases.getBoolean("hasHistory"), phases.encode());
+        assertEquals(8.0, phases.getJsonObject("phases").getJsonObject("dev").getDouble("hours"), "Mon 21 Sep 10:00-18:00");
+        assertEquals(1.0, phases.getJsonObject("phases").getJsonObject("dev").getDouble("days"));
+        assertTrue(phases.getJsonObject("phases").getJsonObject("review").getDouble("hours") > 0, phases.encode());
+
+        JsonObject current = phases.getJsonObject("current");
+
+        assertEquals("review", current.getString("phase"));
+        assertEquals(OffsetDateTime.parse("2026-09-22T10:00+05:30").toInstant(), OffsetDateTime.parse(current.getString("since"))
+                .toInstant(), "entered Code Review Tue 22 Sep 10:00 IST");
+        assertEquals(current.getDouble("days"), phases.getJsonObject("phases").getJsonObject("review").getDouble("days"));
+        assertEquals("Review wait", phases.getJsonObject("bottleneck").getString("flag"));
+        assertEquals(2, phases.getJsonObject("bottleneck").getInteger("threshold"));
     }
 
     private static JsonObject get(String path, String email) throws Exception

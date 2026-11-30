@@ -12,6 +12,7 @@
         :options="tools.map((t) => ({ value: t.id, label: t.name }))"
       />
       <PlField v-model="status" label="Show" type="select" required :options="STATUS_OPTIONS" />
+      <PlField v-model="q" label="Search" type="search" placeholder="Login, name or email" autocomplete="off" />
     </div>
 
     <PlAlert v-if="loadError" badge="Error" tone="danger">
@@ -25,7 +26,9 @@
       <template #cell-tool="{ row }">{{ toolName(row.tool) }}</template>
       <template #cell-login="{ row }">
         <span class="pl-mono">{{ row.login ?? row.accountId }}</span>
-        <div v-if="row.displayName" class="pl-caption">{{ row.displayName }}</div>
+        <div v-if="row.displayName || row.email" class="pl-caption">
+          {{ [row.displayName, row.email].filter(Boolean).join(' · ') }}
+        </div>
       </template>
       <template #cell-firstSeen="{ row }"><span class="pl-caption">{{ formatDateTime(row.firstSeenAt) }}</span></template>
       <template #cell-person="{ row }">{{ row.personName ?? '—' }}</template>
@@ -81,10 +84,11 @@
 
 <script setup>
 // Unmatched accounts panel (task 24.7, spec admin/integrations-connectors "Unmatched accounts
-// panel"): tool accounts seen by live syncs, filterable by tool. An Admin links one to a person
+// panel"): tool accounts seen by live syncs, filterable by tool and searchable by login, name or
+// email (the list's q). An Admin links one to a person
 // (search), unlinks it, or marks it as a bot; each change is audited by the server, and figures
 // follow on the next read (task 25.3) with no re-sync.
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '@/api/client.js';
 import { formatDateTime } from '@/ui/format.js';
 import { PlAlert, PlCard, PlField, PlTable, showToast } from '@/ui/index.js';
@@ -122,31 +126,59 @@ const loadError = ref('');
 const busyId = ref('');
 const linking = ref(null);
 
-const emptyText = computed(() =>
-  status.value === 'unmatched' ? 'Every account seen by live syncs is linked or marked as a bot.' : 'No accounts to show.',
-);
+const SEARCH_DELAY_MS = 250;
+
+const q = ref('');
+
+let searchTimer = null;
+let seq = 0;
+
+const emptyText = computed(() => {
+  if (q.value.trim()) {
+    return `No account matches “${q.value.trim()}”.`;
+  }
+
+  return status.value === 'unmatched' ? 'Every account seen by live syncs is linked or marked as a bot.' : 'No accounts to show.';
+});
 
 function toolName(id) {
   return props.tools.find((t) => t.id === id)?.name ?? id;
 }
 
 async function load() {
+  const mine = ++seq;
+
   loading.value = true;
   loadError.value = '';
 
   try {
     const res = await api.get('/integrations/accounts', {
-      query: { status: status.value, tool: tool.value || null, page: page.value, pageSize: pageSize.value },
+      query: {
+        status: status.value,
+        tool: tool.value || null,
+        q: q.value.trim() || null,
+        page: page.value,
+        pageSize: pageSize.value,
+      },
       quiet: true,
     });
+
+    // a slower answer to an older search never replaces a newer one
+    if (mine !== seq) {
+      return;
+    }
 
     rows.value = res.items ?? [];
     total.value = res.total ?? rows.value.length;
     pageSize.value = res.pageSize ?? pageSize.value;
   } catch (e) {
-    loadError.value = e.message;
+    if (mine === seq) {
+      loadError.value = e.message;
+    }
   } finally {
-    loading.value = false;
+    if (mine === seq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -156,6 +188,13 @@ function go(next) {
 }
 
 watch([tool, status], () => go(1));
+
+watch(q, () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => go(1), SEARCH_DELAY_MS);
+});
+
+onBeforeUnmount(() => clearTimeout(searchTimer));
 
 async function change(row, call, done) {
   busyId.value = row.id;

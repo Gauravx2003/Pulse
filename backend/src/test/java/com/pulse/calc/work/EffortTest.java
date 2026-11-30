@@ -189,6 +189,21 @@ class EffortTest
     }
 
     @Test
+    void dailyLogLabelShowsAtMostOneDecimal()
+    {
+        JsonObject rules = new JsonObject().put("dayHours", 8).put("over", 120);
+
+        JsonArray facts = new JsonArray()
+                .add(fact("2026-09-08", true, 22.0 / 3, false))
+                .add(fact("2026-09-09", true, 7.96, false))
+                .add(fact("2026-09-10", true, 0.05, false));
+
+        JsonArray log = Effort.dailyLog(facts, LocalDate.parse("2026-09-28"), rules);
+
+        assertEquals(List.of("7.3h", "8h", "0.1h"), log.stream().map(d -> ((JsonObject) d).getString("label")).toList());
+    }
+
+    @Test
     void confirmedPointsAboveTheMonthlyCapDoNotScore()
     {
         JsonObject rules = new JsonObject().put("monthCap", 6).put("visitCap", 8).put("pts", new JsonObject().put("incident", 2));
@@ -306,6 +321,104 @@ class EffortTest
     /**
      * A prototype EXTRA item in the shape of the extra_items rows.
      */
+    // ------------------------------------------------------------------ unplanned without a started sprint
+
+    private static final LocalDate NOV_FROM = LocalDate.parse("2026-11-01");
+
+    private static final LocalDate NOV_TO = LocalDate.parse("2026-11-30");
+
+    @Test
+    void fallbackCountsReactiveAndTakeoverHoursEachIssueOnce()
+    {
+        List<JsonObject> issues = List.of(
+                issue("BUG-1", "Bug", "2026-11-10", null),
+                issue("DEF-2", "Defect", "2026-11-12", null),
+                issue("SUP-3", "Support", "2026-10-28", null),
+                issue("TASK-4", "Task", "2026-10-01", "2026-11-12"),
+                issue("INC-5", "Incident", "2026-11-16", "2026-11-17"),
+                issue("TASK-6", "Task", "2026-10-01", "2026-10-30"));
+
+        java.util.Map<String, JsonObject> hours = java.util.Map.of(
+                "BUG-1", days("2026-11-10", 2, "2026-11-11", 3),
+                "DEF-2", days("2026-11-12", 1),
+                "SUP-3", days("2026-11-02", 5),
+                "TASK-4", days("2026-11-11", 6, "2026-11-12", 2, "2026-11-13", 1),
+                "INC-5", days("2026-11-16", 1.5, "2026-11-17", 1),
+                "TASK-6", days("2026-11-03", 7));
+
+        JsonObject out = Effort.fallbackUnplanned(issues, hours, NOV_FROM, NOV_TO);
+
+        // BUG-1 5 h, DEF-2 1 h and INC-5 2.5 h (all of it, though also taken over); SUP-3 was created before the month
+        assertEquals(8.5, out.getDouble(Effort.FALLBACK_REACTIVE), 1e-9);
+        // TASK-4 counts from the takeover on the 12th, not the 6 h before; TASK-6 was taken over before the month
+        assertEquals(3.0, out.getDouble(Effort.FALLBACK_TAKEOVER), 1e-9);
+        assertEquals(11.5, out.getDouble("hours"), 1e-9);
+        assertEquals(List.of("BUG-1", "DEF-2", "TASK-4", "INC-5"),
+                out.getJsonArray("issues").stream().map(i -> ((JsonObject) i).getString("key")).toList());
+        assertFalse(out.containsKey("midMonth"), "no creation-date rule");
+    }
+
+    @Test
+    void normalWorkCreatedDuringTheMonthStaysPlanned()
+    {
+        // stories, tasks, improvements and epics created and started mid-month are planned work
+        List<JsonObject> issues = List.of(issue("STORY-1", "Story", "2026-11-18", null), issue("TASK-2", "Task", "2026-11-25", null),
+                issue("IMP-3", "Improvement", "2026-11-09", null), issue("EPIC-4", "Epic", "2026-11-20", null));
+
+        java.util.Map<String, JsonObject> hours = java.util.Map.of("STORY-1", days("2026-11-18", 4), "TASK-2", days("2026-11-25", 3),
+                "IMP-3", days("2026-11-10", 2), "EPIC-4", days("2026-11-20", 1));
+
+        JsonObject out = Effort.fallbackUnplanned(issues, hours, NOV_FROM, NOV_TO);
+
+        assertEquals(0.0, out.getDouble("hours"), 1e-9);
+        assertTrue(out.getJsonArray("issues").isEmpty());
+    }
+
+    @Test
+    void fallbackIssueTypesAndDatesAreReadLeniently()
+    {
+        // type case and surrounding spaces do not matter; a timestamp reads as its day; no created day, no reason
+        List<JsonObject> issues = List.of(issue("BUG-1", " bug ", "2026-11-10T09:00:00", null), issue("BUG-2", "Bug", null, null));
+
+        JsonObject out = Effort.fallbackUnplanned(issues, java.util.Map.of("BUG-1", days("2026-11-10", 1), "BUG-2", days("2026-11-10", 1)),
+                NOV_FROM, NOV_TO);
+
+        assertEquals(1.0, out.getDouble("hours"), 1e-9);
+    }
+
+    @Test
+    void withUnplannedWorksOutPlannedAndShareAgain()
+    {
+        JsonObject totals = new JsonObject().put("unplanned", 0.0).put("untracked", 2.0).put("reviews", 1.0).put("visitH", 3.0)
+                .put("planned", 34.0).put("share", 5);
+
+        JsonObject out = Effort.withUnplanned(totals, 10, 40);
+
+        assertEquals(10.0, out.getDouble("unplanned"));
+        assertEquals(24.0, out.getDouble("planned"));
+        assertEquals(30, out.getInteger("share"));
+        assertEquals(0.0, totals.getDouble("unplanned"), "the totals given are left as they are");
+        assertEquals(0.0, Effort.withUnplanned(totals, 50, 40).getDouble("planned"), "planned never goes below 0");
+    }
+
+    private static JsonObject issue(String key, String type, String created, String takenOver)
+    {
+        return new JsonObject().put("issueId", key).put("key", key).put("issueType", type).put("createdOn", created)
+                .put("takenOverOn", takenOver);
+    }
+
+    private static JsonObject days(Object... dayHours)
+    {
+        JsonObject out = new JsonObject();
+
+        for (int i = 0; i < dayHours.length; i += 2)
+        {
+            out.put((String) dayHours[i], ((Number) dayHours[i + 1]).doubleValue());
+        }
+
+        return out;
+    }
+
     private static JsonObject fact(String date, boolean weekday, double hours, boolean commits)
     {
         return new JsonObject().put("date", date).put("weekday", weekday).put("hours", hours).put("commits", commits);

@@ -451,8 +451,52 @@ test.describe('Integrations', () => {
     await log.getByRole('button', { name: 'Sync now' }).click();
     await expect(toast(page, 'Synced')).toBeVisible();
     await expect(log.locator('tbody tr').first()).toContainText('Jira Software');
+    await expect(log.locator('thead th')).toHaveText(['Time', 'Tool', 'Trigger', 'Result', 'Outcome']);
+    await expect(log.locator('tbody tr').first().locator('td').nth(2)).toHaveText('Manual');
 
     await expectNoHorizontalScroll(page);
+  });
+
+  test('Sync mode help says what each mode does for a live tool and that a seeded mode is stored only', async ({ page }) => {
+    await signIn(page, DEMO.admin);
+    await page.goto('/integrations');
+
+    const credentials = card(page, 'Credentials');
+
+    // Jira has a live connector; in the demo it is not connected live yet, so the mode applies later
+    await credentials.getByRole('button', { name: 'View Jira Software' }).click();
+
+    const jira = page.getByRole('dialog', { name: 'Jira Software' });
+
+    await jira.getByRole('tab', { name: 'Sync' }).click();
+
+    const mode = jira.getByLabel('Sync mode');
+
+    await expect(mode).toHaveValue('webhooks_hourly');
+    await expect(mode).toHaveAccessibleDescription(/Webhook events sync it within about a minute.*hourly poll at minute 5.*nightly at 01:00/);
+    await expect(mode).toHaveAccessibleDescription(/Applies once the tool is connected with live credentials\.$/);
+
+    await mode.selectOption('hourly');
+    await expect(mode).toHaveAccessibleDescription(/^An hourly poll at minute 5, and a full re-read nightly at 01:00\. Webhook events are ignored\./);
+
+    await mode.selectOption('nightly');
+    await expect(mode).toHaveAccessibleDescription(/^A full re-read nightly at 01:00 only\. Use Sync now for anything sooner\./);
+
+    await jira.locator('.pl-modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+
+    // Slack is seeded: its mode is stored only
+    await credentials.getByRole('button', { name: 'View Slack' }).click();
+
+    const slack = page.getByRole('dialog', { name: 'Slack' });
+
+    await slack.getByRole('tab', { name: 'Sync' }).click();
+    await expect(slack.getByLabel('Sync mode')).toHaveAccessibleDescription(
+      'Stored only: this tool is read from the demo data, so no scheduled job or webhook syncs it. Sync now re-reads the demo data.',
+    );
+
+    // a seeded tool accepts no webhooks, so its Sync tab has no webhook panel (jira-scheduled-sync-and-webhooks 6.1)
+    await expect(slack.getByRole('heading', { name: 'Webhook' })).toHaveCount(0);
+    await expect(slack.getByRole('button', { name: /webhook/i })).toHaveCount(0);
   });
 
   test('Settings shows the three tabs; Change credentials needs a passing test before Save', async ({ page }) => {

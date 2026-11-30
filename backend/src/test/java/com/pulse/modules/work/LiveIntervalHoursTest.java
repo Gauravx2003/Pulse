@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -114,9 +115,10 @@ class LiveIntervalHoursTest
 
         JsonObject after = periodWork();
 
-        double logged = before.getDouble("logged") + 8;
+        // the interval load: IV-1's 8 h and IV-2's 6 h summed, not merged (jira-derived-hours design.md decision 9)
+        double logged = before.getDouble("logged") + 8 + 6;
 
-        assertEquals(logged, after.getDouble("logged"), 0.001, "seed hours plus 8 interval hours, merged and capped");
+        assertEquals(logged, after.getDouble("logged"), 0.001, "seed hours plus 14 interval hours, concurrent issues summed");
         assertEquals(logged / 8, after.getDouble("daysWorked"), 0.001);
         assertEquals((int) Math.round(logged / (after.getInteger("work") * 8.0) * 100), after.getInteger("cover"));
         assertEquals(after.getInteger("cover"), ((Number) get(WorkloadFormulas.UTILIZATION, params())).intValue(),
@@ -127,6 +129,18 @@ class LiveIntervalHoursTest
         assertEquals(8.0, hoursOf(found, "IV-1"), 0.001, "IV-1's own interval hours");
         assertEquals(6.0, hoursOf(found, "IV-2"), 0.001, "IV-2's own interval hours, before the merge with IV-1");
         assertEquals(0.0, hoursOf(found, "IV-3"), 0.001, "IV-3 tracks time in Jira: Priya has no worklog on it");
+
+        // the drawer's Logged and Estimate → Logged: no worklog, so the issue's own interval hours
+        TestApi.Session admin = RoleMatrix.session(api, RoleMatrix.ADMIN);
+
+        assertEquals(8.0, ok(api.get("/api/v1/work/issues/IV-1", admin)).getDouble("loggedHours"), 0.001);
+        assertEquals(6.0, ok(api.get("/api/v1/work/issues/IV-2", admin)).getDouble("loggedHours"), 0.001,
+                "IV-2's own hours, not the day merged or summed with IV-1");
+
+        // no Jira estimate: the drawer's Planned is Start → End Time (Dev) in working hours
+        assertEquals(8.0, ok(api.get("/api/v1/work/issues/IV-1", admin)).getDouble("plannedHours"), 0.001);
+        assertFalse(ok(api.get("/api/v1/work/issues/IV-2", admin)).getValue("plannedHours") instanceof Number,
+                "IV-2 has no Start Time (Dev): no plan (the empty value, notApplicable)");
     }
 
     @Test
@@ -264,8 +278,9 @@ class LiveIntervalHoursTest
     private static void interval(String externalId, String key, String kind, String start, String end, String account)
             throws Exception
     {
-        api.exec("INSERT INTO issue_work_intervals (issue_id, kind, starts_at, ends_at, end_source, account_id, source,"
-                + " external_id, synced_at) SELECT id, '" + kind + "', " + quoted(start) + ", " + quoted(end) + ", "
+        // the End field is also the deadline (deadline_at, V299), as the connector writes it
+        api.exec("INSERT INTO issue_work_intervals (issue_id, kind, starts_at, ends_at, deadline_at, end_source, account_id, source,"
+                + " external_id, synced_at) SELECT id, '" + kind + "', " + quoted(start) + ", " + quoted(end) + ", " + quoted(end) + ", "
                 + (start == null ? "NULL" : "'field'") + ", '" + account + "', 'jira', '" + externalId + "', now() FROM issues WHERE key = '"
                 + key + "'");
     }

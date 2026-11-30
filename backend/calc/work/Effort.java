@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Effort and extra-mile points (task 11.1, spec work/effort-extra-mile, reference section 7.4), ported
@@ -125,7 +126,10 @@ public final class Effort
 
             double hours = Workload.orZero(Workload.number(f, "hours"));
 
-            String label = (hours == Math.rint(hours) ? String.valueOf((long) hours) : String.valueOf(hours)) + "h";
+            // one decimal at most: worklog seconds turn into hours like 7.333333333333333
+            double shown = Math.round(hours * 10) / 10.0;
+
+            String label = (shown == Math.rint(shown) ? String.valueOf((long) shown) : String.valueOf(shown)) + "h";
 
             String kind;
 
@@ -346,6 +350,132 @@ public final class Effort
     public static int share(double unplannedAndUntracked, double logged)
     {
         return logged == 0 ? 0 : (int) Math.round(unplannedAndUntracked / logged * 100);
+    }
+
+    /** Fallback reason: the issue was reassigned to the person while In Progress or In Review. */
+    public static final String FALLBACK_TAKEOVER = "takeover";
+
+    /** Fallback reason: a Bug, Defect, Support or Incident issue created in the period. */
+    public static final String FALLBACK_REACTIVE = "reactive";
+
+    /** Issue types that are reactive work when created in the period, lower case. */
+    static final Set<String> REACTIVE_TYPES = Set.of("bug", "defect", "support", "incident");
+
+    /** Statuses in which a reassignment is a takeover, lower case. */
+    static final Set<String> STARTED_STATUSES = Set.of("in progress", "in review");
+
+    /**
+     * Unplanned hours for a period without a started sprint (a month, quarter or release), where the
+     * sprint-based items cannot tell planned from unplanned work. Each issue the person worked on in the
+     * period counts once, under the first reason that applies; all other work (stories, tasks,
+     * improvements, epics, whenever they were created) stays planned:
+     * <ol>
+     *   <li>{@value #FALLBACK_REACTIVE}: a Bug, Defect, Support or Incident created in the period, every hour of it;</li>
+     *   <li>{@value #FALLBACK_TAKEOVER}: reassigned to the person in the period while In Progress or In Review
+     *       ({@code takenOverOn}), the hours from that day on.</li>
+     * </ol>
+     *
+     * @param issues {@code [{issueId, key, issueType, createdOn, takenOverOn}]}, dates or null
+     * @param hours  issue id to the person's hours on it per day ({@code {"2026-11-04": 3.5}}) in the period
+     * @return {@code {hours, takeover, reactive, issues: [{key, reason, hours}]}}
+     */
+    public static JsonObject fallbackUnplanned(List<JsonObject> issues, Map<String, JsonObject> hours, LocalDate from,
+                                               LocalDate to)
+    {
+        Map<String, Double> byReason = new LinkedHashMap<>();
+
+        byReason.put(FALLBACK_TAKEOVER, 0.0);
+
+        byReason.put(FALLBACK_REACTIVE, 0.0);
+
+        JsonArray counted = new JsonArray();
+
+        double total = 0;
+
+        for (JsonObject issue : issues)
+        {
+            LocalDate created = day(issue.getString("createdOn"));
+
+            LocalDate takenOver = day(issue.getString("takenOverOn"));
+
+            boolean createdInPeriod = created != null && !created.isBefore(from) && !created.isAfter(to);
+
+            String reason;
+
+            LocalDate countFrom = from;
+
+            if (createdInPeriod && REACTIVE_TYPES.contains(lower(issue.getString("issueType"))))
+            {
+                reason = FALLBACK_REACTIVE;
+            }
+            else if (takenOver != null && !takenOver.isBefore(from) && !takenOver.isAfter(to))
+            {
+                reason = FALLBACK_TAKEOVER;
+
+                countFrom = takenOver;
+            }
+            else
+            {
+                continue;
+            }
+
+            double issueHours = 0;
+
+            JsonObject days = hours.getOrDefault(issue.getString("issueId"), new JsonObject());
+
+            for (String key : days.fieldNames())
+            {
+                LocalDate day = LocalDate.parse(key);
+
+                if (!day.isBefore(countFrom) && !day.isAfter(to))
+                {
+                    issueHours += Workload.orZero(Workload.number(days, key));
+                }
+            }
+
+            if (issueHours > 0)
+            {
+                total += issueHours;
+
+                byReason.merge(reason, issueHours, Double::sum);
+
+                counted.add(new JsonObject().put("key", issue.getString("key")).put("reason", reason).put("hours", issueHours));
+            }
+        }
+
+        JsonObject out = new JsonObject().put("hours", total);
+
+        byReason.forEach(out::put);
+
+        return out.put("issues", counted);
+    }
+
+    /**
+     * The totals of {@link #totals} with {@code unplanned} replaced (the fallback of a period without a
+     * started sprint), planned hours and the unplanned share worked out again.
+     */
+    public static JsonObject withUnplanned(JsonObject totals, double unplanned, double logged)
+    {
+        double untracked = totals.getDouble("untracked");
+
+        double reviews = totals.getDouble("reviews");
+
+        double visits = totals.getDouble("visitH");
+
+        return totals.copy()
+                .put("unplanned", unplanned)
+                .put("planned", Math.max(0, logged - unplanned - untracked - reviews - visits))
+                .put("share", share(unplanned + untracked, logged));
+    }
+
+    private static LocalDate day(String value)
+    {
+        return value == null || value.isBlank() ? null : LocalDate.parse(value.length() > 10 ? value.substring(0, 10) : value);
+    }
+
+    private static String lower(String value)
+    {
+        return value == null ? "" : value.strip().toLowerCase(java.util.Locale.ROOT);
     }
 
     /**

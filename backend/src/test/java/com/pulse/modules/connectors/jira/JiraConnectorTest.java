@@ -1,5 +1,6 @@
 package com.pulse.modules.connectors.jira;
 
+import com.pulse.calc.work.Workload;
 import com.pulse.calc.work.WorkloadFormulas;
 import com.pulse.platform.accounts.InMemoryExternalAccountService;
 import com.pulse.platform.http.ApiException;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -221,8 +223,10 @@ class JiraConnectorTest
 
         long afterLast = (System.nanoTime() - pages.get(1)) / 1_000_000;
 
-        // the fixtures hold two pages: one pause between them, none after the last
-        assertEquals(2, mock.requests().size());
+        // the fixtures hold two pages: one pause between them, none after the last; the field catalogue is
+        // read once, after the first page (jira-hygiene-and-slippage decision 1)
+        assertEquals(List.of("/rest/api/2/search", "/rest/api/2/field", "/rest/api/2/search"),
+                mock.requests().stream().map(r -> r.getString("path")).toList());
         assertEquals(2, pages.size());
         assertTrue((pages.get(1) - pages.get(0)) / 1_000_000 >= pause, "the second page waits for the pause");
         assertTrue(afterLast < pause, "no pause after the last page: " + afterLast + " ms");
@@ -245,14 +249,15 @@ class JiraConnectorTest
 
         Map<String, Map<String, JsonObject>> again = sync(config(), "2026-11-25T23:45:12+05:30");
 
-        for (JsonObject request : mock.requests())
+        // every search (the field catalogue read has no JQL)
+        for (JsonObject request : mock.requests().stream().filter(r -> "/rest/api/2/search".equals(r.getString("path"))).toList())
         {
             assertEquals("project in (\"PROJ\") AND updated >= \"2026-11-25 23:44\" ORDER BY updated ASC",
                     request.getJsonObject("query").getString("jql"));
         }
 
         assertEquals(full.get("issues").keySet(), again.get("issues").keySet(), "repeated issues upsert, never duplicate");
-        assertEquals(10, full.get("issues").size());
+        assertEquals(15, full.get("issues").size());
     }
 
     @Test
@@ -453,6 +458,220 @@ class JiraConnectorTest
         assertEquals("PROJ-10721", botEvent.getJsonObject("issue_id").getString("external_id"));
     }
 
+    // ------------------------------------------------------------------ deadline (change jira-open-issue-flags 1.1)
+
+    /** The day of the "Jira deadline" scenarios of specs/admin/integrations-connectors. */
+    private static final LocalDate DEADLINE_TODAY = LocalDate.parse("2026-11-26");
+
+    /** Workload's Overdue flag for an open issue with this due date, on 26 Nov 2026. */
+    private static boolean overdue(JsonObject issue)
+    {
+        JsonObject flagged = new JsonObject()
+                .put("status", issue.getString("status"))
+                .put("dueOn", issue.getString("due_on"))
+                .put("lastActivity", DEADLINE_TODAY.toString());
+
+        return Workload.flags(flagged, DEADLINE_TODAY, new JsonObject(), 0, d -> true).stream()
+                .anyMatch(f -> "Overdue".equals(((JsonArray) f).getString(1)));
+    }
+
+    @Test
+    void plannedDevEndIsTheDueDate() throws Exception
+    {
+        JsonObject issue = sync(config(), null).get("issues").get("PROJ-10731");
+
+        assertEquals("2026-11-20", issue.getString("due_on"), "End Time (Dev) 20 Nov 18:00, no Start Time (QA)");
+        assertTrue(overdue(issue), "open and past its planned Dev end on 26 Nov");
+    }
+
+    @Test
+    void qaPhaseIsJudgedByTheQaEnd() throws Exception
+    {
+        JsonObject issue = sync(config(), null).get("issues").get("PROJ-10732");
+
+        assertEquals("2026-11-28", issue.getString("due_on"), "Start Time (QA) is set: End Time (QA), not the Dev End of 10 Nov");
+        assertFalse(overdue(issue));
+    }
+
+    @Test
+    void jiraDueDateWins() throws Exception
+    {
+        JsonObject issue = sync(config(), null).get("issues").get("PROJ-10733");
+
+        assertEquals("2026-11-30", issue.getString("due_on"), "Jira's Due date before End Time (Dev) 20 Nov");
+        assertFalse(overdue(issue));
+    }
+
+    @Test
+    void noDeadlineFieldMeansNoDueDate() throws Exception
+    {
+        JsonObject issue = sync(config(), null).get("issues").get("PROJ-10722");
+
+        assertNull(issue.getValue("due_on"), "no Due date, no Target end, no End field");
+        assertFalse(overdue(issue));
+    }
+
+    @Test
+    void withoutFieldIdsTheDueDateIsJirasAsBefore() throws Exception
+    {
+        JsonObject none = config();
+
+        List.of("devStartField", "devEndField", "qaStartField", "qaEndField", "targetEndField").forEach(none::remove);
+
+        Map<String, JsonObject> issues = sync(none, null).get("issues");
+
+        assertNull(issues.get("PROJ-10731").getValue("due_on"), "End Time (Dev) is not read without its id");
+        assertEquals("2026-11-30", issues.get("PROJ-10733").getString("due_on"));
+    }
+
+    @Test
+    void targetEndComesAfterTheDueDateAndBeforeThePhaseEnd()
+    {
+        JsonObject config = config().put("targetEndField", "customfield_10103");
+
+        JsonObject fields = new JsonObject()
+                .put("customfield_10201", "2026-11-20T18:00:00.000+0530")
+                .put("customfield_10103", "2026-11-24");
+
+        assertEquals("2026-11-24", JiraMapper.dueOn(fields, config, false), "Target end before End Time (Dev)");
+
+        fields.put("duedate", "2026-11-30");
+
+        assertEquals("2026-11-30", JiraMapper.dueOn(fields, config, false), "Jira's Due date before Target end");
+
+        fields.remove("duedate");
+        fields.put("customfield_10103", "2026-11-23T20:30:00.000+0000");
+
+        assertEquals("2026-11-24", JiraMapper.dueOn(fields, config, false), "a datetime Target end is its date in Asia/Kolkata");
+
+        assertEquals("2026-11-20", JiraMapper.dueOn(fields, config().put("targetEndField", ""), false), "empty id: not read");
+    }
+
+    @Test
+    void phaseEndIsTheDateInAsiaKolkata()
+    {
+        JsonObject fields = new JsonObject().put("customfield_10201", "2026-11-20T20:00:00.000+0000");
+
+        assertEquals("2026-11-21", JiraMapper.dueOn(fields, config(), false), "20 Nov 20:00 UTC is 21 Nov 01:30 in Asia/Kolkata");
+    }
+
+    @Test
+    void qaStartWithoutQaEndGivesNoDueDate()
+    {
+        JsonObject fields = new JsonObject()
+                .put("customfield_10201", "2026-11-10T18:00:00.000+0530")
+                .put("customfield_11000", "2026-11-12T10:00:00.000+0530");
+
+        assertNull(JiraMapper.dueOn(fields, config(), false), "in QA phase with no QA End: the Dev End no longer applies");
+    }
+
+    @Test
+    void aDoneIssueWithoutAResolutionDateIsResolvedWhenItMovedIntoItsStatus()
+    {
+        JsonObject hit = new JsonObject().put("key", "PROJ-1")
+                .put("fields", new JsonObject().put("status", status("Done", "done")))
+                .put("changelog", new JsonObject().put("histories", new JsonArray()
+                        .add(history("2026-11-03T10:00:00.000+0530", "In Progress"))
+                        .add(history("2026-11-12T18:30:00.000+0530", "Done"))
+                        .add(history("2026-11-14T09:00:00.000+0530", "In Progress"))
+                        .add(history("2026-11-20T23:30:00.000+0530", "Done"))));
+
+        assertEquals("2026-11-20", JiraMapper.resolvedTime(hit).toLocalDate().toString(), "the last move into Done, after a reopen");
+
+        hit.getJsonObject("fields").put("resolutiondate", "2026-11-21T11:00:00.000+0530");
+
+        assertEquals("2026-11-21", JiraMapper.resolvedTime(hit).toLocalDate().toString(), "Jira's Resolution date wins");
+
+        JsonObject open = hit.copy();
+
+        open.getJsonObject("fields").remove("resolutiondate");
+        open.getJsonObject("fields").put("status", status("In Progress", "indeterminate"));
+
+        assertNull(JiraMapper.resolvedTime(open), "not done: not resolved");
+
+        JsonObject renamed = hit.copy();
+
+        renamed.getJsonObject("fields").remove("resolutiondate");
+        renamed.getJsonObject("fields").put("status", status("Closed", "done"));
+
+        assertEquals("2026-11-20", JiraMapper.resolvedTime(renamed).toLocalDate().toString(),
+                "no move into Closed in the changelog: the last status change");
+    }
+
+    private static JsonObject history(String created, String to)
+    {
+        return new JsonObject().put("created", created).put("items", new JsonArray()
+                .add(new JsonObject().put("field", "status").put("toString", to)));
+    }
+
+    @Test
+    void thePagePauseCanBeOverriddenForAReplay()
+    {
+        assertEquals(JiraConnector.PAGE_PAUSE_MS, JiraConnector.pauseFrom(null));
+        assertEquals(0, JiraConnector.pauseFrom(" 0 "));
+        assertEquals(JiraConnector.PAGE_PAUSE_MS, JiraConnector.pauseFrom("-5"));
+        assertEquals(JiraConnector.PAGE_PAUSE_MS, JiraConnector.pauseFrom("fast"));
+    }
+
+    @Test
+    void aWaitingIssueHasNoDevDeadline()
+    {
+        // handed to QA after its Dev End passed, no QA dates yet in Jira
+        JsonObject fields = new JsonObject().put("customfield_10201", "2026-11-10T18:00:00.000+0530");
+
+        assertEquals("2026-11-10", JiraMapper.dueOn(fields, config(), false), "In Progress / In Review: the Dev End");
+        assertNull(JiraMapper.dueOn(fields, config(), true), "In QA, Waiting, Blocked: no Dev deadline");
+
+        fields.put("customfield_10701", "2026-11-28T18:00:00.000+0530");
+
+        assertEquals("2026-11-28", JiraMapper.dueOn(fields, config(), true), "a QA End set without QA Start still applies");
+
+        fields.put("duedate", "2026-11-26");
+
+        assertEquals("2026-11-26", JiraMapper.dueOn(fields, config(), true), "Jira's Due date always applies");
+    }
+
+    @Test
+    void testConnectionProposesTheTargetEndField() throws Exception
+    {
+        JsonObject result;
+
+        try (LiveContext ctx = context(config(), SECRET))
+        {
+            result = await(new JiraConnector().testConnection(ctx));
+        }
+
+        JsonArray proposed = result.getJsonObject("fields").getJsonArray("targetEndField");
+
+        assertEquals(1, proposed.size(), "only \"Target end\", not \"Target start\": " + proposed);
+        assertEquals("customfield_10103", proposed.getJsonObject(0).getString("id"));
+        assertEquals("Target end", proposed.getJsonObject(0).getString("name"));
+
+        JsonArray datetime = JiraConnector.proposals(new JsonArray()
+                .add(new JsonObject().put("id", "customfield_12000").put("name", "TARGET END").put("custom", true)
+                        .put("schema", new JsonObject().put("type", "datetime")))
+                .add(new JsonObject().put("id", "customfield_12001").put("name", "Target end").put("custom", true)
+                        .put("schema", new JsonObject().put("type", "string"))))
+                .getJsonArray("targetEndField");
+
+        assertEquals(1, datetime.size(), "a text field named Target end is not proposed");
+        assertEquals("customfield_12000", datetime.getJsonObject(0).getString("id"), "a datetime field, name ignoring case");
+    }
+
+    @Test
+    void targetEndFieldIsOptionalAndAskedForWhenSet() throws Exception
+    {
+        JsonObject field = new JiraConnector().configSchema().getJsonArray("fields").stream().map(o -> (JsonObject) o)
+                .filter(f -> "targetEndField".equals(f.getString("name"))).findFirst().orElseThrow();
+
+        assertFalse(field.getBoolean("required"));
+        assertEquals("customfield_[0-9]+", field.getString("pattern"));
+
+        sync(config().put("targetEndField", "customfield_10103"), null);
+
+        assertTrue(List.of(mock.requests().get(0).getJsonObject("query").getString("fields").split(",")).contains("customfield_10103"));
+    }
+
     // ------------------------------------------------------------------ sprint names (change jira-sprint-names 3.1)
 
     @Test
@@ -528,6 +747,90 @@ class JiraConnectorTest
         assertEquals("In Progress", JiraMapper.status(status("In Progress", "indeterminate")));
         assertEquals("In Review", JiraMapper.status(status("Code Review", "indeterminate")));
         assertEquals("Done", JiraMapper.status(status("Closed", "done")));
+    }
+
+    @Test
+    void waitingStatusesComeFromTheConfigElseInQaAndWaiting()
+    {
+        JsonObject none = new JsonObject();
+
+        assertTrue(JiraMapper.waiting(status("In QA", "indeterminate"), none));
+        assertTrue(JiraMapper.waiting(status("Blocked", "new"), none));
+        assertTrue(JiraMapper.waiting(status(" waiting ", "indeterminate"), none), "case and spaces are ignored");
+        assertFalse(JiraMapper.waiting(status("In Progress", "indeterminate"), none));
+        assertFalse(JiraMapper.waiting(null, none));
+
+        JsonObject custom = new JsonObject().put("waitingStatuses", new JsonArray().add("Blocked by customer"));
+
+        assertTrue(JiraMapper.waiting(status("Blocked by customer", "indeterminate"), custom));
+        assertFalse(JiraMapper.waiting(status("In QA", "indeterminate"), custom), "a configured list replaces the default");
+        assertTrue(JiraMapper.waiting(status("In QA", "indeterminate"), new JsonObject().put("waitingStatuses", new JsonArray())),
+                "an empty list falls back to the default");
+    }
+
+    @Test
+    void theMappingVersionCoversDeadlinesWaitingStatusNamesAndFieldIds()
+    {
+        assertEquals(9, new JiraConnector().mappingVersion());
+    }
+
+    // ------------------------------------------------------------------ changelog field ids (jira-hygiene-and-slippage 1.1)
+
+    @Test
+    void changelogItemsOfCustomFieldsCarryTheirCatalogueId() throws Exception
+    {
+        Map<String, JsonObject> events = sync(config(), null).get("issue_events");
+
+        List<JsonObject> devEnd = events.values().stream().filter(e -> "End Time (Dev)".equals(e.getString("field"))).toList();
+
+        assertFalse(devEnd.isEmpty());
+        devEnd.forEach(e -> assertEquals("customfield_10201", e.getString("field_id"), e.encode()));
+
+        List<JsonObject> status = events.values().stream().filter(e -> "status".equals(e.getString("field"))).toList();
+
+        assertFalse(status.isEmpty());
+        status.forEach(e -> assertNull(e.getString("field_id"), "a system field has no id"));
+
+        assertEquals(1, mock.requests().stream().filter(r -> "/rest/api/2/field".equals(r.getString("path"))).count(),
+                "the catalogue is read once per run");
+    }
+
+    @Test
+    void aFailingFieldCatalogueLeavesTheIdsEmptyAndTheSyncGoesOn() throws Exception
+    {
+        mock.faultOn("/rest/api/2/field", LiveMockServer.status(500));
+
+        Map<String, JsonObject> events = sync(config(), null).get("issue_events");
+
+        assertFalse(events.isEmpty());
+        events.values().forEach(e -> assertNull(e.getString("field_id")));
+    }
+
+    @Test
+    void customFieldIdsSkipSystemFieldsAndSharedNames()
+    {
+        JsonArray catalogue = new JsonArray()
+                .add(new JsonObject().put("id", "customfield_10201").put("name", "End Time (Dev)").put("custom", true))
+                .add(new JsonObject().put("id", "status").put("name", "Status").put("custom", false))
+                .add(new JsonObject().put("id", "customfield_10300").put("name", "Team").put("custom", true))
+                .add(new JsonObject().put("id", "customfield_10301").put("name", "Team").put("custom", true));
+
+        JsonObject ids = JiraMapper.customFieldIds(catalogue);
+
+        assertEquals(new JsonObject().put("End Time (Dev)", "customfield_10201"), ids);
+
+        assertEquals("customfield_10201", JiraMapper.fieldId(new JsonObject().put("field", "End Time (Dev)").put("fieldtype", "custom"), ids));
+        assertNull(JiraMapper.fieldId(new JsonObject().put("field", "Team").put("fieldtype", "custom"), ids), "a shared name");
+        assertNull(JiraMapper.fieldId(new JsonObject().put("field", "Unknown").put("fieldtype", "custom"), ids), "not in the catalogue");
+        assertNull(JiraMapper.fieldId(new JsonObject().put("field", "Status").put("fieldtype", "jira"), ids), "a system item");
+    }
+
+    @Test
+    void theJiraStatusNameIsKeptBesideThePulseStatus()
+    {
+        assertEquals("In QA", JiraMapper.statusName(status(" In QA ", "indeterminate")));
+        assertNull(JiraMapper.statusName(status("  ", "indeterminate")));
+        assertNull(JiraMapper.statusName(null));
     }
 
     private static JsonObject status(String name, String category)

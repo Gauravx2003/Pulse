@@ -12,6 +12,7 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Tuple;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -59,6 +60,11 @@ public final class WorkloadFormulas implements FormulaModule
     public static final String LIVE_SPRINT = "work.liveSprint";
 
     public static final String ISSUE = "work.issue";
+
+    /**
+     * Every open issue of a person, in any sprint or none (change jira-open-issue-flags decision 3).
+     */
+    public static final String OPEN_ISSUES = "work.openIssues";
 
     public static final String PERIOD_WORK = "work.periodWork";
 
@@ -109,7 +115,7 @@ public final class WorkloadFormulas implements FormulaModule
                    i.remaining_hours AS "remainingHours", i.due_on AS "dueOn", i.started_on AS "startedOn",
                    i.resolved_on AS "resolvedOn", i.carried_over AS "carriedOver", i.was_stale AS "wasStale",
                    i.reopened, s.key AS "sprintKey", s.work_ends_on AS "sprintWorkEnd", r.key AS "releaseKey",
-                   i.source, i.html_url AS "htmlUrl",
+                   i.source, i.html_url AS "htmlUrl", i.waiting, i.status_name AS "statusName",
                    to_char(coalesce(
                        (SELECT max(e.occurred_at) FROM issue_events_with_actor e
                         WHERE e.issue_id = i.id AND e.actor_id = i.assignee_id AND NOT e.is_bot
@@ -132,15 +138,15 @@ public final class WorkloadFormulas implements FormulaModule
     @Override
     public List<Formula> formulas()
     {
-        Set<String> calendar = Set.of(CalcService.PEOPLE, CalcService.SPRINTS, WorkFormulas.HOLIDAYS,
-                CalcService.importTopic("holidays"), CalcService.importTopic("attendance"), CalcService.importTopic("visits"));
+        Set<String> calendar = calendarTopics();
 
-        Set<String> work = union(calendar, Set.of(ISSUES, WORKLOGS));
+        Set<String> work = workTopics();
 
         return List.of(
                 Formula.of(HOURS_PER_POINT, Set.of("person"), Set.of(ISSUES, CalcService.SPRINTS), safe(WorkloadFormulas::hoursPerPoint)),
                 Formula.of(LIVE_SPRINT, Set.of("person"), work, safe(WorkloadFormulas::liveSprint)),
                 Formula.of(ISSUE, Set.of("issue"), work, safe(WorkloadFormulas::issue)),
+                Formula.of(OPEN_ISSUES, Set.of("person"), work, safe(WorkloadFormulas::openIssues)),
                 new Formula(PERIOD_WORK, Set.of("person", "period"), work,
                         Set.of(PeriodCalendar.SPRINT), safe(WorkloadFormulas::periodWork)),
                 new Formula(SPRINT_METRICS, Set.of("person", "period"), work,
@@ -150,6 +156,22 @@ public final class WorkloadFormulas implements FormulaModule
                         Set.of(PeriodCalendar.SPRINT), safe(WorkloadFormulas::utilization)),
                 Formula.of(BUG_STATS, Set.of("person", "period"), union(calendar, Set.of(BUGS)), safe(WorkloadFormulas::bugStats)),
                 Formula.of(BUG_HISTORY, Set.of("people", "period"), union(calendar, Set.of(BUGS)), safe(WorkloadFormulas::bugHistory)));
+    }
+
+    /** The topics of the working-day calendar: people, sprints, holidays, leave and visits. */
+    static Set<String> calendarTopics()
+    {
+        return Set.of(CalcService.PEOPLE, CalcService.SPRINTS, WorkFormulas.HOLIDAYS, CalcService.importTopic("holidays"),
+                CalcService.importTopic("attendance"), CalcService.importTopic("visits"));
+    }
+
+    /**
+     * The topics of {@code work.issue}, {@code work.liveSprint} and {@code work.openIssues}: the calendar, issues and
+     * worklogs. A sync or a calendar change refreshes everything that reads them.
+     */
+    static Set<String> workTopics()
+    {
+        return union(calendarTopics(), Set.of(ISSUES, WORKLOGS));
     }
 
     /**
@@ -216,8 +238,8 @@ public final class WorkloadFormulas implements FormulaModule
 
             Future<Days> days = days(ctx, person);
 
-            Future<JsonArray> issues = WorkSql.rows(ctx, ISSUE_ROW + " WHERE i.assignee_id = $2 AND s.key = $3 ORDER BY i.key",
-                    Tuple.of(activityKinds(), person, sprintKey));
+            Future<List<JsonObject>> issues = WorkSql.rows(ctx, ISSUE_ROW + " WHERE i.assignee_id = $2 AND s.key = $3 ORDER BY i.key",
+                    Tuple.of(activityKinds(), person, sprintKey)).compose(r -> PhaseDwell.withPhase(ctx, list(r)));
 
             Future<Object> perPoint = ctx.get(HOURS_PER_POINT, params);
 
@@ -231,9 +253,9 @@ public final class WorkloadFormulas implements FormulaModule
 
                 double hoursPerPoint = perPoint.result() instanceof Number n ? n.doubleValue() : 0;
 
-                return (Object) Workload.live(list(issues.result()), ctx.today(), workEnd, ctx.rules(), elapsed,
+                return (Object) Workload.live(issues.result(), ctx.today(), workEnd, ctx.rules(), elapsed,
                                 days.result().person(), hoursPerPoint)
-                        .put("openIssues", Workload.openIssues(list(issues.result()), hoursPerPoint))
+                        .put("openIssues", Workload.openIssues(issues.result(), hoursPerPoint))
                         .put("sprint", sprint.getString("key"))
                         .put("sprintName", sprint.getString("short"))
                         .put("elapsedPct", elapsed)
@@ -245,8 +267,65 @@ public final class WorkloadFormulas implements FormulaModule
     }
 
     /**
+     * {@code work.openIssues {person}}: every issue of the person that is not Done, in any sprint or none
+     * (change jira-open-issue-flags decision 3), as {@code {issues, counts, activityDays, staleAfter}}. Each
+     * issue is an {@link #ISSUE_ROW} row with {@code lastActivity} (the assignee's), {@code lastAnyActivity}
+     * (the latest event by anyone but a bot), {@code remainingHours}, {@code noEstimate}, {@code idleDays} (as the
+     * live list) and {@link Workload#openIssue}'s {@code flags}, {@code dormant} and {@code idle}; {@code counts}
+     * is {@link Workload#openIssueCounts}.
+     */
+    private static Future<Object> openIssues(CalcContext ctx, JsonObject params)
+    {
+        UUID person = uuid(params, "person");
+
+        Future<Days> days = days(ctx, person);
+
+        Future<JsonArray> rows = WorkSql.rows(ctx, """
+                SELECT o.*, to_char(greatest(
+                           (SELECT max(e.occurred_at) FROM issue_events_with_actor e
+                            WHERE e.issue_id = o.id AND NOT e.is_bot) AT TIME ZONE 'Asia/Kolkata',
+                           o."lastActivity"::timestamp),
+                           'YYYY-MM-DD"T"HH24:MI') AS "lastAnyActivity"
+                FROM (""" + ISSUE_ROW + " WHERE i.assignee_id = $2 AND i.status <> 'Done') o ORDER BY o.key",
+                Tuple.of(activityKinds(), person));
+
+        Future<Object> perPoint = ctx.get(HOURS_PER_POINT, params);
+
+        Future<List<JsonObject>> logged = rows.compose(r -> withIntervalHours(ctx, person, list(r)))
+                .compose(r -> PhaseDwell.withPhase(ctx, r));
+
+        return Future.all(days, logged, perPoint).map(all ->
+        {
+            double hoursPerPoint = perPoint.result() instanceof Number n ? n.doubleValue() : 0;
+
+            List<JsonObject> issues = new ArrayList<>();
+
+            for (JsonObject row : logged.result())
+            {
+                JsonObject issue = Workload.openIssue(row, ctx.today(), ctx.rules(), days.result().person());
+
+                issues.add(issue
+                        .put("remainingHours", Workload.remainingHours(row, hoursPerPoint))
+                        .put("noEstimate", Workload.noEstimate(row))
+                        .put("idleDays", issue.getValue("idle")));
+            }
+
+            return (Object) new JsonObject()
+                    .put("issues", new JsonArray(new ArrayList<>(issues)))
+                    .put("counts", Workload.openIssueCounts(issues))
+                    .put("activityDays", ctx.rules().getInteger("activityDays", 30))
+                    .put("staleAfter", ctx.rules().getInteger("staleDays", 2));
+        });
+    }
+
+    /**
      * {@code work.issue {issue}}: one issue's signals for Work items and the issue drawer:
-     * {@code {key, flags, noEstimate, checks, remainingHours, lastActivity}}; null when it does not exist.
+     * {@code {key, flags, noEstimate, checks, remainingHours, loggedHours, plannedHours, lastActivity, idle, phase}}
+     * ({@code phase}: {@link PhaseDwell#withPhase}):
+     * {@code loggedHours} is the time spent, or the issue's work interval hours when Jira tracks none
+     * ({@link Workload#loggedHours}); {@code plannedHours}, without an original estimate, the working hours from
+     * Start Time (Dev) to End Time (Dev) ({@link #plannedHoursByIssue}), else null;
+     * null when it does not exist.
      */
     private static Future<Object> issue(CalcContext ctx, JsonObject params)
     {
@@ -269,20 +348,28 @@ public final class WorkloadFormulas implements FormulaModule
                     Future<Object> perPoint = assignee == null ? Future.succeededFuture(null)
                             : ctx.get(HOURS_PER_POINT, new JsonObject().put("person", assignee.toString()));
 
-                    return Future.all(days, calendar, perPoint).map(all ->
+                    Future<List<JsonObject>> logged = withIntervalHours(ctx, assignee, List.of(row))
+                            .compose(r -> PhaseDwell.withPhase(ctx, r));
+
+                    return Future.all(days, calendar, perPoint, logged).map(all ->
                     {
+                        JsonObject issue = logged.result().get(0);
+
                         int elapsed = elapsedOf(calendar.result(), row, ctx.today(), days.result().company());
 
                         double hoursPerPoint = perPoint.result() instanceof Number n ? n.doubleValue() : 0;
 
                         return (Object) new JsonObject()
                                 .put("key", row.getString("key"))
-                                .put("flags", Workload.flags(row, ctx.today(), ctx.rules(), elapsed, days.result().person()))
+                                .put("flags", Workload.flags(issue, ctx.today(), ctx.rules(), elapsed, days.result().person()))
                                 .put("noEstimate", Workload.noEstimate(row))
-                                .put("checks", Workload.checks(row, ctx.today(), ctx.rules(), days.result().person()))
+                                .put("checks", Workload.checks(issue, ctx.today(), ctx.rules(), days.result().person()))
                                 .put("remainingHours", Workload.remainingHours(row, hoursPerPoint))
+                                .put("loggedHours", Workload.loggedHours(issue))
+                                .put("plannedHours", issue.getValue("plannedHours"))
                                 .put("lastActivity", row.getString("lastActivity"))
-                                .put("idle", Workload.idle(row, ctx.today(), days.result().person()));
+                                .put("idle", Workload.idle(row, ctx.today(), days.result().person()))
+                                .put("phase", issue.getValue("phase"));
                     });
                 });
     }
@@ -347,7 +434,8 @@ public final class WorkloadFormulas implements FormulaModule
 
             String activeKey = active == null ? null : active.getString("key").substring(2);
 
-            Future<JsonArray> rows = issuesIn(ctx, person, period, active);
+            Future<List<JsonObject>> rows = issuesIn(ctx, person, period, active).compose(r -> withDevDelivery(ctx, list(r)))
+                    .compose(r -> liveWithPhase(ctx, r, activeKey));
 
             Future<Days> days = days(ctx, person);
 
@@ -358,7 +446,7 @@ public final class WorkloadFormulas implements FormulaModule
 
                 List<JsonObject> issues = new ArrayList<>();
 
-                for (JsonObject row : list(rows.result()))
+                for (JsonObject row : rows.result())
                 {
                     boolean live = activeKey != null && activeKey.equals(row.getString("sprintKey"));
 
@@ -378,6 +466,22 @@ public final class WorkloadFormulas implements FormulaModule
                 return issues;
             });
         });
+    }
+
+    /**
+     * The rows with {@code phase} ({@link PhaseDwell#withPhase}) on those of the active sprint, whose Stale is
+     * computed live, so it matches the live sprint list; other rows are left as they are.
+     */
+    private static Future<List<JsonObject>> liveWithPhase(CalcContext ctx, List<JsonObject> rows, String activeKey)
+    {
+        if (activeKey == null)
+        {
+            return Future.succeededFuture(rows);
+        }
+
+        List<JsonObject> live = rows.stream().filter(r -> activeKey.equals(r.getString("sprintKey"))).toList();
+
+        return PhaseDwell.withPhase(ctx, live).map(done -> rows);
     }
 
     /**
@@ -559,16 +663,21 @@ public final class WorkloadFormulas implements FormulaModule
 
     /**
      * The work intervals credited to a person ({@code $1}) that count: with a start, on an issue without any
-     * worklog (Jira time tracking takes precedence, design.md decision 2).
+     * worklog (Jira time tracking takes precedence, design.md decision 2), with the issue's type, which
+     * {@link WorkIntervals#load} reads to leave sub-tasks out of the sum.
      */
     private static final String INTERVAL_ROW = """
-            SELECT iv.issue_id::text AS "issueId", iv.starts_at AS "startsAt", iv.ends_at AS "endsAt"
+            SELECT iv.issue_id::text AS "issueId", iv.starts_at AS "startsAt", iv.ends_at AS "endsAt",
+                   (SELECT i.issue_type FROM issues i WHERE i.id = iv.issue_id) AS "issueType"
             FROM issue_work_intervals_with_person iv
             WHERE iv.person_id = $1 AND iv.starts_at IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = iv.issue_id)""";
 
     /**
-     * One fact per day of the period, as {@link PeriodWork} reads them.
+     * One fact per day of the period, as {@link PeriodWork} reads them. {@code hours} is worklogs plus the
+     * work interval load: the hours of each issue in progress that day summed ({@link WorkIntervals#load}), so
+     * concurrent issues add up and hours logged / capacity (period utilization) can pass 100%.
+     * {@code intervalHours} and {@code intervalLoad}, present when above 0, are that interval part.
      */
     static Future<JsonArray> dayFacts(CalcContext ctx, UUID person, JsonObject period)
     {
@@ -586,7 +695,7 @@ public final class WorkloadFormulas implements FormulaModule
                 SELECT commit_date AS day FROM commit_days
                 WHERE person_id = $1 AND commit_date BETWEEN $2 AND $3 AND commit_count > 0""", Tuple.of(person, from, to));
 
-        Future<JsonObject> intervals = days.compose(d -> intervalHours(ctx, person, from, to, d));
+        Future<IntervalDays> intervals = days.compose(d -> intervalHours(ctx, person, from, to, d));
 
         return Future.all(days, worklogs, commits, intervals).map(all ->
         {
@@ -597,7 +706,11 @@ public final class WorkloadFormulas implements FormulaModule
                 hours.put(w.getString("day"), Workload.orZero(Workload.number(w, "hours")));
             }
 
-            addIntervalHours(hours, intervals.result());
+            // hours logged read the issues in progress summed, not merged (jira-derived-hours design.md
+            // decision 9): two issues in progress all day are 16 h, so period utilization can pass 100%
+            JsonObject intervalLoad = intervals.result().load();
+
+            addIntervalHours(hours, intervalLoad);
 
             Set<String> committed = new HashSet<>();
 
@@ -620,12 +733,17 @@ public final class WorkloadFormulas implements FormulaModule
 
                 double logged = hours.getOrDefault(key, 0.0);
 
+                // the part of the day's hours read from work intervals rather than worklogs (TeamViews.dayUtilization)
+                double load = intervalLoad.getDouble(key, 0.0);
+
                 if (visit != null && visit.getValue("hours") instanceof Number onSite)
                 {
                     logged = onSite.doubleValue();
+
+                    load = 0;
                 }
 
-                out.add(new JsonObject()
+                JsonObject fact = new JsonObject()
                         .put("date", key)
                         .put("weekday", day.getDayOfWeek() != DayOfWeek.SATURDAY && day.getDayOfWeek() != DayOfWeek.SUNDAY)
                         .put("holiday", days.result().holidays().contains(day))
@@ -633,7 +751,14 @@ public final class WorkloadFormulas implements FormulaModule
                         .put("visit", visit != null)
                         .put("beforeJoining", joined != null && day.isBefore(joined))
                         .put("hours", logged)
-                        .put("commits", committed.contains(key)));
+                        .put("commits", committed.contains(key));
+
+                if (load > 0)
+                {
+                    fact.put("intervalHours", load).put("intervalLoad", load);
+                }
+
+                out.add(fact);
             }
 
             return out;
@@ -646,13 +771,23 @@ public final class WorkloadFormulas implements FormulaModule
      * the person through {@code issue_work_intervals_with_person}, on the person's working days. Each issue takes
      * one source: an issue with any worklog counts its worklogs only, so its intervals are left out here.
      */
-    static Future<JsonObject> intervalHours(CalcContext ctx, UUID person, LocalDate from, LocalDate to, Days days)
+    static Future<IntervalDays> intervalHours(CalcContext ctx, UUID person, LocalDate from, LocalDate to, Days days)
     {
         return WorkSql.rows(ctx, INTERVAL_ROW + """
                   AND iv.starts_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
                   AND (iv.ends_at IS NULL OR iv.ends_at > ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata'))""",
                         Tuple.of(person, from, to))
-                .map(rows -> WorkIntervals.hours(rows, from, to, days.person(), ctx.rules(), ctx.today(), ctx.now()));
+                .map(rows -> new IntervalDays(
+                        WorkIntervals.hours(rows, from, to, days.person(), ctx.rules(), ctx.today(), ctx.now()),
+                        WorkIntervals.load(rows, from, to, days.person(), ctx.rules(), ctx.today(), ctx.now())));
+    }
+
+    /**
+     * A person's work interval days: {@code hours}, the time covered ({@link WorkIntervals#hours}, overlaps
+     * merged), and {@code load}, the issues summed ({@link WorkIntervals#load}, for the utilization heatmap).
+     */
+    record IntervalDays(JsonObject hours, JsonObject load)
+    {
     }
 
     /**
@@ -685,6 +820,156 @@ public final class WorkloadFormulas implements FormulaModule
 
             byIssue.forEach((issue, intervals) -> out.put(issue, WorkIntervals.total(WorkIntervals.hours(intervals,
                     LocalDate.MIN, ctx.today(), days.result().person(), ctx.rules(), ctx.today(), ctx.now()))));
+
+            return out;
+        });
+    }
+
+    /**
+     * Dev on-time delivery facts of issues: {@code devDue}, the date of End Time (Dev) as set in Jira
+     * ({@code deadline_at}, V299; an issue without one has no deadline and is left out), and {@code devDone},
+     * when Dev finished: the
+     * first move to a QA status ({@link PhaseDwell#QA_STATUSES}), or the resolution date when that comes first or
+     * the issue never went to QA.
+     * Dates in Asia/Kolkata; only issues with a Dev deadline are returned.
+     */
+    private static final String DEV_DELIVERY = """
+            SELECT iv.issue_id::text AS "issueId", (iv.deadline_at AT TIME ZONE 'Asia/Kolkata')::date AS "devDue",
+                   LEAST((SELECT (min(e.occurred_at) AT TIME ZONE 'Asia/Kolkata')::date FROM issue_events e
+                          WHERE e.issue_id = iv.issue_id AND e.kind = 'transition' AND e.field = 'status'
+                            AND lower(e.to_value) = ANY($2)), i.resolved_on) AS "devDone"
+            FROM issue_work_intervals_with_person iv JOIN issues i ON i.id = iv.issue_id
+            WHERE iv.kind = 'dev' AND iv.deadline_at IS NOT NULL AND iv.issue_id = ANY($1::uuid[])""";
+
+    /**
+     * Copies of {@code rows} with {@code devDue} and {@code devDone} ({@link #DEV_DELIVERY}) on the done issues
+     * that have them, for {@link SprintMetrics}' On-time delivery.
+     */
+    static Future<List<JsonObject>> withDevDelivery(CalcContext ctx, List<JsonObject> rows)
+    {
+        UUID[] ids = rows.stream().filter(r -> "Done".equals(r.getString("status")) && r.getString("id") != null)
+                .map(r -> UUID.fromString(r.getString("id"))).toArray(UUID[]::new);
+
+        if (ids.length == 0)
+        {
+            return Future.succeededFuture(rows);
+        }
+
+        return WorkSql.rows(ctx, DEV_DELIVERY, Tuple.of((Object) ids, (Object) PhaseDwell.QA_STATUSES)).map(found ->
+        {
+            Map<String, JsonObject> byIssue = new HashMap<>();
+
+            for (JsonObject row : list(found))
+            {
+                byIssue.put(row.getString("issueId"), row);
+            }
+
+            List<JsonObject> out = new ArrayList<>();
+
+            for (JsonObject row : rows)
+            {
+                JsonObject dev = byIssue.get(row.getString("id"));
+
+                out.add(dev == null || dev.getValue("devDone") == null ? row
+                        : row.copy().put("devDue", dev.getValue("devDue")).put("devDone", dev.getValue("devDone")));
+            }
+
+            return out;
+        });
+    }
+
+    /**
+     * Copies of {@link #ISSUE_ROW} rows with {@code intervalHours}: each issue's hours from {@code person}'s work
+     * intervals ({@link #intervalHoursByIssue}), for "Low logged time" and Estimate → Logged on issues the tool
+     * tracks no time on. Only issues without time spent are looked up (an issue with Start Time (Dev) need not
+     * have a started date); the others, and every row when {@code person} is null, are copied as they are.
+     */
+    static Future<List<JsonObject>> withIntervalHours(CalcContext ctx, UUID person, List<JsonObject> rows)
+    {
+        Set<String> ids = new HashSet<>();
+
+        Set<String> unestimated = new HashSet<>();
+
+        if (person != null)
+        {
+            for (JsonObject row : rows)
+            {
+                if (Workload.orZero(Workload.number(row, "spentHours")) == 0)
+                {
+                    ids.add(row.getString("id"));
+                }
+
+                if (Workload.orZero(Workload.number(row, "estimateHours")) == 0)
+                {
+                    unestimated.add(row.getString("id"));
+                }
+            }
+        }
+
+        Future<Map<String, Double>> logged = intervalHoursByIssue(ctx, person, ids);
+
+        Future<Map<String, Double>> planned = plannedHoursByIssue(ctx, person, unestimated);
+
+        return Future.all(logged, planned).map(all ->
+        {
+            List<JsonObject> out = new ArrayList<>();
+
+            for (JsonObject row : rows)
+            {
+                Double h = logged.result().get(row.getString("id"));
+
+                Double p = planned.result().get(row.getString("id"));
+
+                JsonObject copy = h == null ? row.copy() : row.copy().put("intervalHours", h);
+
+                out.add(p == null ? copy : copy.put("plannedHours", p));
+            }
+
+            return out;
+        });
+    }
+
+    /**
+     * Each issue's planned hours, Estimate → Logged's estimate when Jira has none: the working hours from Start
+     * Time (Dev) to End Time (Dev) ({@code deadline_at}, V299), split like logged hours ({@link WorkIntervals#hours}:
+     * the person's working days, the working-day window, at most {@code dayHours} a day), future days included.
+     * Issue id -> hours; issues without both fields, or with no working hours between them, are left out.
+     */
+    static Future<Map<String, Double>> plannedHoursByIssue(CalcContext ctx, UUID person, Set<String> issueIds)
+    {
+        if (issueIds.isEmpty())
+        {
+            return Future.succeededFuture(Map.of());
+        }
+
+        Future<Days> days = days(ctx, person);
+
+        Future<JsonArray> rows = WorkSql.rows(ctx, """
+                SELECT iv.issue_id::text AS "issueId", iv.starts_at AS "startsAt", iv.deadline_at AS "endsAt"
+                FROM issue_work_intervals_with_person iv
+                WHERE iv.kind = 'dev' AND iv.starts_at IS NOT NULL AND iv.deadline_at IS NOT NULL
+                  AND iv.issue_id = ANY($1::uuid[])""",
+                Tuple.of((Object) issueIds.stream().map(UUID::fromString).toArray(UUID[]::new)));
+
+        return Future.all(days, rows).map(all ->
+        {
+            Map<String, Double> out = new HashMap<>();
+
+            for (JsonObject row : list(rows.result()))
+            {
+                Instant end = WorkIntervals.instant(row.getValue("endsAt"));
+
+                LocalDate last = end.atZone(WorkIntervals.ZONE).toLocalDate();
+
+                // the whole planned window counts, so "today" and "now" are its end
+                double hours = WorkIntervals.total(WorkIntervals.hours(new JsonArray().add(row), LocalDate.MIN, last,
+                        days.result().person(), ctx.rules(), last, end));
+
+                if (hours > 0)
+                {
+                    out.put(row.getString("issueId"), hours);
+                }
+            }
 
             return out;
         });

@@ -41,10 +41,14 @@ class JobsTest
 
     private static final String BASE = "/api/v1/jobs";
 
-    /** The six jobs of task 5.5. */
+    /**
+     * The six jobs of task 5.5, the two live sync jobs (change jira-scheduled-sync-and-webhooks 2.1) and the Jira
+     * hygiene refresh (change jira-hygiene-and-slippage 3.3).
+     */
     private static final List<String> SPEC_JOBS = List.of("progress.friday-pulse", "progress.monday-digest",
             "attendance.month-end-reminder", "work.stale-signal-refresh", "integrations.token-expiry-check",
-            PlatformJobs.RETENTION_PURGE);
+            PlatformJobs.RETENTION_PURGE, PlatformJobs.LIVE_HOURLY_POLL, PlatformJobs.LIVE_NIGHTLY_RECONCILE,
+            "work.jira-hygiene-refresh");
 
     private static final String FAILING = "probe.always-fails";
 
@@ -191,6 +195,27 @@ class JobsTest
 
         assertEquals(0, api.queryOne("SELECT count(*)::int AS n FROM sync_log WHERE message = 'purge-old'").getInteger("n"));
         assertEquals(1, api.queryOne("SELECT count(*)::int AS n FROM sync_log WHERE message = 'purge-recent'").getInteger("n"));
+    }
+
+    @Test
+    void retentionPurgeDeletesWebhookEventsPastThirtyDays() throws Exception
+    {
+        // received_at is the real time, so the 30 days count from the real date, not the pinned "today"
+        api.exec("DELETE FROM webhook_events WHERE tool = 'purge-test'");
+        api.exec("INSERT INTO webhook_events (tool, event_id, type, handling, received_at) VALUES "
+                + "('purge-test', 'old', 'issue_updated', 'queued', now() - interval '32 days'), "
+                + "('purge-test', 'recent', 'issue_updated', 'ignored', now() - interval '29 days'), "
+                + "('purge-test', 'today', 'issue_updated', 'queued', now())");
+
+        JsonObject run = trigger(PlatformJobs.RETENTION_PURGE);
+
+        assertEquals("succeeded", run.getString("outcome"), run.encode());
+        assertTrue(run.getJsonObject("counts").getInteger("webhook_events", 0) >= 1, run.encode());
+
+        assertEquals(0, api.count("SELECT count(*) FROM webhook_events WHERE tool = 'purge-test' AND event_id = 'old'"));
+        assertEquals(2, api.count("SELECT count(*) FROM webhook_events WHERE tool = 'purge-test' AND event_id IN ('recent', 'today')"));
+
+        api.exec("DELETE FROM webhook_events WHERE tool = 'purge-test'");
     }
 
     @Test

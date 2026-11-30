@@ -213,11 +213,12 @@ import CredentialsModal from './CredentialsModal.vue';
 import SeededCredentialsModal from './SeededCredentialsModal.vue';
 import SettingsModal from './SettingsModal.vue';
 import UnmatchedAccountsPanel from './UnmatchedAccountsPanel.vue';
-import { ACTION_LABELS, JIRA_BOARDS, STATE_TONES, SYNC_MODE_LABELS } from './presentation.js';
+import { ACTION_LABELS, JIRA_BOARDS, STATE_TONES, SYNC_MODE_LABELS, triggerLabel } from './presentation.js';
 
 const SYNC_COLUMNS = [
   { key: 'time', label: 'Time' },
   { key: 'tool', label: 'Tool' },
+  { key: 'trigger', label: 'Trigger' },
   { key: 'message', label: 'Result' },
   { key: 'outcome', label: 'Outcome' },
 ];
@@ -289,6 +290,7 @@ const syncRows = computed(() =>
     id: s.id,
     time: formatDateTime(s.started_at).split(', ')[1] ?? '—',
     tool: toolName(s.tool),
+    trigger: triggerLabel(s.trigger),
     message: s.message,
     ok: s.outcome === 'success',
   })),

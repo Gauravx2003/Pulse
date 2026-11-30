@@ -160,7 +160,10 @@ class WorkloadFormulasTest
                         + "(perMetrics(person('" + id + "'),perOf('" + period + "')))");
 
                 JsonObject port = without((JsonObject) get(WorkloadFormulas.SPRINT_METRICS, person(id).put("period", period)),
-                        "reopenRate", "period");
+                        "reopenRate", "period", "unit", "comSp", "dspSp", "issues", "doneIssues", "withDeadline", "onTime");
+
+                assertEquals("SP", ((JsonObject) get(WorkloadFormulas.SPRINT_METRICS, person(id).put("period", period)))
+                        .getString("unit"), "the seed has story points: no issue-count fallback");
 
                 assertSame(id + " " + period, prototype, port);
             }

@@ -71,6 +71,9 @@ public final class RuleCatalogue
 
     public static final String APPRAISAL = "appraisal_standards";
 
+    /** Jira hygiene detection and its Discipline cut-offs (change jira-hygiene-and-slippage). */
+    public static final String HYGIENE = "jira_hygiene";
+
     /** Permission that edits every group except appraisal standards. */
     public static final String RULES_PERMISSION = "rules.manage";
 
@@ -79,7 +82,9 @@ public final class RuleCatalogue
 
     /**
      * Reference section 12 defaults, without the PR title pattern (added in {@link #defaults()}), plus the
-     * working-day window (change jira-derived-hours), which the seeded version 1 does not hold: a rule set read
+     * working-day window (change jira-derived-hours), the activity window (change jira-open-issue-flags), the
+     * Jira hygiene group (change jira-hygiene-and-slippage) and the phase wait thresholds (change
+     * phase-dwell-time-tracker), which the seeded version 1 does not hold: a rule set read
      * from the database goes through {@link #withDefaults} so a later rule reads its default until saved.
      */
     private static final String DEFAULTS_JSON = """
@@ -87,7 +92,10 @@ public final class RuleCatalogue
              "weights":{"delivery":35,"quality":15,"culture":25,"okr":15,"growth":10},
              "nudge":true,"excludeBots":true,"vw":[15,10,10,10,5,5,10,10,5,10,10],
              "d5":95,"d4":85,"d3":70,"d2":50,"dayHours":8,"monthCap":6,"bonusPerPoint":0.05,"bonusCap":0.3,
-             "unplannedAlert":30,"workday":{"start":"10:00","end":"18:00"},
+             "unplannedAlert":30,"workday":{"start":"10:00","end":"18:00"},"activityDays":30,
+             "reviewWaitAlertDays":2,"qaWaitAlertDays":2,
+             "hygiene":{"windowDays":30,"startGraceDays":1,"wipLimit":3,"burstSeconds":60,"burstIssues":3,
+                        "minor":3,"major":6,"inDiscipline":true},
              "pts":{"midsprint":1,"incident":2,"takeover":1,"untracked":1,"help":1,"reviews":0.5,"support":1,
                     "proactivefix":1.5,"visit":1.5,"visitDay":0.5,"visitWeekend":1,"visitEsc":0.5,"visitCsat":1},
              "visitCap":8,"prMaxLines":400,"prMinAppr":2,"prCmtMin":20,"prSla":24,"prTarget":85,
@@ -351,6 +359,11 @@ public final class RuleCatalogue
             return workdayProblem(rules);
         }
 
+        if (HYGIENE.equals(group))
+        {
+            return hygieneProblem(rules);
+        }
+
         return null;
     }
 
@@ -402,6 +415,28 @@ public final class RuleCatalogue
                 .put("code", "workday_window")
                 .put("message", "The working day must end after it starts (" + s.strip() + "–" + e.strip() + ").")
                 .put("field", "workday.end");
+    }
+
+    /**
+     * The major Discipline cut-off must not be below the minor one (spec platform/rules-thresholds, "Jira hygiene
+     * Discipline rules"). Each value is checked as a whole number in range by {@link #problem} first.
+     */
+    private static JsonObject hygieneProblem(JsonObject rules)
+    {
+        Object minor = read(rules, "hygiene.minor");
+
+        Object major = read(rules, "hygiene.major");
+
+        if (!(minor instanceof Number lo) || !(major instanceof Number hi) || hi.doubleValue() >= lo.doubleValue())
+        {
+            return null;
+        }
+
+        return new JsonObject()
+                .put("code", "hygiene_cutoffs")
+                .put("message", "The major cut-off (" + plain(hi.doubleValue()) + ") must not be below the minor cut-off ("
+                        + plain(lo.doubleValue()) + ").")
+                .put("field", "hygiene.major");
     }
 
     private static void fill(JsonObject target, JsonObject defaults)
@@ -503,11 +538,17 @@ public final class RuleCatalogue
 
         groups.put(STALENESS, group(STALENESS, "Staleness & capacity", RULES_PERMISSION, null,
                 f("staleDays", "Stale after more than", "Working days without assignee activity", INTEGER, 1, 5, 1, " d"),
+                f("reviewWaitAlertDays", "Review wait alert after", "Working days an open issue waits in its current "
+                        + "review stint before it is flagged Review wait", INTEGER, 1, 10, 1, " d"),
+                f("qaWaitAlertDays", "QA wait alert after", "Working days an open issue waits in its current QA stint "
+                        + "before it is flagged QA wait", INTEGER, 1, 10, 1, " d"),
                 f("notStartedPct", "“Not started” after", "% of sprint elapsed with issue still To Do", INTEGER, 20, 80, 5, "%"),
                 f("focus", "Focus hours per day", "Hours of task work in a working day", NUMBER, 4, 8, 0.5, " h"),
                 f("nudge", "Slack nudges", "Let managers DM a nudge for stale issues", BOOLEAN, 0, 0, 0, ""),
                 f("excludeBots", "Exclude bots", "Ignore edits by bots and non-assignees when computing last activity",
                         BOOLEAN, 0, 0, 0, ""),
+                f("activityDays", "Activity window", "Open issues with no activity by anyone for longer are Dormant: "
+                        + "no Stale flag, no Action Center item", INTEGER, 7, 365, 1, " d"),
                 f("workday.start", "Working day starts", "Work intervals from Jira count from this time (Asia/Kolkata)",
                         TIME, 0, 0, 0, ""),
                 f("workday.end", "Working day ends", "Work intervals from Jira count until this time; at most the hours per day",
@@ -595,6 +636,23 @@ public final class RuleCatalogue
                 f("d4", "Score 4 at", "Daily update compliance", INTEGER, 60, 99, 1, "%"),
                 f("d3", "Score 3 at", "Daily update compliance", INTEGER, 40, 95, 1, "%"),
                 f("d2", "Score 2 at", "Below this = 1", INTEGER, 20, 90, 1, "%")));
+
+        groups.put(HYGIENE, group(HYGIENE, "Jira hygiene", RULES_PERMISSION, null,
+                f("hygiene.windowDays", "Hygiene window", "Violations and pushes this recent count in Discipline and alerts",
+                        INTEGER, 7, 180, 1, " d"),
+                f("hygiene.startGraceDays", "Start Time grace", "Working days to fill Start Time (Dev) after a move to "
+                        + "In Progress", INTEGER, 0, 5, 1, " d"),
+                f("hygiene.wipLimit", "WIP limit", "Non-sub-task issues In Progress on one working day that count as "
+                        + "excessive WIP", INTEGER, 2, 10, 1, ""),
+                f("hygiene.burstSeconds", "Bulk-update window", "Changes by one person within this many seconds can "
+                        + "form a bulk update", INTEGER, 10, 600, 5, " s"),
+                f("hygiene.burstIssues", "Bulk-update issue count", "Distinct issues changed within the window that make "
+                        + "a bulk update, which is ignored", INTEGER, 2, 20, 1, ""),
+                f("hygiene.minor", "Discipline minor cut-off", "Unexcused violations in the window for −0.25 (rule i)",
+                        INTEGER, 1, 50, 1, ""),
+                f("hygiene.major", "Discipline major cut-off", "Unexcused violations in the window for −0.5 (rule i)",
+                        INTEGER, 1, 50, 1, ""),
+                f("hygiene.inDiscipline", "Use Jira hygiene in Discipline", "Discipline rule i", BOOLEAN, 0, 0, 0, "")));
 
         groups.put(INDEX, group(INDEX, "Performance index weights", RULES_PERMISSION, "weights",
                 f("weights.delivery", "Delivery", "", INTEGER, 0, 60, 5, "%"),

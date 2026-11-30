@@ -18,6 +18,8 @@ import io.vertx.ext.web.RoutingContext;
  * GET  /groups/:group/history      versions that changed the card: actor, time, changed values
  * GET  /reset                      what Reset defaults would change (the count shown in the confirmation)
  * POST /reset                      restore defaults: {version}
+ * GET  /closed-periods             frozen closed periods: {sprints, quarters}
+ * POST /closed-periods/recalculate recompute every frozen sprint and quarter: {reason}; rules.manage only
  * </pre>
  *
  * Holders of rules.manage see every card except appraisal standards; holders of appraisal.approve see
@@ -30,6 +32,10 @@ final class RulesRoutes
             .anyObject("values", 200)
             .integer("version", 1, Integer.MAX_VALUE)
             .required("values", "version");
+
+    static final BodySchema RECALCULATE = BodySchema.object()
+            .string("reason", 500)
+            .required("reason");
 
     static final BodySchema RESET = BodySchema.object()
             .integer("version", 1, Integer.MAX_VALUE)
@@ -60,6 +66,24 @@ final class RulesRoutes
         router.get("/reset").handler(policy.requiresAny(editors)).handler(this::resetPreview);
 
         router.post("/reset").handler(policy.requiresAny(editors)).handler(RESET.handler()).handler(this::reset);
+
+        // recalculating closed periods replaces frozen history: Admins (rules.manage) only
+        router.get("/closed-periods").handler(policy.requiresAny("rules.manage")).handler(this::closedPeriods);
+
+        router.post("/closed-periods/recalculate").handler(policy.requiresAny("rules.manage"))
+                .handler(RECALCULATE.handler()).handler(this::recalculateClosed);
+    }
+
+    private void closedPeriods(RoutingContext rc)
+    {
+        rules.closedPeriods().onSuccess(rc::json).onFailure(rc::fail);
+    }
+
+    private void recalculateClosed(RoutingContext rc)
+    {
+        rules.recalculateClosed(PolicyService.user(rc), BodySchema.body(rc).getString("reason"))
+                .onSuccess(rc::json)
+                .onFailure(rc::fail);
     }
 
     private void overview(RoutingContext rc)

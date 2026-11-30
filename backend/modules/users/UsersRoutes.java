@@ -131,6 +131,8 @@ final class UsersRoutes
         users.create(PolicyService.user(rc), BodySchema.body(rc), policy.request(rc))
                 .onSuccess(row ->
                 {
+                    dropCachedResults(rc);
+
                     rc.response().setStatusCode(201);
                     rc.json(row);
                 })
@@ -142,8 +144,25 @@ final class UsersRoutes
         JsonObject body = BodySchema.body(rc);
 
         users.update(PolicyService.user(rc), Ids.path(rc, "id"), body, ExpectedVersion.of(rc, body), policy.request(rc))
-                .onSuccess(rc::json)
+                .onSuccess(row ->
+                {
+                    dropCachedResults(rc);
+
+                    rc.json(row);
+                })
                 .onFailure(rc::fail);
+    }
+
+    /**
+     * A new or edited Employee profile may take tool accounts by email and a joining date from their
+     * activity, which changes whose figures those live rows count for: every cached result is dropped,
+     * here and on other instances.
+     */
+    private void dropCachedResults(RoutingContext rc)
+    {
+        calc.invalidate(CalcService.ALL);
+
+        CalcService.publish(rc.vertx(), CalcService.ALL);
     }
 
     /**

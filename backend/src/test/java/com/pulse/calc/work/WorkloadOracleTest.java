@@ -194,6 +194,12 @@ class WorkloadOracleTest
 
                 JsonObject port = SprintMetrics.of(issues, PeriodWork.stats(days(id, period), TODAY, rules));
 
+                // the port's own additions (the issue-count fallback for a Jira without story points)
+                for (String added : new String[] {"unit", "comSp", "dspSp", "issues", "doneIssues", "withDeadline", "onTime"})
+                {
+                    port.remove(added);
+                }
+
                 assertSame(id + " " + period, prototype, port, 2);
             }
         }

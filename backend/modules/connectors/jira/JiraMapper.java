@@ -14,9 +14,12 @@ import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -130,6 +133,38 @@ final class JiraMapper
         return mapped;
     }
 
+    /** Jira's own status name, trimmed ("In QA"), shown beside the Pulse status; null when it has none. */
+    static String statusName(JsonObject status)
+    {
+        String name = status == null ? null : status.getString("name");
+
+        return name == null || name.isBlank() ? null : name.strip();
+    }
+
+    /** The Waiting statuses when the connection sets none. */
+    static final List<String> DEFAULT_WAITING_STATUSES = List.of("In QA", "Waiting", "Blocked");
+
+    /**
+     * True when the Jira status name is one of the configured Waiting statuses ({@code waitingStatuses},
+     * else {@link #DEFAULT_WAITING_STATUSES}), ignoring case and surrounding spaces: the next step is someone
+     * else's, so the issue is never flagged Stale or Not started and has no Dev deadline ({@link #dueOn}).
+     */
+    static boolean waiting(JsonObject status, JsonObject config)
+    {
+        String name = status == null ? null : status.getString("name");
+
+        if (name == null || name.isBlank())
+        {
+            return false;
+        }
+
+        JsonArray configured = config.getValue("waitingStatuses") instanceof JsonArray a ? a : null;
+
+        List<?> statuses = configured == null || configured.isEmpty() ? DEFAULT_WAITING_STATUSES : configured.getList();
+
+        return statuses.stream().anyMatch(s -> s instanceof String text && text.strip().equalsIgnoreCase(name.strip()));
+    }
+
     /** Seconds to hours, two decimals; null stays null. */
     static Double hours(Object seconds)
     {
@@ -156,9 +191,9 @@ final class JiraMapper
 
     /**
      * The {@code issues} record of one search hit. {@code sprint} is the sprint row it belongs to (see
-     * {@link #sprints}), or null.
+     * {@link #sprints}), or null. {@code config} gives the story points field and the deadline fields.
      */
-    static JsonObject issue(JsonObject hit, String baseUrl, String storyPointsField, JsonObject sprint, int sprintCount)
+    static JsonObject issue(JsonObject hit, String baseUrl, JsonObject config, JsonObject sprint, int sprintCount)
     {
         JsonObject fields = hit.getJsonObject("fields", new JsonObject());
 
@@ -166,9 +201,13 @@ final class JiraMapper
 
         String status = status(fields.getJsonObject("status"));
 
+        boolean waiting = !"Done".equals(status) && waiting(fields.getJsonObject("status"), config);
+
         JsonObject assignee = fields.getJsonObject("assignee");
 
-        String resolved = date(fields.getString("resolutiondate"));
+        OffsetDateTime resolvedAt = resolvedTime(hit);
+
+        String resolved = resolvedAt == null ? null : resolvedAt.toLocalDate().toString();
 
         String started = "To Do".equals(status) ? null : firstStatusChange(hit);
 
@@ -185,14 +224,16 @@ final class JiraMapper
                 .put("summary", fields.getString("summary", key))
                 .put("issue_type", fields.getJsonObject("issuetype", new JsonObject()).getString("name", "Story"))
                 .put("status", status)
+                .put("status_name", statusName(fields.getJsonObject("status")))
+                .put("waiting", waiting)
                 .put("assignee_id", null)
                 .put("assignee_account_id", assignee == null ? null : assignee.getString("name"))
                 .put("sprint_id", sprint == null ? null : ref("sprints", sprint.getString("external_id")))
-                .put("story_points", storyPoints(fields, storyPointsField))
+                .put("story_points", storyPoints(fields, config.getString("storyPointsField")))
                 .put("estimate_hours", hours(fields.getValue("timeoriginalestimate")))
                 .put("spent_hours", spent == null ? 0.0 : spent)
                 .put("remaining_hours", hours(fields.getValue("timeestimate")))
-                .put("due_on", fields.getString("duedate"))
+                .put("due_on", dueOn(fields, config, waiting))
                 .put("started_on", started)
                 .put("resolved_on", resolved)
                 .put("carried_over", sprintCount > 1)
@@ -200,6 +241,152 @@ final class JiraMapper
                 .put("was_stale", false)
                 .put("html_url", baseUrl + "/browse/" + key)
                 .put("description", fields.getValue("description") instanceof String text ? text : null);
+    }
+
+    /**
+     * The issue's deadline (change jira-open-issue-flags decision 1), the first that is set of: Jira's Due
+     * date; the configured Target end field; the planned End of the phase the issue is in, which is End Time
+     * (QA) once Start Time (QA) is set (with both QA ids configured), else End Time (Dev). A datetime is read
+     * as its date in Asia/Kolkata. With no field id configured, this is Jira's Due date as before.
+     *
+     * <p>A {@code waiting} issue (In QA, Waiting, Blocked) has left the Dev phase, so End Time (Dev) is never
+     * its deadline: it takes End Time (QA) when set, else none, and is not flagged Overdue against a Dev
+     * end that passed when it was handed on. In Review is not waiting: review is part of Dev delivery.
+     */
+    static String dueOn(JsonObject fields, JsonObject config, boolean waiting)
+    {
+        String due = fieldDate(fields, "duedate");
+
+        if (due != null)
+        {
+            return due;
+        }
+
+        String target = fieldDate(fields, configured(config, "targetEndField"));
+
+        if (target != null)
+        {
+            return target;
+        }
+
+        String qaStart = configured(config, "qaStartField");
+
+        String qaEnd = configured(config, "qaEndField");
+
+        if (waiting)
+        {
+            return fieldDate(fields, qaEnd);
+        }
+
+        if (qaStart != null && qaEnd != null && fieldTime(fields, qaStart) != null)
+        {
+            return fieldDate(fields, qaEnd);
+        }
+
+        return fieldDate(fields, configured(config, "devEndField"));
+    }
+
+    /** A configured field id, stripped, or null when empty. */
+    private static String configured(JsonObject config, String name)
+    {
+        String id = config.getString(name);
+
+        return id == null || id.isBlank() ? null : id.strip();
+    }
+
+    /**
+     * A date or datetime field's calendar date: a date as is, a datetime as its date in Asia/Kolkata; null
+     * when the id is null, or the value is empty or neither.
+     */
+    static String fieldDate(JsonObject fields, String fieldId)
+    {
+        if (fieldId == null || !(fields.getValue(fieldId) instanceof String text) || text.isBlank())
+        {
+            return null;
+        }
+
+        try
+        {
+            if (text.length() == 10)
+            {
+                return LocalDate.parse(text).toString();
+            }
+
+            return time(text).atZoneSameInstant(IST).toLocalDate().toString();
+        }
+        catch (RuntimeException e)
+        {
+            return null;
+        }
+    }
+
+    /**
+     * When the issue was resolved: Jira's {@code resolutiondate}; else, for an issue in a done-category status
+     * whose workflow leaves the Resolution empty (this Jira since July 2026), the time of the last status
+     * change into its current status, else of its last status change; null while it is not done.
+     */
+    static OffsetDateTime resolvedTime(JsonObject hit)
+    {
+        JsonObject fields = hit.getJsonObject("fields", new JsonObject());
+
+        OffsetDateTime resolution = time(fields.getString("resolutiondate"));
+
+        if (resolution != null || !"Done".equals(status(fields.getJsonObject("status"))))
+        {
+            return resolution;
+        }
+
+        String current = statusName(fields.getJsonObject("status"));
+
+        OffsetDateTime intoCurrent = null;
+
+        OffsetDateTime last = null;
+
+        for (Object h : histories(hit))
+        {
+            JsonObject history = (JsonObject) h;
+
+            OffsetDateTime at;
+
+            try
+            {
+                at = time(history.getString("created"));
+            }
+            catch (RuntimeException e)
+            {
+                continue;
+            }
+
+            if (at == null)
+            {
+                continue;
+            }
+
+            for (Object i : history.getJsonArray("items", new JsonArray()))
+            {
+                JsonObject item = (JsonObject) i;
+
+                if (!"status".equalsIgnoreCase(item.getString("field")))
+                {
+                    continue;
+                }
+
+                if (last == null || at.isAfter(last))
+                {
+                    last = at;
+                }
+
+                String to = item.getString("toString");
+
+                if (current != null && to != null && current.equalsIgnoreCase(to.strip())
+                        && (intoCurrent == null || at.isAfter(intoCurrent)))
+                {
+                    intoCurrent = at;
+                }
+            }
+        }
+
+        return intoCurrent != null ? intoCurrent : last;
     }
 
     /** The date of the first status change in the changelog, or null. */
@@ -388,6 +575,15 @@ final class JiraMapper
      */
     static JsonArray events(JsonObject hit, boolean ignoreBotEdits)
     {
+        return events(hit, ignoreBotEdits, new JsonObject());
+    }
+
+    /**
+     * {@link #events(JsonObject, boolean)} with each custom-field changelog item's id looked up by name in
+     * {@code fieldIds} ({@link #customFieldIds}) as {@code field_id}; system items and unknown names get null.
+     */
+    static JsonArray events(JsonObject hit, boolean ignoreBotEdits, JsonObject fieldIds)
+    {
         JsonObject fields = hit.getJsonObject("fields", new JsonObject());
 
         String key = hit.getString("key");
@@ -422,6 +618,7 @@ final class JiraMapper
                 out.add(event(key, "h" + history.getString("id") + "." + i, at, kind, history.getJsonObject("author"),
                         summary(kind, field, item.getString("toString")))
                         .put("field", field)
+                        .put("field_id", fieldId(item, fieldIds))
                         .put("from_value", changeValue(kind, item, "from"))
                         .put("to_value", changeValue(kind, item, "to")));
             }
@@ -464,6 +661,59 @@ final class JiraMapper
             case "assignee_change" -> item.getString(side);
             default -> item.getString(side + "String");
         };
+    }
+
+    /**
+     * Custom field ids by display name from the field catalogue ({@code /rest/api/2/field}): only custom fields
+     * (flag {@code custom}, or an id starting {@code customfield_}), and a name two custom fields share is left
+     * out, since a changelog item names its field only by that name.
+     */
+    static JsonObject customFieldIds(JsonArray catalogue)
+    {
+        JsonObject out = new JsonObject();
+
+        Set<String> shared = new HashSet<>();
+
+        for (Object o : catalogue)
+        {
+            if (!(o instanceof JsonObject field))
+            {
+                continue;
+            }
+
+            String id = field.getString("id");
+
+            String name = field.getString("name");
+
+            boolean custom = Boolean.TRUE.equals(field.getBoolean("custom")) || (id != null && id.startsWith("customfield_"));
+
+            if (!custom || id == null || name == null || name.isBlank())
+            {
+                continue;
+            }
+
+            if (out.containsKey(name))
+            {
+                shared.add(name);
+            }
+
+            out.put(name, id);
+        }
+
+        shared.forEach(out::remove);
+
+        return out;
+    }
+
+    /** The field id of a changelog item: a custom item's id by name in {@code fieldIds}, else null. */
+    static String fieldId(JsonObject item, JsonObject fieldIds)
+    {
+        if (!"custom".equals(item.getString("fieldtype")) || fieldIds == null)
+        {
+            return null;
+        }
+
+        return fieldIds.getString(item.getString("field", ""));
     }
 
     /** The event kind of a changelog field. */
@@ -571,7 +821,9 @@ final class JiraMapper
      * The {@code issue_work_intervals} records of one search hit, one per configured pair ({@code <key>|dev},
      * {@code <key>|qa}; a pair with an empty field id is off). An issue with Jira time tracking, or with the
      * start cleared, gets its row with {@code starts_at} null, so an earlier interval stops counting.
-     * The end is the End field, else {@code resolutiondate}, else open (jira-derived-hours decisions 1 to 4).
+     * The end is the earlier of the End field and {@code resolutiondate}, either one when only it is set, else
+     * open (jira-derived-hours decisions 1 to 4; jira-open-issue-flags decision 2: a resolution before the
+     * planned End ends the interval).
      */
     static JsonArray intervals(JsonObject hit, JsonObject config)
     {
@@ -601,7 +853,16 @@ final class JiraMapper
                     .put("starts_at", null)
                     .put("ends_at", null)
                     .put("end_source", null)
-                    .put("account_id", null);
+                    .put("account_id", null)
+                    .put("deadline_at", null);
+
+            // the End field as set, the deadline for On-time delivery, even when ends_at is the resolution
+            OffsetDateTime deadline = fieldTime(fields, endField.strip());
+
+            if (deadline != null)
+            {
+                record.put("deadline_at", deadline.toString());
+            }
 
             OffsetDateTime start = tracked ? null : fieldTime(fields, startField.strip());
 
@@ -609,11 +870,13 @@ final class JiraMapper
             {
                 OffsetDateTime end = fieldTime(fields, endField.strip());
 
-                OffsetDateTime resolved = time(fields.getString("resolutiondate"));
+                OffsetDateTime resolved = resolvedTime(hit);
 
-                String endSource = end != null ? "field" : resolved != null ? "resolution" : "open";
+                boolean resolvedFirst = resolved != null && (end == null || resolved.isBefore(end));
 
-                OffsetDateTime ends = end != null ? end : resolved;
+                String endSource = resolvedFirst ? "resolution" : end != null ? "field" : "open";
+
+                OffsetDateTime ends = resolvedFirst ? resolved : end;
 
                 record.put("starts_at", start.toString())
                         .put("ends_at", ends == null ? null : ends.toString())
@@ -743,6 +1006,164 @@ final class JiraMapper
                 .put("login", user.getString("name"))
                 .put("displayName", user.getString("displayName"))
                 .put("email", user.getString("emailAddress"));
+    }
+
+    /**
+     * The page's issues with each assignee changelog item's {@code from} and {@code to} read as usernames.
+     * Jira Server's changelog names a reassigned user by their user key ({@code JIRAUSER10113}), while
+     * assignees, authors and accounts use the username ({@code name}); every user object carries both. The
+     * keys of the page's users are added to {@code known} ({@link #rememberUserKeys}), which one sync keeps
+     * across its pages and fills with Jira's own answer for the keys no user object has shown yet
+     * ({@link #unresolvedUserKeys}); a key still missing stays as it is. Issues without such a key are
+     * returned as they are.
+     */
+    static JsonArray withUserNames(JsonArray issues, Map<String, String> known)
+    {
+        rememberUserKeys(issues, known);
+
+        JsonArray out = new JsonArray();
+
+        for (Object item : issues)
+        {
+            JsonObject hit = (JsonObject) item;
+
+            boolean keyed = false;
+
+            for (Object h : histories(hit))
+            {
+                for (Object i : ((JsonObject) h).getJsonArray("items", new JsonArray()))
+                {
+                    JsonObject change = (JsonObject) i;
+
+                    keyed |= "assignee".equalsIgnoreCase(change.getString("field"))
+                            && (known.containsKey(change.getString("from", "")) || known.containsKey(change.getString("to", "")));
+                }
+            }
+
+            if (!keyed)
+            {
+                out.add(hit);
+
+                continue;
+            }
+
+            JsonObject copy = hit.copy();
+
+            for (Object h : histories(copy))
+            {
+                for (Object i : ((JsonObject) h).getJsonArray("items", new JsonArray()))
+                {
+                    JsonObject change = (JsonObject) i;
+
+                    if ("assignee".equalsIgnoreCase(change.getString("field")))
+                    {
+                        for (String side : List.of("from", "to"))
+                        {
+                            String value = change.getString(side);
+
+                            if (value != null && known.containsKey(value))
+                            {
+                                change.put(side, known.get(value));
+                            }
+                        }
+                    }
+                }
+            }
+
+            out.add(copy);
+        }
+
+        return out;
+    }
+
+    /** Adds {@code key -> username} of every user object of the page's issues whose key is not its username. */
+    static void rememberUserKeys(JsonArray issues, Map<String, String> known)
+    {
+        for (Object item : issues)
+        {
+            for (JsonObject user : userObjects((JsonObject) item))
+            {
+                String key = user == null ? null : user.getString("key");
+
+                String name = user == null ? null : user.getString("name");
+
+                if (key != null && name != null && !key.equals(name))
+                {
+                    known.put(key, name);
+                }
+            }
+        }
+    }
+
+    /**
+     * The assignee changelog values of the page's issues that are neither a key in {@code known} nor the
+     * username of a user object on the page: user keys of people the sync has not seen yet (a past assignee
+     * whose own issues come on a later page, or who has none), to ask Jira for by key. Call after
+     * {@link #rememberUserKeys}.
+     */
+    static Set<String> unresolvedUserKeys(JsonArray issues, Map<String, String> known)
+    {
+        Set<String> names = new HashSet<>(known.values());
+
+        for (Object item : issues)
+        {
+            for (JsonObject user : userObjects((JsonObject) item))
+            {
+                if (user != null && user.getString("name") != null)
+                {
+                    names.add(user.getString("name"));
+                }
+            }
+        }
+
+        Set<String> out = new LinkedHashSet<>();
+
+        for (Object item : issues)
+        {
+            for (Object h : histories((JsonObject) item))
+            {
+                for (Object i : ((JsonObject) h).getJsonArray("items", new JsonArray()))
+                {
+                    JsonObject change = (JsonObject) i;
+
+                    if ("assignee".equalsIgnoreCase(change.getString("field")))
+                    {
+                        for (String side : List.of("from", "to"))
+                        {
+                            String value = change.getString(side);
+
+                            if (value != null && !value.isBlank() && !known.containsKey(value) && !names.contains(value))
+                            {
+                                out.add(value);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return out;
+    }
+
+    /** The user objects of an issue: assignee, reporter, creator, changelog, comment and worklog authors (nulls kept). */
+    private static List<JsonObject> userObjects(JsonObject hit)
+    {
+        JsonObject fields = hit.getJsonObject("fields", new JsonObject());
+
+        List<JsonObject> found = new ArrayList<>();
+
+        found.add(fields.getJsonObject("assignee"));
+        found.add(fields.getJsonObject("reporter"));
+        found.add(fields.getJsonObject("creator"));
+
+        histories(hit).forEach(h -> found.add(((JsonObject) h).getJsonObject("author")));
+
+        fields.getJsonObject("comment", new JsonObject()).getJsonArray("comments", new JsonArray())
+                .forEach(c -> found.add(((JsonObject) c).getJsonObject("author")));
+
+        embeddedWorklogs(fields).forEach(w -> found.add(((JsonObject) w).getJsonObject("author")));
+
+        return found;
     }
 
     /**

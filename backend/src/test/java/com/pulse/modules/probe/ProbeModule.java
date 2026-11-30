@@ -7,6 +7,7 @@ import com.pulse.platform.http.BodySchema;
 import com.pulse.platform.http.ExpectedVersion;
 import com.pulse.platform.http.Ids;
 import com.pulse.platform.live.StubLiveConnector;
+import com.pulse.platform.live.StubWebhookConnector;
 import com.pulse.platform.module.BadgeProvider;
 import com.pulse.platform.module.JobSpec;
 import com.pulse.platform.module.ModuleContext;
@@ -55,6 +56,9 @@ public class ProbeModule implements PulseModule
     public void start(ModuleContext ctx)
     {
         ctx.connectors().register(new StubLiveConnector());
+
+        // the webhook route tests' connector (change jira-scheduled-sync-and-webhooks tasks 4.2 and 4.3)
+        ctx.connectors().register(new StubWebhookConnector());
     }
 
     /**

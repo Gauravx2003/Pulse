@@ -30,11 +30,13 @@ import java.util.UUID;
  *       {@code sync_running}.</li>
  *   <li>Opens a {@code sync_log} entry and decrypts the secret into the {@link LiveContext} only. A
  *       secret that does not decrypt fails the run with code {@code key} before any request.</li>
- *   <li>Calls {@code fetchPages(ctx, cursor, sink)}; the sink ingests each page through
- *       {@link IngestService} in its own transaction, always under the connector's own source.</li>
+ *   <li>Calls {@code fetchPages(ctx, cursor, sink)}, or {@code fetchPages(ctx, null, sink)} for a full
+ *       read; the sink ingests each page through {@link IngestService} in its own transaction, always
+ *       under the connector's own source.</li>
  *   <li>Closes the {@code sync_log} entry with the counts per entity, plus any whole-number count the
  *       connector returns beside its cursor, and advances the cursor only on success.</li>
- *   <li>Publishes the {@link CalcService} invalidation event whenever a page was ingested.</li>
+ *   <li>Publishes the {@link CalcService} invalidation event whenever a page was ingested, and
+ *       {@link #SYNC_SUCCEEDED} when the run succeeded.</li>
  * </ol>
  *
  * <p>A 401, 403, 429, 5xx, timeout, refused request or bad payload stops the run: pages already
@@ -42,11 +44,27 @@ import java.util.UUID;
  * code as its message (the tile shows "Sync failed · code"). The run then resolves (it does not fail)
  * with that entry; the caller records the credential activity. No secret reaches a log, an entry or
  * a response.
+ *
+ * <p>Every trigger runs this same path (change jira-scheduled-sync-and-webhooks design.md decision 1):
+ * the entry records the trigger ({@code manual} for Sync now). A full read ignores the stored cursor
+ * for the read only: the cursor it started from is still passed to {@link SyncStateRepository#succeed},
+ * so a cursor reset during the run is not overwritten, and on success the cursor becomes the greatest
+ * one the full read saw, which is never older than the stored one.
+ *
+ * <p>A run is also a full read when the connector's {@link LiveConnector#mappingVersion} is newer than the
+ * version stored for the tool (V192): rows the tool has not changed since the cursor would otherwise keep
+ * the old mapping. A successful full read records the connector's version.
  */
 public final class LiveSyncService
 {
     /** A {@code running} lock not refreshed for this long belongs to a run that stopped mid-sync. */
     public static final int STALE_LOCK_SECONDS = 15 * 60;
+
+    /**
+     * Event-bus address published after every successful run, {@code {tool, trigger}}, whatever the trigger. The
+     * scheduler runs the jobs declared with {@link com.pulse.platform.module.JobSpec#alsoAfterSync} for that tool.
+     */
+    public static final String SYNC_SUCCEEDED = "live.sync.succeeded";
 
     /** Code of a failure that is neither a tool answer nor a known refusal. */
     public static final String ERROR = "error";
@@ -66,9 +84,17 @@ public final class LiveSyncService
      * or a sync of it is already running.
      *
      * @param triggeredBy user who clicked Sync now, or null for the system
+     * @param trigger     {@code manual}, {@code hourly}, {@code nightly} or {@code webhook}
+     *                    ({@link SyncLogRepository#TRIGGERS}), written to the entry
+     * @param full        read every record from no cursor instead of from the stored cursor
      */
-    public Future<JsonObject> run(LiveConnector connector, UUID triggeredBy)
+    public Future<JsonObject> run(LiveConnector connector, UUID triggeredBy, String trigger, boolean full)
     {
+        if (!SyncLogRepository.TRIGGERS.contains(trigger))
+        {
+            return Future.failedFuture(new IllegalArgumentException("Not a sync trigger: " + trigger));
+        }
+
         String tool = connector.tool();
 
         ConnectionStore store = ctx.connections(ctx.sql());
@@ -93,7 +119,11 @@ public final class LiveSyncService
 
                 JsonObject config = view.getJsonObject("config", new JsonObject());
 
-                return locked(connector, config, locked.getString("cursor"), triggeredBy, store, state)
+                // rows written by an older mapping are only re-mapped when the tool returns them again: read
+                // everything once instead of only what changed since the cursor
+                boolean remap = locked.getInteger("mappingVersion", 1) < connector.mappingVersion();
+
+                return locked(connector, config, locked.getString("cursor"), full || remap, triggeredBy, trigger, store, state)
                         .recover(err -> state.fail(tool, ERROR).transform(v -> Future.failedFuture(err)));
             });
         });
@@ -106,9 +136,13 @@ public final class LiveSyncService
                 && Boolean.TRUE.equals(view.getBoolean("hasSecret"));
     }
 
-    /** The run while holding the lock; every path but an unexpected database error releases it. */
-    private Future<JsonObject> locked(LiveConnector connector, JsonObject config, String cursor, UUID triggeredBy,
-                                      ConnectionStore store, SyncStateRepository state)
+    /**
+     * The run while holding the lock; every path but an unexpected database error releases it.
+     * {@code cursor} is the stored one: the read starts from it unless {@code full}, and the cursor
+     * update is conditional on it either way.
+     */
+    private Future<JsonObject> locked(LiveConnector connector, JsonObject config, String cursor, boolean full,
+                                      UUID triggeredBy, String trigger, ConnectionStore store, SyncStateRepository state)
     {
         String tool = connector.tool();
 
@@ -116,11 +150,13 @@ public final class LiveSyncService
 
         JsonObject entities = new JsonObject();
 
-        return logs.start(tool, triggeredBy, false).compose(entry ->
+        return logs.start(tool, triggeredBy, false, trigger).compose(entry ->
         {
             UUID id = UUID.fromString(entry.getString("id"));
 
-            return read(connector, config, cursor, store, state, entities).transform(ar ->
+            String since = full ? null : cursor;
+
+            return read(connector, config, since, store, state, entities).transform(ar ->
             {
                 JsonObject counts = counts(connector, entities);
 
@@ -132,8 +168,12 @@ public final class LiveSyncService
 
                     counts.put("cursor", next);
 
+                    // a read from no cursor saw every record, so every stored row now has the current mapping
                     return logs.finish(id, "success", counts, summary(entities))
-                            .compose(row -> state.succeed(tool, next, cursor).map(row));
+                            .compose(row -> state.succeed(tool, next, cursor)
+                                    .compose(v -> since == null ? state.mapped(tool, connector.mappingVersion())
+                                            : Future.<Void>succeededFuture())
+                                    .map(row));
                 }
 
                 String code = code(ar.cause());
@@ -148,12 +188,20 @@ public final class LiveSyncService
                 {
                     CalcService.publish(ctx.vertx(), topics(entities));
                 }
+
+                if ("success".equals(row.getString("outcome")))
+                {
+                    ctx.vertx().eventBus().publish(SYNC_SUCCEEDED, new JsonObject().put("tool", tool).put("trigger", trigger));
+                }
             });
         });
     }
 
-    /** Decrypts the secret, builds the context and reads every page; closes the context afterwards. */
-    private Future<JsonObject> read(LiveConnector connector, JsonObject config, String cursor, ConnectionStore store,
+    /**
+     * Decrypts the secret, builds the context and reads every page from {@code since} (null: everything);
+     * closes the context afterwards.
+     */
+    private Future<JsonObject> read(LiveConnector connector, JsonObject config, String since, ConnectionStore store,
                                     SyncStateRepository state, JsonObject entities)
     {
         String tool = connector.tool();
@@ -177,7 +225,7 @@ public final class LiveSyncService
 
             try
             {
-                pages = connector.fetchPages(live, cursor, page -> ingest(connector, page, state, entities));
+                pages = connector.fetchPages(live, since, page -> ingest(connector, page, state, entities));
             }
             catch (RuntimeException e)
             {

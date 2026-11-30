@@ -107,7 +107,9 @@ public final class SqlExternalAccountService implements ExternalAccountService
                         return Future.failedFuture(notFound());
                     }
 
+                    // the person's history now counts: a joining date after it would hide it again
                     return repo.linkIfUnlinked(accountId, personId)
+                            .compose(n -> ExternalAccountRepository.pullBackJoinedOn(tx, personId))
                             .compose(n -> AuditService.record(tx, AuditService.entry(actor,
                                     AuditEvents.EXTERNAL_ACCOUNT_LINKED, TARGET, accountId.toString(),
                                     summary(account).put("personId", new JsonObject()

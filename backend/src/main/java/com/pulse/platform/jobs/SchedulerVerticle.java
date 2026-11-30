@@ -8,11 +8,16 @@ import com.pulse.platform.auth.PermissionCatalogue;
 import com.pulse.platform.config.RuntimeProfile;
 import com.pulse.platform.db.Db;
 import com.pulse.platform.db.SqlExecutor;
+import com.pulse.platform.live.LiveSyncDriver;
+import com.pulse.platform.live.LiveSyncService;
+import com.pulse.platform.live.WebhookDebouncer;
+import com.pulse.platform.live.WebhookRoutes;
 import com.pulse.platform.module.ModuleContext;
 import com.pulse.platform.module.ModuleRegistry;
 import com.pulse.platform.policy.PolicyService;
 import io.vertx.core.AbstractVerticle;
 import io.vertx.core.Promise;
+import io.vertx.core.json.JsonObject;
 import io.vertx.pgclient.PgPool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +35,12 @@ import java.time.temporal.ChronoUnit;
  * <p>At start it closes runs a previous process left running. A tick that falls behind (a long GC pause,
  * a busy event loop) catches up on at most {@link #MAX_CATCH_UP} missed minutes.
  *
- * <p>Config: {@code jobs.enabled} (default true) turns the ticks off; {@code jobs.tickMs} (default 15 s).
+ * <p>It also consumes {@link WebhookRoutes#SYNC_REQUESTED} and runs webhook-requested syncs through a
+ * {@link WebhookDebouncer}: one sync per tool per burst, never in an HTTP request handler. On
+ * {@link LiveSyncService#SYNC_SUCCEEDED} it runs the jobs that declare {@code alsoAfterSync} for that tool.
+ *
+ * <p>Config: {@code jobs.enabled} (default true) turns the ticks off; {@code jobs.tickMs} (default 15 s);
+ * {@code live.webhookDebounceMs} (default 30 s).
  */
 public class SchedulerVerticle extends AbstractVerticle
 {
@@ -82,6 +92,29 @@ public class SchedulerVerticle extends AbstractVerticle
 
                     runner = new JobRunner(moduleContext);
 
+                    // webhook-requested syncs run here, debounced per tool, whichever HTTP instance got the
+                    // webhook (change jira-scheduled-sync-and-webhooks task 4.4, design.md decision 5)
+                    WebhookDebouncer debouncer = WebhookDebouncer.of(vertx, config(), new LiveSyncDriver(moduleContext));
+
+                    vertx.eventBus().<JsonObject>consumer(WebhookRoutes.SYNC_REQUESTED, message ->
+                    {
+                        String tool = message.body() == null ? null : message.body().getString("tool");
+
+                        if (tool != null)
+                        {
+                            debouncer.request(tool);
+                        }
+                    });
+
+                    // jobs that follow a tool's data run after each successful sync of it, from any instance
+                    // (change jira-hygiene-and-slippage task 3.3, design.md decision 4)
+                    vertx.eventBus().<JsonObject>consumer(LiveSyncService.SYNC_SUCCEEDED, message ->
+                    {
+                        String tool = message.body() == null ? null : message.body().getString("tool");
+
+                        afterSync(tool);
+                    });
+
                     return runner;
                 }))
                 .compose(r -> r.recover())
@@ -116,6 +149,16 @@ public class SchedulerVerticle extends AbstractVerticle
     private LocalDateTime now()
     {
         return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MINUTES);
+    }
+
+    /** Runs the jobs declared to follow a successful sync of {@code tool}, as scheduled runs. */
+    void afterSync(String tool)
+    {
+        for (JobRunner.Job job : runner.afterSync(tool))
+        {
+            runner.run(job.name(), JobRunner.SCHEDULE, null)
+                    .onFailure(e -> log.error("Job {} could not start after the {} sync", job.name(), tool, e));
+        }
     }
 
     /** Runs the jobs due in each minute since the last tick (at most {@link #MAX_CATCH_UP} minutes back). */

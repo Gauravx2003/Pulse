@@ -1,5 +1,5 @@
 <template>
-  <PlCard :title="`Discipline · ${weight ?? '—'}% weight`" subtitle="Data only: base from daily update compliance, adjusted by rules b–h">
+  <PlCard :title="`Discipline · ${weight ?? '—'}% weight`" subtitle="Data only: base from daily update compliance, adjusted by rules b–i">
     <template #actions><Badge :text="`${fixed(discipline?.score)} / 5`" :tone="scoreTone(discipline?.score, tones)" /></template>
 
     <PlEmpty v-if="!m" text="No Jira history yet — Discipline shows 3.0 until 4 weeks of data exist." />
@@ -41,6 +41,8 @@
       Manager override to <b>{{ fixed(override.score, 2) }}</b> by {{ override.setBy }} · {{ formatDate(override.setAt) }}: {{ override.reason }}
     </p>
 
+    <JiraViolationsCard v-if="personId" :person-id="personId" :person-name="personName" class="cv-jira" />
+
     <div v-if="canOverride" class="cv-actions">
       <button type="button" class="pl-btn" @click="emit('override')">{{ override ? 'Change override' : 'Override score' }}</button>
       <button v-if="override" type="button" class="pl-btn" @click="emit('clear')">Use auto score</button>
@@ -50,12 +52,14 @@
 
 <script setup>
 // Discipline (spec culture/culture-values "Discipline rules" and "Discipline override"): the KPIs, the daily
-// update days, rules a–h with their values and the calculation; the override buttons only for
+// update days, rules a–h with their values and the calculation (rule i, Jira hygiene, shows among the adjustments
+// and in the Jira violations section below); the override buttons only for
 // reviews.calibrate holders looking at someone else (the server refuses your own with 422).
 import { computed } from 'vue';
 import { Badge, StatTile } from '@/kit/index.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlEmpty, PlKpiRow, PlTable } from '@/ui/index.js';
+import JiraViolationsCard from '../work/JiraViolationsCard.vue';
 import { fixed, scoreTone } from './presentation.js';
 
 const props = defineProps({
@@ -63,6 +67,8 @@ const props = defineProps({
   weight: { type: Number, default: null },
   canOverride: { type: Boolean, default: false },
   personName: { type: String, default: '' },
+  // the person shown, for the Jira violations section (change jira-hygiene-and-slippage, rule i)
+  personId: { type: String, default: null },
   // score badge bands from the server (core.thresholds tones.score)
   tones: { type: Array, default: () => [] },
 });

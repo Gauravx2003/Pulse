@@ -8,6 +8,7 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Tuple;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -21,7 +22,7 @@ final class UsersImportRepository extends BaseRepository
 
     /**
      * Live accounts with these e-mails (lower case): {@code [{id, email, name, status, role, roleBuiltIn,
-     * teamView, managerId, title, department, level, personId, ctc, version}]}.
+     * teamView, managerId, title, department, level, personId, ctc, joinedOn, version}]}.
      */
     Future<JsonArray> byEmails(String[] emails)
     {
@@ -29,7 +30,7 @@ final class UsersImportRepository extends BaseRepository
                 SELECT u.id, lower(u.email) AS email, u.name, u.status, u.role_id AS "roleId", r.name AS role, r.built_in AS "roleBuiltIn",
                        (r.name = 'Admin' AND r.built_in OR EXISTS (SELECT 1 FROM role_permissions rp
                             WHERE rp.role_id = r.id AND rp.permission = 'team.view')) AS "teamView",
-                       rl.manager_id AS "managerId", u.title, u.department, u.level, p.id AS "personId", p.ctc, u.version
+                       rl.manager_id AS "managerId", u.title, u.department, u.level, p.id AS "personId", p.ctc, p.joined_on::text AS "joinedOn", u.version
                 FROM users u
                 LEFT JOIN roles r ON r.id = u.role_id
                 LEFT JOIN reporting_lines rl ON rl.user_id = u.id AND rl.valid_to IS NULL
@@ -80,6 +81,13 @@ final class UsersImportRepository extends BaseRepository
 
     // ------------------------------------------------------------------ undo
 
+    /** Sets an Employee's joining date (users import {@code joined_on}). */
+    Future<Integer> setJoinedOn(UUID userId, LocalDate joinedOn)
+    {
+        return execute("UPDATE people SET joined_on = $2, updated_at = now(), version = version + 1 "
+                + "WHERE user_id = $1 AND joined_on IS DISTINCT FROM $2", Tuple.of(userId, joinedOn));
+    }
+
     /** Removes an account the import created, with its profile, lines, tokens and sessions (cascade). */
     Future<Void> removeCreated(UUID userId)
     {
@@ -108,8 +116,8 @@ final class UsersImportRepository extends BaseRepository
         JsonObject person = before.getJsonObject("person");
 
         Future<Integer> people = users.compose(n -> person == null ? Future.succeededFuture(0) : execute("""
-                UPDATE people p SET (name, title, department, level, ctc) =
-                       (SELECT b.name, b.title, b.department, b.level, b.ctc FROM jsonb_populate_record(NULL::people, $2::jsonb) b),
+                UPDATE people p SET (name, title, department, level, ctc, joined_on) =
+                       (SELECT b.name, b.title, b.department, b.level, b.ctc, b.joined_on FROM jsonb_populate_record(NULL::people, $2::jsonb) b),
                        updated_at = now(), version = p.version + 1
                 WHERE p.user_id = $1
                 """,
@@ -132,8 +140,10 @@ final class UsersImportRepository extends BaseRepository
     Future<JsonArray> export(UUID managerId)
     {
         return queryList("""
-                SELECT u.name, u.email, r.name AS role, m.email AS manager_email, u.title, u.department, u.level, u.status
+                SELECT u.name, u.email, r.name AS role, m.email AS manager_email, u.title, u.department, u.level, u.status,
+                       p.joined_on::text AS joined_on
                 FROM users u
+                LEFT JOIN people p ON p.user_id = u.id
                 LEFT JOIN roles r ON r.id = u.role_id
                 LEFT JOIN reporting_lines rl ON rl.user_id = u.id AND rl.valid_to IS NULL
                 LEFT JOIN users m ON m.id = rl.manager_id

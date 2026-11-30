@@ -12,6 +12,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -130,6 +131,116 @@ public final class WorkIntervals
         return out;
     }
 
+    /**
+     * One person's load per day from {@code from} to {@code to}: like {@link #hours}, but each issue is split on
+     * its own (its Dev and QA intervals merged, the day capped at {@code dayHours}) and the issues are summed, not
+     * merged. Two issues in progress over the whole window make a 16-hour load on an 8-hour day. This feeds the
+     * utilization heatmap only ({@code TeamViews.dayUtilization}); hours logged stay {@link #hours}, the time
+     * actually covered. Intervals without an {@code issueId} each count as their own issue.
+     *
+     * <p>A sub-task ({@code issueType}, as the Jira Hygiene WIP rule reads it) is not summed: it runs alongside its
+     * parent Story or Task, and summing both read as 400-500% utilization. So that sub-task work is never lost (a
+     * person may hold only sub-tasks), a day's load is never below the time all the intervals cover, merged.
+     *
+     * <p>A day's load is capped at {@value #MAX_DAY_LOAD_PCT}% of {@code dayHours}: several issues in parallel still
+     * read as Critical, without 300-500% days, and the hours logged (and the period's utilization) built on the
+     * load stay realistic.
+     */
+    public static JsonObject load(JsonArray intervals, LocalDate from, LocalDate to, Predicate<LocalDate> working,
+                                  JsonObject rules, LocalDate today, Instant now)
+    {
+        JsonObject out = new JsonObject();
+
+        if (intervals == null)
+        {
+            return out;
+        }
+
+        Map<String, JsonArray> byIssue = new LinkedHashMap<>();
+
+        int unnamed = 0;
+
+        for (Object item : intervals)
+        {
+            JsonObject interval = (JsonObject) item;
+
+            if (subTask(interval.getString("issueType")))
+            {
+                continue;
+            }
+
+            String issue = interval.getString("issueId");
+
+            byIssue.computeIfAbsent(issue != null ? "id:" + issue : "row:" + unnamed++, k -> new JsonArray()).add(item);
+        }
+
+        Map<String, Double> sums = new TreeMap<>();
+
+        // the time covered, sub-tasks included: the floor of each day's load
+        JsonObject covered = hours(intervals, from, to, working, rules, today, now);
+
+        for (String day : covered.fieldNames())
+        {
+            sums.put(day, covered.getDouble(day));
+        }
+
+        Map<String, Double> summed = new TreeMap<>();
+
+        for (JsonArray issue : byIssue.values())
+        {
+            JsonObject hours = hours(issue, from, to, working, rules, today, now);
+
+            for (String day : hours.fieldNames())
+            {
+                summed.merge(day, hours.getDouble(day), Double::sum);
+            }
+        }
+
+        summed.forEach((day, value) -> sums.merge(day, value, Math::max));
+
+        double cap = maxDayLoad(rules);
+
+        sums.forEach((day, value) -> out.put(day, Math.min(value, cap)));
+
+        return out;
+    }
+
+    /** The most a day can read in utilization, in % of {@code dayHours}. */
+    public static final int MAX_DAY_LOAD_PCT = 200;
+
+    /** {@value #MAX_DAY_LOAD_PCT}% of {@code dayHours}: the most hours of load one day can carry. */
+    static double maxDayLoad(JsonObject rules)
+    {
+        return rules.getDouble("dayHours", 8.0) * MAX_DAY_LOAD_PCT / 100.0;
+    }
+
+    /**
+     * Whether a Jira issue type is a sub-task ({@code Sub-task}, {@code Subtask}, {@code Sub Task}, any case), as
+     * the Jira Hygiene WIP rule and the utilization load read it.
+     */
+    public static boolean subTask(String issueType)
+    {
+        return issueType != null && issueType.toLowerCase(java.util.Locale.ROOT).replace("-", "").replace(" ", "").contains("subtask");
+    }
+
+    /**
+     * The length of the working-day window ({@code workday.end} − {@code workday.start}) in hours; 0 when the end is
+     * not after the start. Phase dwell (change phase-dwell-time-tracker) divides working hours by it into days.
+     */
+    static double windowHours(JsonObject rules)
+    {
+        LocalTime windowStart = time(rules, "start", DEFAULT_START);
+
+        LocalTime windowEnd = time(rules, "end", DEFAULT_END);
+
+        if (!windowEnd.isAfter(windowStart))
+        {
+            return 0;
+        }
+
+        return java.time.Duration.between(windowStart, windowEnd).toMinutes() / 60.0;
+    }
+
     /** The sum of a {@link #hours} result. */
     public static double total(JsonObject hours)
     {
@@ -244,7 +355,7 @@ public final class WorkIntervals
     }
 
     /** An ISO date-time with an offset ({@code 2026-09-21T14:00+05:30}, {@code ...Z}) or an {@link Instant}. */
-    private static Instant instant(Object value)
+    static Instant instant(Object value)
     {
         if (value instanceof Instant i)
         {

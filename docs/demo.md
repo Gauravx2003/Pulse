@@ -61,6 +61,7 @@ you.
 | `PULSE_DEMO_SEED` | `true` | Loads the demo accounts and data at start-up: seed files named `S<n>__demo_*` and the seed connector's Jira, GitHub, support and attendance data from `seed/extracted/`. Without it the database has only roles and default rules. |
 | `PULSE_TODAY` | `2026-09-28` | Pins "today" (§4). |
 | `PULSE_SECRET_KEY` | 32 random bytes, base64 | Encrypts live credentials (§8). `scripts/demo.sh` makes one; for Docker, export it before `docker compose up`. Without it Pulse starts and seeded tools work, but saving live credentials fails with "secret key missing". |
+| `PULSE_LIVE_AUTO_SYNC` | `true` (unset) | Config `live.autoSync`. Connected live tools sync on their own: every hour and nightly at 01:00 (§8). Set `false` to freeze the numbers for a demo; **Sync now** still works. Seeded tools never sync on their own. |
 | `PULSE_PROFILE` | `development` | Must be `development`. Under `production` the backend refuses to start with the demo seed on, because every demo account has the same password, and it ignores `PULSE_TODAY`. |
 | `PULSE_APP_URL` | the web app origin | Used for CORS, the Origin check on writes and the links in invites. It must match the address in the browser. |
 | `PULSE_TRUST_PROXY` | `true` behind nginx | Takes the client IP from `X-Real-IP`, which the sign-in throttle uses. Leave it off when the browser reaches the backend directly. |
@@ -214,6 +215,13 @@ secret can read only what that user can browse and can be revoked.
 
 **Disconnect** deletes the stored secret and keeps every row already read.
 
+**Automatic syncs.** Once connected, Jira also syncs on its own: an hourly poll at minute 5 and a full
+re-read at 01:00, as its sync mode in Settings allows (see "Sync modes and scheduled sync" in
+[`live-connectors.md`](live-connectors.md)). The sync log shows each run's trigger: Manual, Hourly or
+Nightly. **To freeze the numbers for a demo, set `live.autoSync=false`** (environment
+`PULSE_LIVE_AUTO_SYNC=false`) and restart the backend. The jobs then sync nothing, and **Sync now**
+still works.
+
 ### Linking demo users to real accounts
 
 A Jira account is matched to a person automatically when its email equals the person's work email.
@@ -258,7 +266,8 @@ Then:
      utilization shows the team.
 2. **Connect and sync** as above, with **Personal access token** and a small project first. The first
    sync reads the project's whole history. At **Test connection**, also confirm the four Start/End
-   field ids (see "Hours from the Start/End fields" below) before you save.
+   field ids (see "Hours from the Start/End fields" below) before you save, and the **Target end** field
+   if Test connection proposes one (see "Overdue, Stale and Dormant" below).
 3. **Unmatched accounts.** Link anyone whose Jira email is hidden or different.
 
 **Sprint names.** Sprints show their Jira names (for example "Atlas 2.4.1 · 8 Sep – 2 Oct" in the
@@ -298,6 +307,7 @@ time the issue spent between its Start and End, **in office hours**:
 - a person's overlapping intervals that day (Dev and QA, or two issues at once) count once
 - at most **Hours per day** (default 8) a day
 - no End yet: up to the issue's resolution time if it is resolved, else up to now, never after today
+- resolved before its End: up to the resolution, since the End is usually the planned end
 
 The hours go to whoever was the issue's assignee when the interval started, so a Dev → QA hand-over
 credits each side to the right person. An issue with any worklog or time spent uses its worklogs
@@ -312,6 +322,38 @@ starts** and **Working day ends** (the end must be after the start). The daily c
 in the **Monthly effort & extra-mile points** card. A change applies to open periods from the next read;
 a closed period that is already frozen keeps its numbers until an Admin recalculates it (docs/calc.md
 §7).
+
+#### Overdue, Stale and Dormant
+
+This team rarely starts sprints in Jira and almost never sets Jira's Due date. It plans in End Time
+(Dev) and End Time (QA). So Pulse flags every open issue of a person, whatever its sprint, and reads the
+deadline from those fields (change jira-open-issue-flags). Work items → **Open issues** lists them, and
+the view does not follow the period picker.
+
+- **Overdue:** the issue is not Done and its due date is before today. The due date is the first that is
+  set of:
+  - Jira's Due date
+  - the **Target end** field, when an Admin confirmed one at Test connection (optional)
+  - the planned End of the phase the issue is in: End Time (QA) once Start Time (QA) is set, else
+    End Time (Dev)
+
+  Overdue follows the latest End value, so moving the End in Jira moves the deadline. An issue with
+  none of these fields set is never Overdue.
+- **Stale:** In Progress or In Review, with no activity by the assignee for more than **Stale after**
+  working days (default 2).
+- **Dormant:** no activity by anyone for more than the **Activity window** (default 30 days). A dormant
+  issue is not Stale, but it can still be Overdue: a forgotten issue past its date is still late.
+- **Not started** needs sprint progress, so it shows only on the live sprint's issues.
+
+The Action Center's "issues without an update" item counts a report's open issues that are Stale or
+Overdue and not dormant, with or without an active sprint, plus the live sprint's stale ones as before.
+Dormant issues raise nothing. Discipline and the performance index still read the live sprint only.
+
+**Change the activity window.** Rules & thresholds → **Staleness & capacity** → **Activity window**
+(7 to 365 days). It applies from the next read.
+
+Due dates and interval ends of issues already synced change on the next **full** read. Saving a new
+Target end id clears the sync cursor. Otherwise clear it once, as for sprint names above.
 
 Performance index, appraisal score and most of Discipline stay empty or at their default for these
 people, because those come from seeded inputs that real people don't have. The database holds real

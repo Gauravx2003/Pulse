@@ -5,7 +5,16 @@ GET /api/v1/work/people/{person:priya@pulse.demo}/overview => 200 200 200 403 40
 GET /api/v1/work/people/{person:priya@pulse.demo}/work-items?period=s:S42 => 200 200 200 403 403 403
 # the source filter of task 25.2 keeps the same visibility
 GET /api/v1/work/people/{person:priya@pulse.demo}/work-items?source=jira => 200 200 200 403 403 403
-# a peer gets the same answer as for a missing issue
+# the Open issues view of change jira-open-issue-flags keeps the same visibility
+GET /api/v1/work/people/{person:priya@pulse.demo}/work-items?view=open => 200 200 200 403 403 403
+# the Bottlenecked chip of change phase-dwell-time-tracker keeps the same visibility, in both views
+GET /api/v1/work/people/{person:priya@pulse.demo}/work-items?filter=bottlenecked => 200 200 200 403 403 403
+GET /api/v1/work/people/{person:priya@pulse.demo}/work-items?view=open&filter=bottlenecked => 200 200 200 403 403 403
+# a peer gets the same answer as for a missing issue (the drawer, with its phases)
 GET /api/v1/work/issues/PLAT-2231 => 200 200 200 404 404 404
 # Nudge is for managers; it is sent once per sender, so both managers get 201
 POST /api/v1/work/issues/PLAT-2217/nudge {} => 201 201 403 403 403 403
+# Jira violations section (change jira-hygiene-and-slippage 4.1): the visibility of Work items
+GET /api/v1/work/people/{person:priya@pulse.demo}/jira-violations => 200 200 200 403 403 403
+# the review is for managers and all.view; an empty body fails validation where the route lets the role in
+POST /api/v1/work/jira-violations/00000000-0000-0000-0000-000000000000/review {} => 400 400 403 403 403 403

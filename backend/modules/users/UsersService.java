@@ -208,7 +208,7 @@ final class UsersService
 
                         Future<?> chain = profile
                                 ? repo.insertProfile(id, name, text(body, "title"), text(body, "department"),
-                                        body.getString("level"), today)
+                                        body.getString("level"), null)
                                 : Future.succeededFuture();
 
                         return chain
@@ -311,7 +311,7 @@ final class UsersService
                             ? repo.syncProfile(id, name, next.getString("title"), next.getString("department"), next.getString("level"))
                             : isEmployee(role)
                                     ? repo.insertProfile(id, name, next.getString("title"), next.getString("department"),
-                                            next.getString("level"), today).map(1)
+                                            next.getString("level"), null).map(1)
                                     : Future.succeededFuture(0))
                     .compose(v -> managerChanged ? changeManager(repo, id, managerAfter, today) : Future.succeededFuture())
                     .compose(v -> roleChanged || deactivated ? AuthService.revokeUser(tx, id.toString()) : Future.succeededFuture(0))

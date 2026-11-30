@@ -312,7 +312,34 @@ class JiraDerivedHoursTest
 
         assertEquals(at("2026-11-25T17:30:00+05:30"), at(dev.getString("ends_at")));
         assertEquals("resolution", dev.getString("end_source"));
+        assertNull(dev.getValue("deadline_at"), "no End field: no deadline, although the interval ends");
         assertEquals("dev.user5", dev.getString("account_id"), "nobody was assigned: the author who set the start");
+    }
+
+    @Test
+    void resolvedBeforeThePlannedEndEndsAtTheResolution() throws Exception
+    {
+        JsonObject dev = sync(config()).get("issue_work_intervals").get("PROJ-10734|dev");
+
+        assertEquals(at("2026-11-24T10:00:00+05:30"), at(dev.getString("starts_at")));
+        assertEquals(at("2026-11-25T12:00:00+05:30"), at(dev.getString("ends_at")),
+                "resolved 25 Nov 12:00, before End Time (Dev) 27 Nov 18:00 (jira-open-issue-flags decision 2)");
+        assertEquals("resolution", dev.getString("end_source"));
+        assertEquals(at("2026-11-27T18:00:00+05:30"), at(dev.getString("deadline_at")), "the End field stays the deadline");
+        assertEquals("dev.user6", dev.getString("account_id"));
+    }
+
+    @Test
+    void resolvedAfterThePlannedEndEndsAtTheEndField() throws Exception
+    {
+        JsonObject hit = hit("PROJ-10734");
+
+        hit.getJsonObject("fields").put("resolutiondate", "2026-11-30T11:00:00.000+0530");
+
+        JsonObject dev = JiraMapper.intervals(hit, config()).getJsonObject(0);
+
+        assertEquals(at("2026-11-27T18:00:00+05:30"), at(dev.getString("ends_at")));
+        assertEquals("field", dev.getString("end_source"));
     }
 
     @Test

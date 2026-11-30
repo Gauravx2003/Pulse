@@ -2,6 +2,7 @@ package com.pulse.modules.work;
 
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.ResultGuard;
+import com.pulse.calc.work.PhaseDwell;
 import com.pulse.calc.work.WorkViewFormulas;
 import com.pulse.calc.work.WorkloadFormulas;
 import com.pulse.platform.http.ApiException;
@@ -34,9 +35,21 @@ public class WorkService
 {
 
     /**
-     * Filters of the active sprint's list: All, Open, Stale / not started, Overdue, In review, Done.
+     * Filters of the active sprint's list: All, Open, Stale / not started, Overdue, In review, Bottlenecked
+     * (Review wait or QA wait, change phase-dwell-time-tracker), Done.
      */
-    public static final List<String> LIVE_FILTERS = List.of("all", "open", "stale", "overdue", "review", "done");
+    public static final List<String> LIVE_FILTERS = List.of("all", "open", "stale", "overdue", "review", "bottlenecked", "done");
+
+    /**
+     * Filters of the Open issues view (change jira-open-issue-flags): All, Overdue, Stale, Bottlenecked (Review
+     * wait or QA wait, change phase-dwell-time-tracker), Dormant.
+     */
+    public static final List<String> OPEN_FILTERS = List.of("all", "overdue", "stale", "bottlenecked", "dormant");
+
+    /**
+     * Views of Work items: the chosen period (default) or every open issue of the person, whatever its sprint.
+     */
+    public static final List<String> VIEWS = List.of("period", "open");
 
     /**
      * Filters of a closed period's list: All, Done, Carried over, Bugs, Open now.
@@ -62,7 +75,9 @@ public class WorkService
 
     private final NudgeService nudges;
 
-    public WorkService(ModuleContext ctx, NudgeService nudges)
+    private final HygieneService hygiene;
+
+    public WorkService(ModuleContext ctx, NudgeService nudges, HygieneService hygiene)
     {
         this.ctx = ctx;
 
@@ -71,6 +86,8 @@ public class WorkService
         this.calc = ctx.calc();
 
         this.nudges = nudges;
+
+        this.hygiene = hygiene;
     }
 
     /**
@@ -117,11 +134,24 @@ public class WorkService
      * Work items of a person for a period: KPIs, the list with its filter chips (filtered, searched and
      * sorted), and the daily load of the active sprint or the sprints and release card of a closed period.
      * The source filter keeps the issues of one source; the chips count within it, the KPIs and
-     * {@code sources} (issues per source) cover every issue.
+     * {@code sources} (issues per source) cover every issue. {@code view=open} answers the Open issues view
+     * instead ({@link #openWorkItems}), which ignores the period.
      */
-    public Future<JsonObject> workItems(JsonObject user, String personId, String periodKey, String filter, String source,
-                                        String query, String sort)
+    public Future<JsonObject> workItems(JsonObject user, String personId, String view, String periodKey, String filter,
+                                        String source, String query, String sort)
     {
+        String shown = view == null || view.isBlank() ? "period" : view;
+
+        if (!VIEWS.contains(shown))
+        {
+            return Future.failedFuture(ApiException.badRequest("invalid_parameter", "Unknown view '" + shown + "'.").field("view"));
+        }
+
+        if ("open".equals(shown))
+        {
+            return openWorkItems(user, personId, filter, source, query, sort);
+        }
+
         return visible(user, personId).compose(scope -> resolve(personId, periodKey).compose(period ->
         {
             boolean live = isLiveSprint(period);
@@ -174,9 +204,10 @@ public class WorkService
     }
 
     /**
-     * The issue drawer: the issue, its assignee, signals, the date and time checks, the nudge state
-     * (task 8.3) and the activity timeline, where bot and planning events are marked as not counted. A
-     * peer's issue answers 404 like a missing one.
+     * The issue drawer: the issue, its assignee, signals, the date and time checks, the phase breakdown
+     * ({@code phases}: {@code work.issue}'s phase dwell, change phase-dwell-time-tracker), the nudge state
+     * (task 8.3), the Jira slippage and violations (change jira-hygiene-and-slippage, task 4.3) and the activity
+     * timeline, where bot and planning events are marked as not counted. A peer's issue answers 404 like a missing one.
      */
     public Future<JsonObject> issue(JsonObject user, String key)
     {
@@ -205,7 +236,9 @@ public class WorkService
                 Future<JsonObject> nudge = signals.compose(calcIssue -> nudges.state(user, id,
                         ((JsonObject) calcIssue).getJsonArray("flags", new JsonArray())));
 
-                return Future.all(events, signals, person, nudge).map(all ->
+                Future<JsonObject> slippage = hygiene.drawer(user, scope, issue);
+
+                return Future.all(List.of(events, signals, person, nudge, slippage)).map(all ->
                 {
                     JsonArray timeline = new JsonArray();
 
@@ -229,8 +262,13 @@ public class WorkService
                             .put("noEstimate", calcIssue.getValue("noEstimate"))
                             .put("checks", calcIssue.getValue("checks"))
                             .put("remainingHours", calcIssue.getValue("remainingHours"))
+                            .put("loggedHours", calcIssue.getValue("loggedHours"))
+                            .put("plannedHours", calcIssue.getValue("plannedHours"))
                             .put("lastActivity", calcIssue.getValue("lastActivity"))
+                            .put("phases", calcIssue.getValue("phase"))
                             .put("nudge", nudge.result())
+                            .put("slippage", slippage.result().getValue("slippage"))
+                            .put("violations", slippage.result().getJsonArray("violations"))
                             .put("timeline", timeline);
                 });
             });
@@ -316,6 +354,84 @@ public class WorkService
 
     // ------------------------------------------------------------------ work items parts
 
+    /**
+     * The Open issues view (change jira-open-issue-flags decision 4): every issue of the person that is not Done,
+     * in any sprint or none, from {@code work.openIssues}, with the filters All, Overdue, Stale and Dormant and their
+     * counts (within the source filter), search and sort as in the live list. It does not read the period.
+     */
+    private Future<JsonObject> openWorkItems(JsonObject user, String personId, String filter, String source, String query,
+                                             String sort)
+    {
+        String chosen = filter == null || filter.isBlank() ? "all" : filter;
+
+        if (!OPEN_FILTERS.contains(chosen))
+        {
+            return Future.failedFuture(ApiException.badRequest("invalid_parameter", "Unknown filter '" + chosen + "'.")
+                    .field("filter"));
+        }
+
+        String from = source == null || source.isBlank() ? "all" : source;
+
+        if (!SOURCES.contains(from))
+        {
+            return Future.failedFuture(ApiException.badRequest("invalid_parameter", "Unknown source '" + from + "'.")
+                    .field("source"));
+        }
+
+        String order = sort == null || sort.isBlank() ? "-signals" : sort;
+
+        if (!SORTS.contains(order.startsWith("-") ? order.substring(1) : order))
+        {
+            return Future.failedFuture(ApiException.badRequest("invalid_parameter", "Unknown sort '" + order + "'.")
+                    .field("sort"));
+        }
+
+        return visible(user, personId).compose(scope ->
+        {
+            JsonObject person = new JsonObject().put("person", personId);
+
+            Future<JsonObject> identity = identity(scope, personId);
+
+            Future<Object> onboarding = calc.get(WorkViewFormulas.ONBOARDING, person);
+
+            Future<Object> open = calc.get(WorkloadFormulas.OPEN_ISSUES, person);
+
+            return Future.all(identity, onboarding, open).map(all ->
+            {
+                JsonObject result = (JsonObject) open.result();
+
+                List<JsonObject> every = list(result.getJsonArray("issues"));
+
+                List<JsonObject> items = fromSource(every, from);
+
+                Map<String, Predicate<JsonObject>> filters = Map.of(
+                        "all", issue -> true,
+                        "overdue", issue -> hasFlag(issue, "Overdue"),
+                        "stale", issue -> hasFlag(issue, "Stale"),
+                        "bottlenecked", WorkService::bottlenecked,
+                        "dormant", issue -> issue.getBoolean("dormant", false));
+
+                JsonObject chips = new JsonObject();
+
+                OPEN_FILTERS.forEach(f -> chips.put(f, (int) items.stream().filter(filters.get(f)).count()));
+
+                return new JsonObject()
+                        .put("person", identity.result())
+                        .put("onboarding", onPlan(onboarding.result()))
+                        .put("view", "open")
+                        .put("live", false)
+                        .put("activityDays", result.getValue("activityDays"))
+                        .put("staleAfter", result.getValue("staleAfter"))
+                        .put("chips", chips)
+                        .put("sources", sources(every))
+                        .put("items", select(items, filters.get(chosen), query, order))
+                        .put("filter", chosen)
+                        .put("source", from)
+                        .put("sort", order);
+            });
+        });
+    }
+
     private Future<JsonObject> liveWorkItems(JsonObject person, JsonObject withPeriod, String filter, String source, String query,
                                              String sort)
     {
@@ -345,6 +461,7 @@ public class WorkService
                     "stale", issue -> hasFlag(issue, "Stale") || hasFlag(issue, "Not started"),
                     "overdue", issue -> hasFlag(issue, "Overdue"),
                     "review", issue -> "In Review".equals(issue.getString("status")),
+                    "bottlenecked", WorkService::bottlenecked,
                     "done", issue -> "Done".equals(issue.getString("status")));
 
             JsonObject chips = new JsonObject();
@@ -356,6 +473,7 @@ public class WorkService
                     .put("issues", every.size())
                     .put("done", delivery.getValue("dsp"))
                     .put("commitment", delivery.getValue("commit"))
+                    .put("unit", delivery.getString("unit", "SP"))
                     .put("remainingHours", sprint.getValue("rem"))
                     .put("workDays", sprint.getValue("work"))
                     .put("focus", sprint.getValue("focus"))
@@ -487,6 +605,14 @@ public class WorkService
     }
 
     /**
+     * Whether the issue is flagged Review wait or QA wait (the Bottlenecked chip, change phase-dwell-time-tracker).
+     */
+    private static boolean bottlenecked(JsonObject issue)
+    {
+        return hasFlag(issue, PhaseDwell.REVIEW_WAIT) || hasFlag(issue, PhaseDwell.QA_WAIT);
+    }
+
+    /**
      * The issues of one source, or all of them for {@code all}.
      */
     private static List<JsonObject> fromSource(List<JsonObject> items, String source)
@@ -530,14 +656,14 @@ public class WorkService
 
         Comparator<JsonObject> by = switch (key)
         {
-            case "summary" -> Comparator.comparing((JsonObject i) -> i.getString("summary", ""));
+            case "summary" -> Comparator.comparing((JsonObject i) -> text(i, "summary", ""));
             case "status" -> Comparator.comparingInt((JsonObject i) -> STATUS_ORDER.indexOf(i.getString("status")));
             case "sp" -> Comparator.comparingDouble((JsonObject i) -> number(i, "storyPoints"));
             case "remaining" -> Comparator.comparingDouble((JsonObject i) -> number(i, "remainingHours"));
-            case "due" -> Comparator.comparing((JsonObject i) -> i.getString("dueOn", "9999-12-31"));
-            case "last" -> Comparator.comparing((JsonObject i) -> i.getString("lastActivity", ""));
+            case "due" -> Comparator.comparing((JsonObject i) -> text(i, "dueOn", "9999-12-31"));
+            case "last" -> Comparator.comparing((JsonObject i) -> text(i, "lastActivity", ""));
             case "signals" -> Comparator.comparingInt((JsonObject i) -> i.getJsonArray("flags", new JsonArray()).size());
-            case "resolved" -> Comparator.comparing((JsonObject i) -> i.getString("resolvedOn", "9999-12-31"));
+            case "resolved" -> Comparator.comparing((JsonObject i) -> text(i, "resolvedOn", "9999-12-31"));
             default -> Comparator.comparing((JsonObject i) -> i.getString("key"));
         };
 
@@ -548,6 +674,15 @@ public class WorkService
         out.sort(ordered.thenComparing(i -> i.getString("key")));
 
         return out;
+    }
+
+    /**
+     * A text field for sorting, {@code fallback} when absent, null or marked not applicable (an open issue often has
+     * no due date).
+     */
+    private static String text(JsonObject issue, String key, String fallback)
+    {
+        return issue.getValue(key) instanceof String value ? value : fallback;
     }
 
     private static double number(JsonObject issue, String key)

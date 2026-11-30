@@ -33,6 +33,7 @@ A live connector implements `LiveConnector` (which extends the Phase 1 `Connecto
 | `requiredScopes()` | `["..."]` | shown on the tile; empty when the tool reports none |
 | `testConnection(ctx)` | `{ok, status, account, scopes, scopeNote, fields, expiresAt, hint}` | `ok` only when every call answered 200. A 401 resolves with `ok: false` and a hint; it does not fail the future. |
 | `fetchPages(ctx, since, sink)` | `{cursor}` | hands each page to `sink` as a batch and asks for the next page only after the sink's future succeeds. A failed page fails the whole read. |
+| `mappingVersion()` | int, default 1 | raise it when a change alters the rows written for records the tool has not changed (a new column, another field read). The next sync is then a full read, and on success `sync_state.mapping_version` records the new version (V192). |
 
 `LiveContext` gives the connector, for one call only:
 
@@ -141,6 +142,59 @@ keep the Phase 1 `/tools/{tool}/...` routes.
   credential activity log and the audit entry.
 - **No secret out.** Responses carry only the fields listed above. Any string that contains the
   submitted secret is masked as a last guard.
+
+### Sync modes and scheduled sync (change jira-scheduled-sync-and-webhooks)
+
+A connected live tool syncs without an Admin click. Two platform jobs (`PlatformJobs`) run the same
+sync as **Sync now** through `LiveSyncDriver` and `LiveSyncService`, so locking, the cursor, partial
+failure, the sync log and cache invalidation are unchanged:
+
+| Job | When (Asia/Kolkata) | What it does |
+|---|---|---|
+| `live.hourly-poll` | every hour at minute 5 (`5 * * * *`) | an incremental sync from the stored cursor |
+| `live.nightly-reconcile` | 01:00 every day (`0 1 * * *`), before the 02:30 retention purge | a full re-read of the tool's configured scope, whatever the cursor; rows upsert, never duplicate |
+
+Each job goes through the connected live tools one after another and records
+`{tools: [{tool, outcome, total, syncLogId}]}` in its run. A tool with no stored secret is not listed,
+and seeded tools never are: their sync mode stays a stored setting.
+
+The **sync mode** in a live tool's Settings decides which automatic triggers sync it. **Sync now**
+always runs.
+
+| Mode | Webhooks | Hourly poll | Nightly reconcile |
+|---|---|---|---|
+| Webhooks + hourly (`webhooks_hourly`, the default) | sync | sync | sync |
+| Hourly poll only (`hourly`) | ignored | sync | sync |
+| Nightly only (`nightly`) | ignored | not due | sync |
+
+Webhooks arrive with Phase B of the change; until then the first column has no effect.
+
+- **Trigger.** Every sync log row carries its trigger: `manual` (Sync now), `hourly`, `nightly` or
+  `webhook`. The sync log table on Integrations shows it.
+- **Outcomes in the job run.** `success` or `failed` for a run that started; with no run and no sync
+  log row: `not_due` (the mode or `live.autoSync` rules it out), `skipped` (another sync of the tool
+  holds the lock) or `not_connected`.
+- **No overlap.** A scheduled sync that meets a running sync of the same tool (Sync now, or the long
+  nightly read) is `skipped`. It is not queued, the tool's sync state is untouched, and the next hourly
+  poll is the retry.
+- **Failures surface once.** A failed scheduled sync turns the tile to "Sync failed · code" with
+  **Fix**, which is one High Admin item in the Action center. The job run itself still succeeds, with
+  the tool's outcome `failed`, so no second "Job failed" item is raised and `JobRunner` does not retry
+  it within minutes.
+
+**Configuration**
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `live.autoSync` (environment `PULSE_LIVE_AUTO_SYNC`) | `true` | `false` turns off every automatic live sync: the jobs still run but list every tool as `not_due`, and webhook events (Phase B) are recorded as ignored. Sync now keeps working. Any value other than `true/false`, `1/0`, `yes/no` or `on/off` fails the job run. |
+| `jobs.schedules.live.hourly-poll` | `5 * * * *` | Moves the hourly poll, as for any job (`jobs.schedules.<name>`, a five-field cron). |
+| `jobs.schedules.live.nightly-reconcile` | `0 1 * * *` | Moves the nightly reconcile. |
+| `live.webhookDebounceMs` (environment `PULSE_LIVE_WEBHOOK_DEBOUNCE_MS`) | `30000` | The window in which a tool's webhook events cause one sync, with trigger `webhook`. The scheduler runs it, never the request. An event during that sync causes one more sync right after it. A sync skipped because another sync holds the lock is tried again after another window. |
+| `http.publicBaseUrl` (environment `PULSE_PUBLIC_BASE_URL`) | none | The `http(s)` address the tool can reach Pulse at, for example `http://<pulse-lan-address>:8088`. The webhook URL is built on it, so generating a webhook secret is refused (422 `public_base_url_missing`) until it is set. |
+
+`jobs.schedules` is an object in the backend config, `{"jobs.schedules": {"live.hourly-poll": "20 * * * *"}}`.
+The backend has no environment variable for it yet, so a deployment started by `Main` runs the
+default schedules.
 
 ## 2. Fixtures and the mock server
 
@@ -282,7 +336,8 @@ task 25.4.
 | When | Request | Used for |
 |---|---|---|
 | Test connection | `/rest/api/2/myself` | account shown on the form: `name`, `displayName`, `emailAddress` |
-| Test connection | `/rest/api/2/field` | proposals: custom fields named "Story Points" / "Story point estimate" (story points), schema `com.pyxis.greenhopper.jira:gh-sprint` (sprint), datetime custom fields named "Start Time (Dev)", "End Time (Dev)", "Start Time (QA)", "End Time (QA)" (ignoring case) for the four Start/End ids |
+| Test connection | `/rest/api/2/field` | proposals: custom fields named "Story Points" / "Story point estimate" (story points), schema `com.pyxis.greenhopper.jira:gh-sprint` (sprint), datetime custom fields named "Start Time (Dev)", "End Time (Dev)", "Start Time (QA)", "End Time (QA)" (ignoring case) for the four Start/End ids, and a date or datetime custom field named "Target end" (ignoring case) for `targetEndField`. A proposal is used only once the Admin confirms it and saves. |
+| Sync now, once per run after the first search page | `/rest/api/2/field` | custom field ids by name, stored as `issue_events.field_id` on custom-field changelog items (V291, change jira-hygiene-and-slippage). A name two custom fields share is left out. If the catalogue can't be read, the run goes on without ids. |
 | Sync now | `/rest/api/2/search?jql=…&maxResults=50&expand=changelog&fields=…&startAt=N` | issues, sprints, events, worklogs, work intervals; pages until `startAt + issues >= total`, one at a time with a 1.5 s pause between them (50, not 100, per page: a 100-issue page with changelogs took up to 17 s on the internal Jira, past the 15 s read timeout) |
 
 - **JQL.** `project in ("PUL", "OPS") ORDER BY updated ASC` on the first run, then
@@ -290,7 +345,7 @@ task 25.4.
   upper-cased and must match `[A-Z][A-Z0-9_]{0,49}`, so nothing else reaches the JQL.
 - **`fields=`** summary, issuetype, status, assignee, creator, reporter, created, updated, duedate,
   resolutiondate, timeoriginalestimate, timeestimate, timespent, description, comment, worklog, plus
-  the confirmed story points, sprint and Dev/QA Start/End field ids.
+  the confirmed story points, sprint, Dev/QA Start/End and Target end field ids.
 - **Cursor.** The greatest `fields.updated` seen, stored as ISO-8601 with its offset. JQL has minute
   precision, so the next run overlaps by one minute, and the upsert by (source, external_id) absorbs
   the repeats.
@@ -311,7 +366,7 @@ task 25.4.
 | `estimate_hours` | `fields.timeoriginalestimate` | seconds ÷ 3600, two decimals; null stays null |
 | `remaining_hours` | `fields.timeestimate` | seconds ÷ 3600; null stays null |
 | `spent_hours` | `fields.timespent` | seconds ÷ 3600; null → 0 |
-| `due_on` | `fields.duedate` | date |
+| `due_on` | `fields.duedate`, else the Target end field, else the phase End | the first that is set (change jira-open-issue-flags): Jira's Due date; the configured `targetEndField`; the planned End of the phase the issue is in, which is End Time (QA) once Start Time (QA) is set (both QA ids configured), else End Time (Dev). A datetime is stored as its date in Asia/Kolkata. In QA phase with no End Time (QA) the issue has no due date: the Dev End no longer applies. With none of these ids configured it is `fields.duedate`, as before. An issue that went back from QA to Dev keeps its Start Time (QA), so it is judged by the QA End. Done issues get a due date too; flags ignore them. |
 | `started_on` | changelog | date of the first `status` change; null while To Do; never after `resolved_on` |
 | `resolved_on` | `fields.resolutiondate` | the date in Jira's own offset |
 | `sprint_id` | sprint field | `$ref` to the issue's last dated sprint; null when it has none (see sprints) |
@@ -348,6 +403,11 @@ task 25.4.
   key of the issue's last sprint (`J147`; null when it left every sprint), an `assignee_change` the
   Jira usernames, read as people through `from_person` / `to_person` of `issue_events_with_actor`
   (V294). Any other field keeps Jira's display text. Display names stay in `summary`.
+- `field_id` (V291) is the id of a custom-field item (`fieldtype` `custom`), looked up by name in the field
+  catalogue read once per run, because Jira Server's changelog names a field only by its display name. It is null
+  for system items, unknown or shared names, and seed rows. Jira keeps the name a field had at the time of each
+  change, so after a rename older items keep a null id; readers fall back to the display name. Mapping version 7
+  makes the first run after the upgrade a full read, which fills the id on stored rows.
 - `actor_account_id` is the author's Jira username, and `actor_id` stays null: the person is resolved
   at read time (V292 view `issue_events_with_actor`). An account marked as a bot makes its events
   bot events.
@@ -382,7 +442,7 @@ task 25.4.
 |---|---|---|
 | `kind` | | `dev` for the Dev pair, `qa` for the QA pair; a pair with either field id empty is off and writes nothing |
 | `starts_at` | the Start field | null when the field is empty or the issue has time tracking: the row then counts nothing |
-| `ends_at`, `end_source` | the End field, else `fields.resolutiondate` | `field` when the End field is set; `resolution` when it is empty and the issue is resolved; else null and `open` (counted up to now) |
+| `ends_at`, `end_source` | the earlier of the End field and `fields.resolutiondate` | the End field is usually the *planned* end, so a resolution before it ends the interval (change jira-open-issue-flags): `resolution` when the issue is resolved before its End, or resolved with no End; `field` when the End comes first, or the issue is open; else null and `open` (counted up to now) |
 | `account_id` | assignee changelog | the issue's assignee at `starts_at` (from the `assignee` items' `from` / `to` usernames); if nobody was assigned then, the author of the change that set the start value; else the current assignee |
 
 - One row per issue and kind, upserted on every sync, so a moved or cleared Start/End value never leaves
@@ -390,6 +450,39 @@ task 25.4.
   (working-day window, holidays, leave and visit days, `dayHours`).
 - Start/End values are read from the field values in the search answer (ISO with offset), never from the
   changelog's display strings.
+- Due dates and interval ends of rows already stored change on the next **full** read. Saving a changed
+  config (for example a new Target end id) clears the cursor; a raised `JiraConnector.MAPPING_VERSION`
+  makes the next sync a full read by itself.
+- **Closed periods stay frozen.** Sprints and quarters that ended are frozen on first read (`calc_snapshots`),
+  so a re-read does not change them. After a full read with a new mapping, an Admin clicks **Rules &
+  thresholds → Recalculate closed periods** with a reason (`POST /api/v1/rules/closed-periods/recalculate`):
+  every frozen sprint and quarter is recomputed, the old snapshots stay as history and each one is audited
+  (`calc.recalculated`). Try it on `pulse_replay` first.
+- **Waiting statuses** (`waitingStatuses`, default In QA, Waiting and Blocked): an open issue whose Jira
+  status name is one of them (ignoring case) is stored with `issues.waiting = true` (V297). It keeps its
+  Pulse status (In Progress, or To Do for Blocked) but is never flagged Stale or Not started, and End Time
+  (Dev) is never its deadline: it has left the Dev phase, so its deadline is Jira's Due date, the Target end
+  or End Time (QA), else none. In Review is not a Waiting status: review is part of Dev delivery, so it keeps
+  End Time (Dev).
+- **Status name** (`issues.status_name`, V298): Jira's own status name ("In QA", "Open"). Pulse still works on
+  its four statuses, mapped from the status category; the work item lists and the issue drawer show the
+  Jira name on the status badge, with "counted as In Progress" on hover.
+- **Phases** (change phase-dwell-time-tracker): Dev, Review, QA and Blocked time are read from the
+  status transitions already stored. Each changelog status item is an `issue_events` row holding Jira's
+  status names in `from_value` and `to_value`. No connector change and no re-sync are needed. The rules
+  are in [calc.md](calc.md) §9:
+  - **Status names.** A name containing "review" is Review, and `in qa` is QA. A Waiting status is
+    Blocked. A name that an issue holding it today maps to In Progress is Dev. A status no issue holds
+    today, other than the review and QA names, gets no phase.
+  - **Calendar.** Time is counted in working hours on the company calendar: the working-day window, no
+    weekends or company holidays. The assignee's leave is not taken out.
+  - **QA split.** Queue before Start Time (QA) and Active QA from it are only shown for issues without
+    Jira time tracking, because only they get the `qa` work interval.
+  - **No status history.** An issue with no status transition shows "No status history", with no
+    times.
+  - **Thresholds.** `reviewWaitAlertDays` and `qaWaitAlertDays` (Rules & thresholds → Staleness &
+    capacity, default 2 working days) flag an open issue **Review wait** or **QA wait**. A live In
+    Review issue with a recorded review entry is no longer counted as Stale.
 
 **People** (`external_accounts`, tool `jira`)
 
@@ -453,3 +546,22 @@ section 2, and scripts the 401 and the held search for the 409. Its fixtures mat
 `priya.shah` by email (in another letter case), and `arjun.m` (no email), whom the flow links by
 hand. The flow copies each person's 2026-Q3 pillars and culture ratings to 2026-Q4 so the index
 exists (review point 4). Build the backend jar first.
+
+## Trying mapping changes without the office Jira
+
+A full read of the office Jira takes about 15 minutes at its pace. To try a mapping change with full syncs in
+a loop, record the answers once and replay them locally:
+
+1. `scripts/replay.sh --record`: copies `pulse_live` into `pulse_replay` (pg_dump, a few seconds), starts
+   `scripts/jira-replay.mjs` in record mode in front of the office Jira and Pulse on :8091/:5176 against the
+   copy. Sign in with your `pulse_live` Admin account and click **Sync now** once. Every answer is stored in
+   `.pulse/jira-cache/` (no Authorization header is written).
+2. `scripts/replay.sh --build` after each mapping change: every **Sync now** is a full read served from the
+   cache, with no network and no page pause (`PULSE_JIRA_PAGE_PAUSE_MS=0`). Check the result in
+   `pulse_replay`; `--snapshot` copies `pulse_live` again.
+
+The live server, `pulse_live` and its connection are never changed. Replay matches a request without its
+`fields=` list and with the JQL's `updated >=` clause removed; a mapping change that reads a field the
+recording did not ask for needs a new recording (`node scripts/jira-replay.mjs record --target <url> --all-fields`
+asks Jira for every field, at bigger pages).
+The dump and the cache hold real employee data: keep them on this machine.

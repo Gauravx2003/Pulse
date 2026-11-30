@@ -1,5 +1,6 @@
 package com.pulse.modules.users;
 
+import com.pulse.platform.accounts.ExternalAccountRepository;
 import com.pulse.platform.db.BaseRepository;
 import com.pulse.platform.db.ListQuery;
 import com.pulse.platform.db.SqlExecutor;
@@ -117,13 +118,37 @@ final class UsersRepository extends BaseRepository
                 id, expectedVersion);
     }
 
-    /** Creates the performance profile of an Employee. */
+    /**
+     * Creates the performance profile of an Employee and links the live tool accounts already seen under the
+     * account's email: {@code {id, linkedAccounts}}. A sync matches a new tool account to a person by work email
+     * only when it first sees the account, so a person added after their Jira account would otherwise stay
+     * unmatched until an Admin linked them by hand. Only unlinked, non-bot, non-erased accounts whose email
+     * matches case-insensitively are linked; a link an Admin made or removed on another account is left alone.
+     *
+     * <p>{@code joinedOn} may be null: without a date the profile has no "not here yet" days, and a linked
+     * account's earliest activity sets it ({@link ExternalAccountRepository#pullBackJoinedOn}).
+     */
     Future<JsonObject> insertProfile(UUID userId, String name, String title, String department, String level,
                                      LocalDate joinedOn)
     {
-        return queryOne("INSERT INTO people (user_id, name, title, department, level, joined_on, source, external_id) "
-                        + "VALUES ($1, $2, $3, $4, $5, $6, 'app', $7) RETURNING id",
-                Tuple.of(userId, name, title, department, level, joinedOn, userId.toString()));
+        return queryOne("""
+                        WITH p AS (
+                            INSERT INTO people (user_id, name, title, department, level, joined_on, source, external_id)
+                            VALUES ($1, $2, $3, $4, $5, $6, 'app', $7) RETURNING id
+                        ), linked AS (
+                            UPDATE external_accounts ea SET person_id = (SELECT id FROM p), updated_at = now()
+                            FROM users u
+                            WHERE u.id = $1 AND ea.person_id IS NULL AND NOT ea.is_bot AND ea.email IS NOT NULL
+                              AND lower(ea.email) = lower(u.email) AND NOT starts_with(ea.tool_account_id, $8)
+                            RETURNING ea.id
+                        )
+                        SELECT (SELECT id FROM p) AS id, (SELECT count(*) FROM linked)::int AS "linkedAccounts"
+                        """,
+                Tuple.of(userId, name, title, department, level, joinedOn, userId.toString())
+                        .addString(ExternalAccountRepository.ERASED_PREFIX))
+                // a statement after the link: the CTE above can't see its own update of external_accounts
+                .compose(row -> row.getInteger("linkedAccounts", 0) == 0 ? Future.succeededFuture(row)
+                        : ExternalAccountRepository.pullBackJoinedOn(sql, UUID.fromString(row.getString("id"))).map(row));
     }
 
     /** Keeps the profile's name, title, department and level in step with the account. */

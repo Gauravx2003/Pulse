@@ -123,16 +123,20 @@ class EffortFormulasTest
 
                 boolean planning = port.getBoolean("planning");
 
+                int share = port.getInteger("share");
+
                 for (String key : List.of("items", "planning", "requesters", "period"))
                 {
                     port.remove(key);
                 }
 
+                withoutFallback(period, (JsonObject) prototype, port);
+
                 assertSame(id + " " + period, prototype, port);
 
                 assertEquals(((Number) oracle.eval(stats + ".items.length")).intValue(), items, id + " " + period + " items");
 
-                assertEquals(port.getInteger("share") >= 30, planning, id + " " + period + " planning signal");
+                assertEquals(share >= 30, planning, id + " " + period + " planning signal");
 
                 compared++;
             }
@@ -164,6 +168,14 @@ class EffortFormulasTest
             assertEquals(people.size(), port.getJsonArray("people").size());
 
             port.remove("people");
+
+            if (!period.startsWith("s:"))
+            {
+                // the share reads the fallback unplanned hours (effortFallsBackOutsideASprint), the prototype has none
+                ((JsonObject) prototype).remove("share");
+
+                port.remove("share");
+            }
 
             assertSame("team " + period, prototype, port);
         }
@@ -300,7 +312,98 @@ class EffortFormulasTest
         assertFalse(byKind((JsonArray) await(calc.get(EffortFormulas.DETECTED, params))).containsKey("midsprint"));
     }
 
+    // ------------------------------------------------------------------ unplanned without a started sprint
+
+    @Test
+    void effortFallsBackOutsideASprint() throws Exception
+    {
+        String dev = people.get("kr");
+
+        String other = people.get("nj");
+
+        String bug = fallbackIssue("FB-1", "Bug", dev, "2026-12-07");
+
+        event(bug, "created", null, null, "2026-12-07T10:00:00+05:30", "Reporter");
+
+        // a story created mid-month and started that month is planned work
+        String story = fallbackIssue("FB-2", "Story", dev, "2026-12-08");
+
+        event(story, "created", null, null, "2026-12-04T10:00:00+05:30", "Reporter");
+
+        String takenOver = fallbackIssue("FB-4", "Task", dev, "2026-12-01");
+
+        event(takenOver, "created", null, null, "2026-11-20T10:00:00+05:30", "Reporter");
+
+        event(takenOver, "transition", "To Do", "In Progress", "2026-12-01T10:00:00+05:30", "Kiran");
+
+        event(takenOver, "assignee_change", other, dev, "2026-12-09T09:00:00+05:30", "Rahul Nair");
+
+        // reassigned while still To Do: planned hand-over, not a takeover
+        String handedOver = fallbackIssue("FB-5", "Task", dev, "2026-12-10");
+
+        event(handedOver, "created", null, null, "2026-11-20T10:00:00+05:30", "Reporter");
+
+        event(handedOver, "assignee_change", other, dev, "2026-12-09T09:00:00+05:30", "Rahul Nair");
+
+        worklog(bug, dev, "2026-12-07", 3);
+        worklog(story, dev, "2026-12-08", 2);
+        worklog(takenOver, dev, "2026-12-08", 4);
+        worklog(takenOver, dev, "2026-12-09", 1.5);
+        worklog(handedOver, dev, "2026-12-10", 6);
+
+        calc.invalidate(EffortFormulas.EXTRA_ITEMS);
+
+        JsonObject month = effort("kr", "m:2026-12");
+
+        JsonObject fallback = month.getJsonObject("unplannedFallback");
+
+        assertEquals(3.0, fallback.getDouble(Effort.FALLBACK_REACTIVE), 1e-9);
+        assertEquals(1.5, fallback.getDouble(Effort.FALLBACK_TAKEOVER), 1e-9, "from the takeover day on");
+        assertEquals(4.5, month.getDouble("unplanned"), 1e-9);
+        assertEquals(Math.max(0, month.getDouble("logged") - 4.5 - month.getDouble("untracked") - month.getDouble("reviews")
+                - month.getDouble("visitH")), month.getDouble("planned"), 1e-9, "the story and the hand-over are planned");
+        assertEquals(Effort.share(4.5 + month.getDouble("untracked"), month.getDouble("logged")), month.getInteger("share"));
+
+        // a sprint period keeps the sprint-based items and has no fallback
+        JsonObject sprint = effort("kr", "s:" + oracle.eval("SPRINTS[0].id"));
+
+        assertFalse(sprint.containsKey("unplannedFallback"));
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    /** Outside a sprint the unplanned hours are the fallback's, which the prototype does not have. */
+    private static void withoutFallback(String period, JsonObject prototype, JsonObject port)
+    {
+        port.remove("unplannedFallback");
+
+        if (!period.startsWith("s:"))
+        {
+            for (String key : List.of("unplanned", "planned", "share"))
+            {
+                prototype.remove(key);
+
+                port.remove(key);
+            }
+        }
+    }
+
+    private static String fallbackIssue(String key, String type, String assignee, String started) throws Exception
+    {
+        return await(owner.queryOne("""
+                INSERT INTO issues (key, summary, issue_type, status, assignee_id, story_points, estimate_hours, spent_hours,
+                                    remaining_hours, started_on, source, external_id)
+                VALUES ($1, $1, $2, 'In Progress', $3::uuid, 1, 8, 0, 0, $4, 'test', $1)
+                RETURNING id""", Tuple.of(key, type, assignee, LocalDate.parse(started)))).getString("id");
+    }
+
+    private static void worklog(String issue, String person, String day, double hours) throws Exception
+    {
+        await(owner.execute("""
+                INSERT INTO worklogs (person_id, issue_id, work_date, hours, source, external_id)
+                VALUES ($1::uuid, $2::uuid, $3, $4, 'test', gen_random_uuid()::text)""",
+                Tuple.of(person, issue, LocalDate.parse(day), hours)));
+    }
 
     private static JsonObject effort(String id, String period) throws Exception
     {

@@ -79,6 +79,42 @@ public final class ConnectionRepository extends BaseRepository
                 .map(n -> n > 0);
     }
 
+    /**
+     * Replaces the tool's webhook secret with a {@link com.pulse.platform.secrets.SecretBox#seal sealed}
+     * one ({@code {ciphertext, iv, last4}}, base64). Resolves to {@code {regenerated}}, true when a secret
+     * was replaced, or to null when the tool has no connection row (V191, change
+     * jira-scheduled-sync-and-webhooks task 4.2).
+     */
+    public Future<JsonObject> saveWebhookSecret(String tool, JsonObject sealed)
+    {
+        return queryOne("UPDATE integration_connections AS ic SET webhook_secret_ciphertext = $2, "
+                        + "webhook_secret_iv = $3, webhook_secret_last4 = $4 "
+                        + "FROM (SELECT tool, webhook_secret_ciphertext IS NOT NULL AS had "
+                        + "FROM integration_connections WHERE tool = $1 FOR UPDATE) AS old "
+                        + "WHERE ic.tool = old.tool RETURNING old.had AS regenerated",
+                Tuple.of(tool,
+                        bytes(sealed.getString("ciphertext")),
+                        bytes(sealed.getString("iv")),
+                        sealed.getString("last4")));
+    }
+
+    /**
+     * {@code {configured, last4, lastEventAt}} of the tool's webhook secret, or null when the tool has no
+     * connection row. Never the ciphertext.
+     */
+    public Future<JsonObject> webhookView(String tool)
+    {
+        return queryOne("SELECT (webhook_secret_ciphertext IS NOT NULL) AS configured, webhook_secret_last4 AS last4, "
+                + "webhook_last_event_at AS \"lastEventAt\" FROM integration_connections WHERE tool = $1", Tuple.of(tool));
+    }
+
+    /** {@code {ciphertext, iv}} of the webhook secret in base64 (null when none), or null; for verification only. */
+    public Future<JsonObject> webhookSealed(String tool)
+    {
+        return queryOne("SELECT webhook_secret_ciphertext AS ciphertext, webhook_secret_iv AS iv "
+                + "FROM integration_connections WHERE tool = $1", Tuple.of(tool));
+    }
+
     private static Buffer bytes(String base64)
     {
         return Buffer.buffer(Base64.getDecoder().decode(base64));

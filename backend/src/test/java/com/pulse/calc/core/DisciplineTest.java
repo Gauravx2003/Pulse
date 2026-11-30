@@ -277,6 +277,84 @@ class DisciplineTest
                 .put("attendance", att);
     }
 
+    // ------------------------------------------------------------------ rule i (change jira-hygiene-and-slippage)
+
+    /** 20 fully-updated weekdays and every other rule met: base 5, no adjustment but rule i. */
+    private static JsonObject withJira(Integer unexcused)
+    {
+        JsonObject in = sample(100).put("days", days("2026-08-31", 20, 20));
+
+        return unexcused == null ? in : in.put("jira", new JsonObject().put("unexcused", unexcused));
+    }
+
+    private static JsonObject hygieneRules(boolean on)
+    {
+        return rules.copy().put("hygieneInDiscipline", on).put("hygieneMinor", 3).put("hygieneMajor", 6);
+    }
+
+    private static JsonArray ruleI(JsonObject metrics)
+    {
+        JsonArray out = new JsonArray();
+
+        metrics.getJsonArray("adjustments").forEach(a ->
+        {
+            if ("i".equals(((JsonObject) a).getString("rule")))
+            {
+                out.add(a);
+            }
+        });
+
+        return out;
+    }
+
+    @Test
+    void ruleIAdjustsByTheUnexcusedJiraViolations()
+    {
+        JsonObject four = Discipline.metrics(withJira(4), hygieneRules(true));
+
+        assertEquals(1, ruleI(four).size());
+        assertEquals("Jira hygiene", ruleI(four).getJsonObject(0).getString("label"));
+        assertEquals("4 unexcused", ruleI(four).getJsonObject(0).getString("detail"));
+        assertEquals(-0.25, ruleI(four).getJsonObject(0).getDouble("points"));
+        assertEquals(4.75, four.getDouble("auto"));
+
+        JsonObject six = Discipline.metrics(withJira(6), hygieneRules(true));
+
+        assertEquals(-0.5, ruleI(six).getJsonObject(0).getDouble("points"));
+        assertEquals(4.5, six.getDouble("auto"));
+
+        // below the minor cut-off (a legit review takes 4 down to 2): nothing
+        JsonObject two = Discipline.metrics(withJira(2), hygieneRules(true));
+
+        assertEquals(0, ruleI(two).size());
+        assertEquals(5.0, two.getDouble("auto"));
+    }
+
+    @Test
+    void ruleIIsOffWithTheRuleAndWithoutJiraData()
+    {
+        assertEquals(0, ruleI(Discipline.metrics(withJira(6), hygieneRules(false))).size());
+
+        // no Jira data: no rule i, and no jira field
+        JsonObject none = Discipline.metrics(withJira(null), hygieneRules(true));
+
+        assertEquals(0, ruleI(none).size());
+        assertFalse(none.containsKey("jira"));
+
+        // no Discipline data: rule i creates no score, it stays 3.0
+        assertNull(Discipline.metrics(null, hygieneRules(true)));
+        assertEquals(3.0, Discipline.score(null, null).getDouble("score"));
+    }
+
+    @Test
+    void ruleIKeepsTheOneBelowBaseCap()
+    {
+        // stale tickets (−0.5), re-planning (−0.5) and rule i (−0.5): never more than 1 below the base of 5
+        JsonObject in = withJira(8).put("stale", 3).put("replan", new JsonArray().add(0).add(1));
+
+        assertEquals(4.0, Discipline.metrics(in, hygieneRules(true)).getDouble("auto"));
+    }
+
     private static JsonObject sample(int all)
     {
         return new JsonObject()

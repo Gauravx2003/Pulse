@@ -18,9 +18,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The live, read-only Jira Server / Data Center connector, REST API v2 (task 26.2, change
@@ -62,6 +66,8 @@ public class JiraConnector implements LiveConnector
 
     static final String UNAUTHORIZED_HINT = "401 Unauthorized, check the username and password or token.";
 
+    private static final Logger log = LoggerFactory.getLogger(JiraConnector.class);
+
     private static final Pattern PROJECT_KEY = Pattern.compile("[A-Z][A-Z0-9_]{0,49}");
 
     private static final List<String> STORY_POINT_NAMES = List.of("story points", "story point estimate");
@@ -75,9 +81,12 @@ public class JiraConnector implements LiveConnector
             "start time (qa)", "qaStartField",
             "end time (qa)", "qaEndField");
 
+    /** The custom field name (lower case) proposed for the Target end deadline, a date or datetime. */
+    private static final String TARGET_END_NAME = "target end";
+
     /** Config fields holding custom field ids that are added to {@code fields=}. */
     private static final List<String> CONFIGURED_FIELDS = List.of("storyPointsField", "sprintField", "devStartField",
-            "devEndField", "qaStartField", "qaEndField");
+            "devEndField", "qaStartField", "qaEndField", "targetEndField");
 
     /** Issue fields the mapping reads; the configured custom fields are added. */
     private static final List<String> FIELDS = List.of("summary", "issuetype", "status", "assignee", "creator",
@@ -86,9 +95,30 @@ public class JiraConnector implements LiveConnector
 
     private final long pauseMs;
 
+    /**
+     * Overrides {@link #PAGE_PAUSE_MS} in milliseconds, for scripts/replay.sh: a local replay of recorded
+     * Jira answers needs no pause. Unset or invalid: the default.
+     */
+    static final String PAGE_PAUSE_ENV = "PULSE_JIRA_PAGE_PAUSE_MS";
+
     public JiraConnector()
     {
-        this(PAGE_PAUSE_MS);
+        this(pauseFrom(System.getenv(PAGE_PAUSE_ENV)));
+    }
+
+    /** The page pause from {@link #PAGE_PAUSE_ENV}: a whole number of ms at or above 0, else the default. */
+    static long pauseFrom(String raw)
+    {
+        try
+        {
+            long ms = raw == null ? PAGE_PAUSE_MS : Long.parseLong(raw.strip());
+
+            return ms >= 0 ? ms : PAGE_PAUSE_MS;
+        }
+        catch (NumberFormatException e)
+        {
+            return PAGE_PAUSE_MS;
+        }
     }
 
     /** With another pause between pages; tests pass 0. */
@@ -107,6 +137,27 @@ public class JiraConnector implements LiveConnector
     public String source()
     {
         return TOOL;
+    }
+
+    /**
+     * 2: issues carry their deadline from the Start/End fields (jira-open-issue-flags decision 1) and
+     * {@code waiting} from the Waiting statuses. 3: issues carry Jira's own {@code status_name}. 4: a waiting
+     * issue has no End Time (Dev) deadline, and Blocked is a default Waiting status. Rows of an older version
+     * are re-mapped on the next (full) sync. 5: a Done issue without Jira's Resolution date is resolved at
+     * its last status change into its current status. 6: work intervals carry their End field as
+     * {@code deadline_at} (V299), so On-time delivery knows an issue resolved before its End had one. 7: custom-field
+     * changelog items carry their field id from the field catalogue (V291, jira-hygiene-and-slippage decision 1).
+     * 8: an assignee changelog item's Jira Server user key ({@code JIRAUSER10113}) is read as the username, so
+     * take-overs and the work intervals it credits match the linked person ({@link JiraMapper#withUserNames}).
+     * 9: a user key whose user comes on a later page (or on none) is asked of Jira by key, instead of
+     * staying a key that matches nobody and shows up as a second, email-less account.
+     */
+    static final int MAPPING_VERSION = 9;
+
+    @Override
+    public int mappingVersion()
+    {
+        return MAPPING_VERSION;
     }
 
     // ------------------------------------------------------------------ form
@@ -140,6 +191,14 @@ public class JiraConnector implements LiveConnector
                 .add(timeField("devEndField", "End Time (Dev) field"))
                 .add(timeField("qaStartField", "Start Time (QA) field"))
                 .add(timeField("qaEndField", "End Time (QA) field"))
+                .add(field("targetEndField", "Target end field", "text", false,
+                        "Proposed by Test connection. An issue's due date is Jira's Due date, else this field, else the "
+                                + "End Time of its phase (QA once Start Time (QA) is set, else Dev). Empty: not read.")
+                        .put("pattern", "customfield_[0-9]+"))
+                .add(field("waitingStatuses", "Waiting statuses", "list", false,
+                        "Jira statuses where the next step is someone else's, e.g. In QA, Blocked. An issue in one is "
+                                + "never flagged Stale or Not started, and its End Time (Dev) is not its deadline. Empty: " + String.join(", ", JiraMapper.DEFAULT_WAITING_STATUSES) + ".")
+                        .put("default", new JsonArray(JiraMapper.DEFAULT_WAITING_STATUSES)))
                 .add(field("expiresOn", "Password or token expires on", "date", false,
                         "Optional. Jira does not report it; Pulse reminds you before this date."))
                 .add(field("ignoreBotEdits", "Ignore edits by bots and non-assignees", "boolean", false,
@@ -275,7 +334,7 @@ public class JiraConnector implements LiveConnector
 
     /**
      * Field proposals keyed by config field: {@code {storyPointsField: [{id, name}], sprintField: [{id, name}]}},
-     * best candidate first.
+     * the Dev and QA Start/End fields and {@code targetEndField}, best candidate first.
      */
     static JsonObject proposals(JsonArray fields)
     {
@@ -284,6 +343,8 @@ public class JiraConnector implements LiveConnector
         JsonArray sprint = new JsonArray();
 
         Map<String, JsonArray> times = new LinkedHashMap<>();
+
+        JsonArray targetEnd = new JsonArray();
 
         for (Object item : fields)
         {
@@ -316,9 +377,15 @@ public class JiraConnector implements LiveConnector
             {
                 times.computeIfAbsent(time, k -> new JsonArray()).add(proposal);
             }
+
+            if (("date".equals(type) || "datetime".equals(type)) && TARGET_END_NAME.equals(name.strip().toLowerCase(Locale.ROOT)))
+            {
+                targetEnd.add(proposal);
+            }
         }
 
-        JsonObject out = new JsonObject().put("storyPointsField", storyPoints).put("sprintField", sprint);
+        JsonObject out = new JsonObject().put("storyPointsField", storyPoints).put("sprintField", sprint)
+                .put("targetEndField", targetEnd);
 
         for (String name : TIME_FIELD_NAMES.values())
         {
@@ -391,7 +458,8 @@ public class JiraConnector implements LiveConnector
             return Future.failedFuture(LiveHttpException.failed(LiveHttpException.BAD_PAYLOAD, e.getMessage()));
         }
 
-        return page(ctx, base(ctx) + query, headers(ctx), 0, since, new AtomicInteger(), sink);
+        return page(ctx, base(ctx) + query, headers(ctx), 0, since, new AtomicInteger(), new AtomicReference<>(), new LinkedHashMap<>(),
+                sink);
     }
 
     /**
@@ -399,7 +467,8 @@ public class JiraConnector implements LiveConnector
      * whose worklogs the search answer did not embed in full (jira-derived-hours decision 2).
      */
     private Future<JsonObject> page(LiveContext ctx, String url, JsonObject headers, int startAt, String cursor,
-                                    AtomicInteger truncated, Function<JsonObject, Future<Void>> sink)
+                                    AtomicInteger truncated, AtomicReference<JsonObject> fieldIds,
+                                    Map<String, String> userNames, Function<JsonObject, Future<Void>> sink)
     {
         return ctx.http().getOk(url + "&startAt=" + startAt, headers).compose(res ->
         {
@@ -440,14 +509,100 @@ public class JiraConnector implements LiveConnector
 
             boolean more = !issues.isEmpty() && nextStart < total;
 
+            // Jira Server's changelog names reassigned users by their key (JIRAUSER10113), every other place
+            // by username: the keys become usernames first, so accounts, events and intervals all match people.
+            // A key no user object of the sync has shown yet is asked of Jira, whatever page the user comes on.
+            JiraMapper.rememberUserKeys(issues, userNames);
+
             Future<Void> written = issues.isEmpty()
                     ? Future.succeededFuture()
-                    : resolveAccounts(ctx, issues).compose(v -> sink.apply(batch(ctx.config(), base(ctx), issues)));
+                    : lookUpUserKeys(ctx, headers, JiraMapper.unresolvedUserKeys(issues, userNames), userNames)
+                            .compose(k -> customFieldIds(ctx, headers, fieldIds))
+                            .compose(ids ->
+                            {
+                                JsonArray named = JiraMapper.withUserNames(issues, userNames);
+
+                                return resolveAccounts(ctx, named).compose(v -> sink.apply(batch(ctx.config(), base(ctx), named, ids)));
+                            });
 
             return written.compose(v -> more
-                    ? pause().compose(p -> page(ctx, url, headers, nextStart, next, truncated, sink))
+                    ? pause().compose(p -> page(ctx, url, headers, nextStart, next, truncated, fieldIds, userNames, sink))
                     : Future.succeededFuture(new JsonObject().put("cursor", next).put("truncatedWorklogs", truncated.get())));
         });
+    }
+
+    /**
+     * The custom-field ids of the field catalogue by name ({@link JiraMapper#customFieldIds}), read once per run
+     * and kept in {@code memo}: after the first search page, so the run still starts with the search. A
+     * catalogue that can't be read gives no ids (jira-hygiene-and-slippage decision 1); the run goes on.
+     */
+    private static Future<JsonObject> customFieldIds(LiveContext ctx, JsonObject headers, AtomicReference<JsonObject> memo)
+    {
+        if (memo.get() != null)
+        {
+            return Future.succeededFuture(memo.get());
+        }
+
+        return ctx.http().get(base(ctx) + "/rest/api/2/field", headers)
+                .map(res ->
+                {
+                    int status = res.getInteger("status", 0);
+
+                    if (status == 200 && res.getValue("body") instanceof JsonArray all)
+                    {
+                        return JiraMapper.customFieldIds(all);
+                    }
+
+                    log.warn("Jira field catalogue answered {}: changelog items are stored without field ids", status);
+
+                    return new JsonObject();
+                })
+                .recover(e ->
+                {
+                    log.warn("Jira field catalogue failed ({}): changelog items are stored without field ids", e.getMessage());
+
+                    return Future.succeededFuture(new JsonObject());
+                })
+                .onSuccess(memo::set);
+    }
+
+    /**
+     * Asks Jira for each user key ({@code GET /rest/api/2/user?key=}) one after another and adds
+     * {@code key -> username} to {@code known}. A key Jira does not answer for (a deleted user, a refused or
+     * failed call) is kept as its own value, so the run asks only once and the changelog keeps the key.
+     */
+    private static Future<Void> lookUpUserKeys(LiveContext ctx, JsonObject headers, Set<String> keys, Map<String, String> known)
+    {
+        Future<Void> chain = Future.succeededFuture();
+
+        for (String key : keys)
+        {
+            chain = chain.compose(v -> ctx.http().get(base(ctx) + "/rest/api/2/user?key=" + encode(key), headers)
+                    .map(res ->
+                    {
+                        String name = res.getInteger("status", 0) == 200 && res.getValue("body") instanceof JsonObject user
+                                ? user.getString("name") : null;
+
+                        if (name == null || name.isBlank())
+                        {
+                            log.warn("Jira user key {} answered {}: its assignee changes keep the key", key, res.getInteger("status", 0));
+                        }
+
+                        known.put(key, name == null || name.isBlank() ? key : name);
+
+                        return (Void) null;
+                    })
+                    .recover(e ->
+                    {
+                        log.warn("Jira user key {} failed ({}): its assignee changes keep the key", key, e.getMessage());
+
+                        known.put(key, key);
+
+                        return Future.succeededFuture();
+                    }));
+        }
+
+        return chain;
     }
 
     /** Waits {@link #pauseMs} on the current Vert.x context's timer; never blocks the event loop. */
@@ -498,8 +653,15 @@ public class JiraConnector implements LiveConnector
      */
     static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues)
     {
-        String storyPointsField = config.getString("storyPointsField");
+        return batch(config, baseUrl, issues, new JsonObject());
+    }
 
+    /**
+     * {@link #batch(JsonObject, String, JsonArray)} with the custom-field ids by name of the field catalogue, which
+     * changelog items carry as {@code field_id}.
+     */
+    static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues, JsonObject fieldIds)
+    {
         String sprintField = config.getString("sprintField");
 
         boolean ignoreBotEdits = config.getBoolean("ignoreBotEdits", true);
@@ -534,9 +696,9 @@ public class JiraConnector implements LiveConnector
                 current = record;
             }
 
-            issueRecords.add(JiraMapper.issue(hit, baseUrl, storyPointsField, current, issueSprints.size()));
+            issueRecords.add(JiraMapper.issue(hit, baseUrl, config, current, issueSprints.size()));
 
-            events.addAll(JiraMapper.events(hit, ignoreBotEdits));
+            events.addAll(JiraMapper.events(hit, ignoreBotEdits, fieldIds));
 
             worklogs.addAll(JiraMapper.worklogs(hit));
 

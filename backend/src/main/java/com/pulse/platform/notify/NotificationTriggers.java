@@ -7,6 +7,7 @@ import io.vertx.core.json.JsonObject;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.Locale;
 
 /**
  * Trigger helpers (task 5.3, spec platform/notifications "Notification triggers"): one builder per
@@ -274,6 +275,29 @@ public final class NotificationTriggers
     {
         return notice(assigneeUserId, STALE_NUDGE,
                 "Nudge: " + issueKey + " has had no activity for " + idleDays + (idleDays == 1 ? " day" : " days"),
+                link("/work-items", "issue", issueKey));
+    }
+
+    /**
+     * "Nudge: PROJ-12 has waited in review for 3.0 working days" to the assignee of an issue flagged Review wait or QA
+     * wait (change phase-dwell-time-tracker, design.md decision 9); the stale-work nudge kind.
+     *
+     * @param phase "review" or "QA", as the sentence reads
+     */
+    public static JsonObject phaseWaitNudge(String assigneeUserId, String issueKey, String phase, double days)
+    {
+        return notice(assigneeUserId, STALE_NUDGE,
+                "Nudge: " + issueKey + " has waited in " + phase + " for " + String.format(Locale.ROOT, "%.1f", days) + " working days",
+                link("/work-items", "issue", issueKey));
+    }
+
+    /**
+     * "Nudge: PROJ-12 · End date pushed" to the person of a Jira violation a manager kept flagged (change
+     * jira-hygiene-and-slippage, spec work/work-items "Nudge on a Jira violation"); the stale-work nudge kind.
+     */
+    public static JsonObject jiraViolationNudge(String assigneeUserId, String issueKey, String ruleLabel)
+    {
+        return notice(assigneeUserId, STALE_NUDGE, "Nudge: " + issueKey + " · " + ruleLabel + " · please add the reason",
                 link("/work-items", "issue", issueKey));
     }
 

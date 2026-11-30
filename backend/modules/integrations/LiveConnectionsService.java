@@ -13,6 +13,8 @@ import com.pulse.platform.live.LiveHttpException;
 import com.pulse.platform.live.LoopbackFlag;
 import com.pulse.platform.live.SyncStateRepository;
 import com.pulse.platform.live.TestProofs;
+import com.pulse.platform.live.WebhookCapable;
+import com.pulse.platform.live.WebhookSecrets;
 import com.pulse.platform.module.ModuleContext;
 import com.pulse.platform.secrets.SecretKeyException;
 import io.vertx.core.Future;
@@ -357,6 +359,70 @@ final class LiveConnectionsService
                                 "integration", tool, new JsonObject().put("change", "disconnected").put("live", true))));
             });
         }).compose(v -> connection(tool));
+    }
+
+    // ------------------------------------------------------------------ webhook secret
+
+    /**
+     * Generates or regenerates the tool's webhook secret (task 4.2, change jira-scheduled-sync-and-webhooks
+     * design.md decision 7). Resolves to {@code {url, last4}}: the only answer that carries the full URL,
+     * whose last path segment is the secret. The secret, the credential activity log and the audit entry
+     * are written in one transaction; the log and audit say only that a secret was generated.
+     *
+     * <ul>
+     *   <li>404 when the tool has no live connector or its connector accepts no webhooks;</li>
+     *   <li>422 {@code secret_key_missing} without {@code PULSE_SECRET_KEY}, and 422
+     *       {@code public_base_url_missing} without {@code http.publicBaseUrl}, before anything is stored;</li>
+     *   <li>409 {@code not_connected} when no connection was ever saved for the tool.</li>
+     * </ul>
+     */
+    Future<JsonObject> webhookSecret(JsonObject user, String tool)
+    {
+        if (!(connector(tool) instanceof WebhookCapable))
+        {
+            return Future.failedFuture(ApiException.notFound("not_found", "This tool does not accept webhooks."));
+        }
+
+        if (!ctx.secrets().configured())
+        {
+            return Future.failedFuture(SecretKeyException.missing());
+        }
+
+        String baseUrl;
+
+        try
+        {
+            baseUrl = WebhookSecrets.publicBaseUrl(ctx.config());
+        }
+        catch (IllegalArgumentException e)
+        {
+            return Future.failedFuture(ApiException.unprocessable("public_base_url_invalid",
+                    "Set " + WebhookSecrets.BASE_URL_ENV + " to the http(s) address the tool can reach Pulse at: " + e.getMessage()));
+        }
+
+        if (baseUrl == null)
+        {
+            return Future.failedFuture(ApiException.unprocessable("public_base_url_missing",
+                    "Set " + WebhookSecrets.BASE_URL_ENV + " to the address the tool can reach Pulse at, then generate the secret."));
+        }
+
+        UUID actor = UUID.fromString(user.getString("id"));
+
+        return ctx.sql().inTransaction(tx -> new WebhookSecrets(tx, ctx.secrets()).generate(tool).compose(secret ->
+        {
+            boolean regenerated = secret.getBoolean("regenerated");
+
+            return new IntegrationsRepository(tx).log(tool, regenerated ? "changed" : "added", regenerated
+                            ? "Webhook secret regenerated (the old webhook URL no longer works)"
+                            : "Webhook secret generated", actor)
+                    .compose(v -> AuditService.record(tx, AuditService.entry(user, AuditEvents.CREDENTIAL_CHANGED,
+                            "integration", tool, new JsonObject()
+                                    .put("change", regenerated ? "webhook_secret_regenerated" : "webhook_secret_generated")
+                                    .put("live", true))))
+                    .map(v -> new JsonObject()
+                            .put("url", WebhookSecrets.url(baseUrl, tool, secret.getString("token")))
+                            .put("last4", secret.getString("last4")));
+        }));
     }
 
     // ------------------------------------------------------------------ helpers

@@ -23,7 +23,10 @@ import java.util.Set;
  *   <li>f. blockers raised within a day under 70% −0.25;</li>
  *   <li>g. process adherence (DoD, PR review, stand-up average) under 85% −0.25;</li>
  *   <li>h. attendance score (task 4.6, when rule {@code att.inCulture} is on): under 70% −0.5, under 85%
- *       −0.25, and −0.25 for any day absent without leave.</li>
+ *       −0.25, and −0.25 for any day absent without leave;</li>
+ *   <li>i. Jira hygiene (change jira-hygiene-and-slippage, when rule {@code hygiene.inDiscipline} is on): unexcused
+ *       Jira violations in the hygiene window at or above the major cut-off (6) −0.5, at or above the minor one (3)
+ *       −0.25. It adjusts an existing score only: a person with no Discipline data stays 3.0.</li>
  * </ul>
  * The score is never more than 1 below the base and never below 1, and stays 3.0 until 4 weeks of
  * data exist. A holder of reviews.calibrate may override it with a score 1–5 and a written reason
@@ -36,9 +39,10 @@ import java.util.Set;
  *  "replan": [proactive, late], "status": [wrong, checked], "block": [early, raised],
  *  "logSame": 85, "bulk": 1,              // % worklogs same day, bulk entries
  *  "dod": 95, "review": 100, "standup": 90,  // process adherence %; review from the PR data (calc/work)
- *  "attendance": {"score": 92, "absent": 0}}  // attStats (task 4.6), or null
+ *  "attendance": {"score": 92, "absent": 0},  // attStats (task 4.6), or null
+ *  "jira": {"unexcused": 4}}              // work.jiraHygiene (rule i), or null
  * }</pre>
- * Rules: {@code {d5, d4, d3, d2, attInCulture}}.
+ * Rules: {@code {d5, d4, d3, d2, attInCulture, hygieneInDiscipline, hygieneMinor, hygieneMajor}}.
  */
 public final class Discipline
 {
@@ -77,6 +81,11 @@ public final class Discipline
     public static final int ATTENDANCE_TARGET = 85;
 
     public static final int ATTENDANCE_LOW = 70;
+
+    /** Rule i defaults: unexcused Jira violations in the window that cost 0.25 and 0.5. */
+    public static final int HYGIENE_MINOR = 3;
+
+    public static final int HYGIENE_MAJOR = 6;
 
     private Discipline()
     {
@@ -201,6 +210,24 @@ public final class Discipline
             }
         }
 
+        JsonObject jira = in.getJsonObject("jira");
+
+        if (rules.getBoolean("hygieneInDiscipline", true) && jira != null)
+        {
+            int unexcused = jira.getInteger("unexcused", 0);
+
+            String shown = unexcused + " unexcused";
+
+            if (unexcused >= rules.getInteger("hygieneMajor", HYGIENE_MAJOR))
+            {
+                adj.add(adjustment("i", "Jira hygiene", shown, -0.5));
+            }
+            else if (unexcused >= rules.getInteger("hygieneMinor", HYGIENE_MINOR))
+            {
+                adj.add(adjustment("i", "Jira hygiene", shown, -0.25));
+            }
+        }
+
         double total = 0;
 
         for (Object o : adj)
@@ -212,7 +239,7 @@ public final class Discipline
 
         double auto = enoughData ? Num.fixed(Math.max(1, Math.max(base - 1, base + total)), 2) : DEFAULT_SCORE;
 
-        return new JsonObject()
+        JsonObject out = new JsonObject()
                 .put("days", days.copy())
                 .put("updated", updated)
                 .put("compliance", compliance)
@@ -233,6 +260,13 @@ public final class Discipline
                 .put("adjustments", adj)
                 .put("auto", auto)
                 .put("targets", targets(rules));
+
+        if (jira != null)
+        {
+            out.put("jira", jira.copy());
+        }
+
+        return out;
     }
 
     /**

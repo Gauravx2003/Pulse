@@ -2,6 +2,7 @@ package com.pulse.modules.utilization;
 
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.ResultGuard;
+import com.pulse.calc.work.PhaseFormulas;
 import com.pulse.calc.work.TeamFormulas;
 import com.pulse.platform.http.ApiException;
 import com.pulse.platform.module.ModuleContext;
@@ -18,7 +19,8 @@ import java.util.UUID;
 /**
  * Team utilization (task 9.1, spec work/team-utilization): the visible team for a period. The people
  * come from the policy scope; every number comes from the {@code work.teamLive} and
- * {@code work.teamPeriod} formulas, which are given only those people.
+ * {@code work.teamPeriod} formulas, which are given only those people, and the Phase bottlenecks card
+ * from {@code work.phaseBottlenecks} (change phase-dwell-time-tracker).
  */
 public final class UtilizationService
 {
@@ -40,7 +42,8 @@ public final class UtilizationService
 
     /**
      * {@code {period, live, team: {name, people}, kpis, people, ...}}: for the active sprint also
-     * {@code suggestion} and {@code heatmap}, for a closed period {@code release} and {@code sprints}.
+     * {@code suggestion} and {@code heatmap}, for a closed period {@code release} and {@code sprints}; for both
+     * {@code phaseBottlenecks}.
      * Without {@code period} the active sprint, else the current month; a bad key answers 400.
      */
     Future<JsonObject> team(JsonObject user, String periodKey)
@@ -81,10 +84,15 @@ public final class UtilizationService
                         ? calc.get(TeamFormulas.TEAM_LIVE, params)
                         : calc.get(TeamFormulas.TEAM_PERIOD, params.put("period", p.getString("key")));
 
+                Future<Object> phases = calc.get(PhaseFormulas.PHASE_BOTTLENECKS, new JsonObject()
+                        .put("people", ids.toString())
+                        .put("period", p.getString("key")));
+
                 boolean everyone = PolicyService.permissions(user).contains("all.view");
 
-                return body.map(result -> unassigned((ResultGuard.isNotApplicable(result) ? new JsonObject()
-                                : ((JsonObject) result).copy()), everyone)
+                return Future.all(body, phases).map(done -> unassigned((ResultGuard.isNotApplicable(body.result()) ? new JsonObject()
+                                : ((JsonObject) body.result()).copy()), everyone)
+                        .put("phaseBottlenecks", ResultGuard.isNotApplicable(phases.result()) ? null : phases.result())
                         .put("period", p)
                         .put("live", live)
                         .put("team", new JsonObject()

@@ -318,9 +318,11 @@ final class PrototypeWork
 
         await(owner.execute("""
                 INSERT INTO bugs (key, title, severity, status, environment, origin_person_id, assignee_id, fixed_by_id,
-                                  proactive, reported_on, resolved_on, source, external_id)
+                                  proactive, reported_on, resolved_on, source, external_id, fixed, self_picked)
                 SELECT x.key, x.title, x.severity, x.status, x.environment, x.origin, x.assignee, x.fixed_by, x.proactive,
-                       x.reported_on, x.resolved_on, 'test', x.key
+                       x.reported_on, x.resolved_on, 'test', x.key,
+                       -- as the seed mapper (V392): fixed when resolved with a fixer, self-picked when proactive
+                       x.status = 'Resolved' AND x.fixed_by IS NOT NULL, x.proactive
                 FROM json_to_recordset($1::json) AS x(key text, title text, severity text, status text, environment text,
                      origin uuid, assignee uuid, fixed_by uuid, proactive boolean, reported_on date, resolved_on date)""",
                 Tuple.of(bugs)));

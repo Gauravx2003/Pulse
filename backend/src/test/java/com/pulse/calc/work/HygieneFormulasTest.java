@@ -165,10 +165,12 @@ class HygieneFormulasTest
         JsonObject a = hygiene("person.a");
 
         assertEquals(new JsonObject().put("days", 30).put("from", "2026-02-19").put("to", TODAY), a.getJsonObject("window"));
-        assertEquals(2, count(a, JiraHygiene.END_PUSH, "open"));
+        // PROJ-102's on-time push with a same-day comment is a violation too: every push counts
+        assertEquals(3, count(a, JiraHygiene.END_PUSH, "open"));
         assertEquals(1, count(a, JiraHygiene.BLOCKED_NO_COMMENT, "open"));
-        assertEquals(3, a.getInteger("unexcused"));
-        assertEquals(List.of("end_push:PROJ-101:open", "end_push:PROJ-121:open", "blocked_no_comment:PROJ-114:open"), items(a));
+        assertEquals(4, a.getInteger("unexcused"));
+        assertEquals(List.of("end_push:PROJ-101:open", "end_push:PROJ-121:open", "end_push:PROJ-102:open",
+                "blocked_no_comment:PROJ-114:open"), items(a));
 
         JsonObject push = a.getJsonArray("items").getJsonObject(0);
 
@@ -181,16 +183,20 @@ class HygieneFormulasTest
                 a.getJsonObject("slippage"));
     }
 
-    /** Person B: the year typo on PROJ-103 and the 4-issue burst are listed as ignored and excuse everything. */
+    /**
+     * Person B: the year typo on PROJ-103 and the 4-issue burst are listed as ignored; PROJ-120's two pushes, on time
+     * and commented, are violations all the same.
+     */
     @Test
     @Order(2)
-    void personBHasOnlyIgnoredRows() throws Exception
+    void personBsCommentedPushesAreViolationsAndTheIgnoredRowsAreNot() throws Exception
     {
         JsonObject b = hygiene("person.b");
 
         assertEquals(1, count(b, JiraHygiene.END_PUSH, "ignored"));
         assertEquals(4, count(b, JiraHygiene.END_MISSING, "ignored"));
-        assertEquals(0, b.getInteger("unexcused"));
+        assertEquals(2, count(b, JiraHygiene.END_PUSH, "open"));
+        assertEquals(2, b.getInteger("unexcused"), "the two PROJ-120 pushes, nothing ignored");
 
         // PROJ-120: two pushes with reasons, before the deadline; the typo push on PROJ-103 is not counted
         assertEquals(new JsonObject().put("issues", 1).put("pushes", 2).put("late", 0).put("silent", 0),
@@ -260,9 +266,9 @@ class HygieneFormulasTest
 
         JsonObject a = hygiene("person.a");
 
-        assertEquals(2, a.getInteger("unexcused"));
+        assertEquals(3, a.getInteger("unexcused"));
         assertEquals(1, count(a, JiraHygiene.END_PUSH, "legit"));
-        assertEquals(1, count(a, JiraHygiene.END_PUSH, "open"));
+        assertEquals(2, count(a, JiraHygiene.END_PUSH, "open"));
 
         JsonObject legit = a.getJsonArray("items").getJsonObject(0);
 
@@ -289,7 +295,7 @@ class HygieneFormulasTest
         JsonObject a = hygiene("person.a");
 
         assertEquals(1, count(a, JiraHygiene.BLOCKED_NO_COMMENT, "flagged"));
-        assertEquals(2, a.getInteger("unexcused"));
+        assertEquals(3, a.getInteger("unexcused"));
     }
 
     /** A reviewed row that the refresh no longer detects is hidden. */
@@ -345,13 +351,19 @@ class HygieneFormulasTest
 
         assertEquals(List.of(), ruleI(d));
 
-        // a person with no Discipline data has no inputs at all: rule i makes no score
+        // no discipline_inputs row (rules c-g not connected): the daily updates and rule i still make inputs, and the
+        // unconnected rules arrive as not applicable, a neutral 0 in Discipline
         api.exec("DELETE FROM discipline_inputs WHERE person_id = '" + PEOPLE.get("person.c") + "'");
 
         calc.invalidate(DisciplineFormulas.DISCIPLINE);
 
-        assertTrue(ResultGuard.isNotApplicable(TestApi.await(calc.get(DisciplineFormulas.INPUTS,
-                new JsonObject().put("person", PEOPLE.get("person.c"))))));
+        JsonObject unconnected = (JsonObject) TestApi.await(calc.get(DisciplineFormulas.INPUTS,
+                new JsonObject().put("person", PEOPLE.get("person.c"))));
+
+        assertFalse(unconnected.getJsonArray("days").isEmpty(), unconnected.encode());
+        assertTrue(ResultGuard.isNotApplicable(unconnected.getValue("replan")), unconnected.encode());
+        assertTrue(ResultGuard.isNotApplicable(unconnected.getValue("logSame")), unconnected.encode());
+        assertTrue(unconnected.containsKey("jira"), unconnected.encode());
     }
 
     /** The rule i adjustments of {@code core.discipline} as {@code "i:points"}. */

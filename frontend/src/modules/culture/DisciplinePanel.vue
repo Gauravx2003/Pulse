@@ -11,7 +11,7 @@
         <StatTile v-for="k in kpis" :key="k.label" :eyebrow="k.label" :value="k.value" :foot="k.caption" />
       </PlKpiRow>
 
-      <h3 class="pl-h3 cv-h3">Daily updates · last 4 weeks (leave and holidays excluded)</h3>
+      <h3 class="pl-h3 cv-h3">Daily updates · last 4 weeks (leave, holidays and visits excluded)</h3>
       <ul class="cv-days" aria-label="Daily updates">
         <li v-for="day in m.days" :key="day[0]" :class="day[1] ? 'u2' : 'u5'" class="pl-heat-cell">
           <span>{{ formatDate(day[0]) }}</span>
@@ -83,6 +83,13 @@ const RULE_COLUMNS = [
   { key: 'state', label: 'Status' },
 ];
 
+const NOT_CONNECTED = 'No data source connected yet · neutral, no adjustment';
+
+// a rule input the server has no source for: null, or the not-applicable state
+function known(value) {
+  return value !== null && value !== undefined && !(typeof value === 'object' && value.notApplicable === true);
+}
+
 const m = computed(() => props.discipline?.metrics ?? null);
 const override = computed(() => props.discipline?.override ?? null);
 
@@ -93,7 +100,7 @@ const kpis = computed(() => {
   return [
     { label: 'Daily update compliance', value: `${x.compliance}%`, caption: `${x.updated} of ${x.days.length} working days` },
     { label: 'Base rating', value: `${x.base} / 5`, caption: 'from the compliance band' },
-    { label: 'Adjustments', value: adj.toFixed(2), caption: `${(x.adjustments ?? []).length} from b–h` },
+    { label: 'Adjustments', value: adj.toFixed(2), caption: `${(x.adjustments ?? []).length} from b–i` },
     {
       label: 'Discipline score',
       value: `${fixed(props.discipline.score)} / 5`,
@@ -109,13 +116,63 @@ const ruleRows = computed(() => {
   const t = x.targets ?? {};
 
   return [
-    { code: 'a', measure: 'Daily update compliance', how: 'Days with a meaningful update on active tickets ÷ working days with active tickets', value: `${x.compliance}%`, target: `≥ ${t.compliance}% (5 at ≥ ${t.complianceTop}%)`, ok: x.compliance >= t.compliance },
+    { code: 'a', measure: 'Daily update compliance', how: 'Days with a status change, comment, worklog or linked commit on your tickets ÷ working days with a ticket In Progress', value: `${x.compliance}%`, target: `≥ ${t.compliance}% (5 at ≥ ${t.complianceTop}%)`, ok: x.compliance >= t.compliance },
     { code: 'b', measure: 'Stale tickets', how: 'Assigned tickets with no recent update', value: String(x.stale), target: '0', ok: x.stale === 0 },
-    { code: 'c', measure: 'Proactive re-planning', how: `${x.replanN?.[0] ?? 0} due-date changes before the due date, ${x.replanN?.[1] ?? 0} after it had passed`, value: `${x.replan}%`, target: `≥ ${t.replan}%`, ok: x.replan >= t.replan },
-    { code: 'd', measure: 'Status accuracy', how: `${x.statusN?.[0] ?? 0} of ${x.statusN?.[1] ?? 0} tickets had a status not matching reality`, value: `${x.status}%`, target: `≥ ${t.status}%`, ok: x.status >= t.status },
-    { code: 'e', measure: 'Time logging accuracy', how: `${x.bulk} bulk entries (3+ days logged at once)`, value: `${x.logSame}% same-day`, target: `≥ ${t.logSame}%, < ${t.bulkBelow} bulk`, ok: x.logSame >= t.logSame && x.bulk < t.bulkBelow },
-    { code: 'f', measure: 'Early blocker reporting', how: `${x.blockN?.[0] ?? 0} of ${x.blockN?.[1] ?? 0} blockers flagged within 1 working day`, value: `${x.block}%`, target: `≥ ${t.block}%`, ok: x.block >= t.block },
-    { code: 'g', measure: 'Process adherence', how: 'Definition of done, PR standard and stand-up attendance', value: `${x.process}%`, target: `≥ ${t.process}%`, ok: x.process >= t.process },
+    ...[
+      {
+        code: 'c',
+        measure: 'Proactive re-planning',
+        known: known(x.replan),
+        how: () => `${x.replanN[0]} due-date changes before the due date, ${x.replanN[1]} after it had passed`,
+        value: () => `${x.replan}%`,
+        target: `≥ ${t.replan}%`,
+        ok: () => x.replan >= t.replan,
+      },
+      {
+        code: 'd',
+        measure: 'Status accuracy',
+        known: known(x.status),
+        how: () => `${x.statusN[0]} of ${x.statusN[1]} tickets had a status not matching reality`,
+        value: () => `${x.status}%`,
+        target: `≥ ${t.status}%`,
+        ok: () => x.status >= t.status,
+      },
+      {
+        code: 'e',
+        measure: 'Time logging accuracy',
+        known: known(x.logSame) && known(x.bulk),
+        how: () => `${x.bulk} bulk entries (3+ days logged at once)`,
+        value: () => `${x.logSame}% same-day`,
+        target: `≥ ${t.logSame}%, < ${t.bulkBelow} bulk`,
+        ok: () => x.logSame >= t.logSame && x.bulk < t.bulkBelow,
+      },
+      {
+        code: 'f',
+        measure: 'Early blocker reporting',
+        known: known(x.block),
+        how: () => `${x.blockN[0]} of ${x.blockN[1]} blockers flagged within 1 working day`,
+        value: () => `${x.block}%`,
+        target: `≥ ${t.block}%`,
+        ok: () => x.block >= t.block,
+      },
+      {
+        code: 'g',
+        measure: 'Process adherence',
+        known: known(x.process),
+        how: () => 'Definition of done, PR standard and stand-up attendance (the parts with data)',
+        value: () => `${x.process}%`,
+        target: `≥ ${t.process}%`,
+        ok: () => x.process >= t.process,
+      },
+    ].map((r) => ({
+      code: r.code,
+      measure: r.measure,
+      // a rule whose source is not connected yet is neutral: no value, no adjustment
+      how: r.known ? r.how() : NOT_CONNECTED,
+      value: r.known ? r.value() : '—',
+      target: r.target,
+      ok: r.known ? r.ok() : null,
+    })),
     {
       code: 'h',
       measure: 'Attendance & leave',

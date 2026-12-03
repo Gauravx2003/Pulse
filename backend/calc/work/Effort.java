@@ -665,7 +665,7 @@ public final class Effort
     {
         String customer = ticket.getString("customer");
 
-        String how = ticket.getString("howTaken", "Assigned");
+        String how = ticket.getString("howTaken") == null ? "Assigned" : ticket.getString("howTaken");
 
         Object csat = ticket.getValue("csat");
 
@@ -673,22 +673,21 @@ public final class Effort
                 ticket.getString("title") + (customer == null ? "" : " (" + customer + ")"),
                 how.startsWith("Self-picked") ? "Self-picked from support queue" : how,
                 "Support desk: " + how + (csat == null ? "" : " · CSAT " + csat + "/5"),
-                "Support desk", LocalDate.parse(ticket.getString("openedOn")),
+                "Support desk", LocalDate.parse(ticket.getString(ticket.getString("resolvedOn") == null ? "openedOn" : "resolvedOn")),
                 Workload.orZero(Workload.number(ticket, "hours")), "Resolved".equals(ticket.getString("status")));
     }
 
     /**
-     * Proactive fix: a bug in someone else's code this person assigned to themself and resolved.
+     * Proactive fix: a bug this person picked from the pool (assigned it to themself from unassigned) and fixed.
      */
-    public static JsonObject proactiveFix(JsonObject bug, String codeOwner, double hours)
+    public static JsonObject proactiveFix(JsonObject bug, double hours)
     {
         LocalDate resolved = bug.getString("resolvedOn") == null ? null : LocalDate.parse(bug.getString("resolvedOn"));
 
-        return item(PROACTIVE_FIX, bug.getString("key"), bug.getString("title") + " (code by " + codeOwner + ")",
-                "Self-assigned from bug backlog",
-                "Jira: resolved " + (resolved == null ? "—" : CalendarFormat.date(resolved))
-                        + (bug.getString("originRef") == null ? "" : "; bug linked to " + bug.getString("originRef")),
-                "Jira + GitHub", resolved == null ? LocalDate.parse(bug.getString("reportedOn")) : resolved, hours,
+        return item(PROACTIVE_FIX, bug.getString("key"), bug.getString("title"),
+                "Self-picked from the bug pool",
+                "Jira: picked up from unassigned, resolved " + (resolved == null ? "—" : CalendarFormat.date(resolved)),
+                "Jira", resolved == null ? LocalDate.parse(bug.getString("reportedOn")) : resolved, hours,
                 "Resolved".equals(bug.getString("status")));
     }
 

@@ -66,10 +66,11 @@ public class PasswordService
      * Sends an Invited user a set-password link through the outbox, replacing any earlier unused
      * invite link; audited. Call it with the executor of the caller's transaction (e.g. the add-user
      * or resend-invite action of task 5.1) so the link and the audit entry commit with the action.
-     * Fails with 404 for an unknown user and 409 when the user is not Invited.
+     * Fails with 404 for an unknown user and 409 when the user is not Invited. Resolves to the link, which the
+     * caller may show while no email is delivered ({@link AuthSettings#showInviteLinks}).
      */
-    public static Future<Void> issueInvite(SqlExecutor tx, AuthSettings settings, String userId, String actorId,
-                                           String sourceIp)
+    public static Future<String> issueInvite(SqlExecutor tx, AuthSettings settings, String userId, String actorId,
+                                             String sourceIp)
     {
         PasswordTokenRepository repo = new PasswordTokenRepository(tx);
 
@@ -103,7 +104,8 @@ public class PasswordService
                     .compose(v -> AuditService.record(tx, AuthService.entry("auth.invite.sent", "success", actorId, sourceIp)
                             .put("targetType", "user")
                             .put("targetId", userId)
-                            .put("summary", new JsonObject().put("expiresInSeconds", settings.inviteTtlSeconds()))));
+                            .put("summary", new JsonObject().put("expiresInSeconds", settings.inviteTtlSeconds()))))
+                    .map(link);
         });
     }
 

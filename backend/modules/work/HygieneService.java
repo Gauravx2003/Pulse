@@ -9,6 +9,7 @@ import com.pulse.platform.audit.AuditService;
 import com.pulse.platform.http.ApiException;
 import com.pulse.platform.live.ConnectionRepository;
 import com.pulse.platform.module.ModuleContext;
+import com.pulse.platform.notify.NotificationTriggers;
 import com.pulse.platform.policy.PolicyService;
 import com.pulse.platform.policy.Scope;
 import io.vertx.core.Future;
@@ -210,12 +211,50 @@ public final class HygieneService
                 {
                     JsonObject violation = item(saved).put("canReview", true);
 
-                    if (!nudge)
+                    Future<JsonObject> nudged = nudge ? nudge(user, saved) : Future.succeededFuture(null);
+
+                    // a nudge that went out already told the person; otherwise the review notification does
+                    return nudged.compose(sent -> (sent != null && sent.getBoolean("sent", false)
+                                    ? Future.<Void>succeededFuture()
+                                    : tellPerson(user, saved, decision, text != null))
+                            .map(v -> new JsonObject().put("violation", violation).put("nudge", sent)));
+                });
+    }
+
+    /**
+     * Tells the person of the violation, in the bell, how their manager reviewed it
+     * ({@link NotificationTriggers#jiraViolationReviewed}). Nobody is told when the person has no Pulse account
+     * or is the reviewer; a failure is logged and never undoes the saved review.
+     */
+    private Future<Void> tellPerson(JsonObject user, JsonObject violation, String decision, boolean hasNote)
+    {
+        String personId = violation.getString("personId");
+
+        if (personId == null)
+        {
+            return Future.succeededFuture();
+        }
+
+        String label = HygieneFormulas.LABELS.getOrDefault(violation.getString("rule"), violation.getString("rule"));
+
+        return new NudgeRepository(ctx.sql()).recipient(UUID.fromString(personId))
+                .compose(recipient ->
+                {
+                    String userId = recipient == null ? null : recipient.getString("userId");
+
+                    if (userId == null || userId.equals(user.getString("id")))
                     {
-                        return Future.succeededFuture(new JsonObject().put("violation", violation).putNull("nudge"));
+                        return Future.<Void>succeededFuture();
                     }
 
-                    return nudge(user, saved).map(sent -> new JsonObject().put("violation", violation).put("nudge", sent));
+                    return ctx.notifications().notify(ctx.sql(), NotificationTriggers.jiraViolationReviewed(userId,
+                            user.getString("name"), violation.getString("issueKey"), label, decision, hasNote)).<Void>mapEmpty();
+                })
+                .recover(e ->
+                {
+                    log.warn("The review of Jira violation {} was saved, but its notification failed", violation.getString("id"), e);
+
+                    return Future.succeededFuture();
                 });
     }
 

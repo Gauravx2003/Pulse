@@ -91,7 +91,7 @@ class UsersRoutesTest
     private static JsonObject newUser(String name, String email, String role, String managerId) throws Exception
     {
         JsonObject body = new JsonObject().put("name", name).put("email", email).put("roleId", roleId(role))
-                .put("title", "Engineer").put("department", "Platform").put("level", "L2");
+                .put("title", "Engineer").put("department", "Engineering · Platform").put("level", "L2");
 
         if (managerId != null)
         {
@@ -231,6 +231,20 @@ class UsersRoutesTest
         assertEquals(1, api.count("SELECT count(*) FROM people WHERE user_id = '" + id + "'"), "Employees get a profile");
         assertEquals(1, api.count("SELECT count(*) FROM outbox WHERE recipient = 'pia@pulse.demo' AND body LIKE '%set-password#token=%'"),
                 "a set-password link is emailed");
+
+        // while no email is delivered, the adder gets the same link to pass on
+        String link = created.getString("inviteLink");
+
+        assertTrue(link != null && link.contains("/set-password#token="), created.encode());
+        assertEquals(1, api.count("SELECT count(*) FROM outbox WHERE recipient = 'pia@pulse.demo' AND body LIKE '%"
+                + link.substring(link.indexOf("#token=")) + "%'"), "the shown link is the emailed one");
+
+        HttpResponse<Buffer> again = api.post("/api/v1/users/items/" + id + "/invite", admin, new JsonObject());
+
+        assertEquals(200, again.statusCode(), again.bodyAsString());
+        assertTrue(again.bodyAsJsonObject().getString("inviteLink", "").contains("/set-password#token="));
+        assertFalse(again.bodyAsJsonObject().getString("inviteLink").equals(link), "a new invite, a new link");
+
         assertEquals(1, api.count("SELECT count(*) FROM reporting_lines WHERE user_id = '" + id + "' AND valid_to IS NULL "
                 + "AND valid_from = '" + TODAY + "'"));
 

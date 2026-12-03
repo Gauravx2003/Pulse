@@ -112,3 +112,47 @@ test.describe.serial('Culture values as rahul@', () => {
     await expect(card(page, 'Evidence log')).toContainText(KUDOS);
   });
 });
+
+test('without a 360° this quarter the values show as a labelled data-only preview', async ({ page }) => {
+  // the server's answer for a person with no 360° rating (CultureRoutesTest checks the server side): real numbers,
+  // turned into the data-only shape
+  await page.route(/\/api\/v1\/culture\/people\/[^/]+\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+
+    body.scored = false;
+    body.dataOnly = true;
+    body.pillar = null;
+    body.values = body.values.map((v) =>
+      v.value === 'Moral & Ethics' ? { ...v, score: null, parts: null } : { ...v, parts: { dataOnly: true, dataScore: v.score, weight: 100 } },
+    );
+
+    await route.fulfill({ response: res, json: body });
+  });
+
+  await page.route(/\/api\/v1\/culture\/people\/[^/]+\/values\/[^/?]+/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+
+    if (body.detail) {
+      body.detail = { ...body.detail, parts: { dataOnly: true, dataScore: body.detail.score, weight: 100 }, raterGroups: [], bonusItems: [] };
+    }
+
+    await route.fulfill({ response: res, json: body });
+  });
+
+  await open(page, DEMO.employee, '?value=Outcome%20Ownership');
+
+  await expect(page.locator('.pl-alert')).toContainText('these scores come from Jira data alone');
+  await expect(page.getByText('From Jira data only · click a value to open it')).toBeVisible();
+  await expect(page.getByText(/^Culture pillar/)).toHaveCount(0);
+
+  const how = card(page, 'How Outcome Ownership is calculated');
+
+  await expect(how).toContainText('Data-only score');
+  await expect(how).toContainText('not used in the performance index or appraisal');
+  await expect(how).not.toContainText('360° rating —');
+  await expect(how.getByRole('table', { name: 'Data parameters' }).locator('tbody tr')).not.toHaveCount(0);
+
+  await expectNoHorizontalScroll(page);
+});

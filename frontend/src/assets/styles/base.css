@@ -148,6 +148,10 @@ textarea {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.pl-kpis.k3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .pl-kpis > * {
   min-width: 0;
 }
@@ -478,6 +482,10 @@ textarea.pl-input {
   z-index: 51;
   display: flex;
   flex-direction: column;
+}
+
+.pl-drawer-wide {
+  width: min(960px, 100%);
 }
 
 .pl-drawer:focus {
@@ -879,7 +887,8 @@ textarea.pl-input {
   }
 
   .pl-kpis,
-  .pl-kpis.k4 {
+  .pl-kpis.k4,
+  .pl-kpis.k3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

@@ -5,6 +5,7 @@ import com.pulse.calc.core.CalcContext;
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.Formula;
 import com.pulse.calc.core.FormulaModule;
+import com.pulse.calc.core.PeriodCalendar;
 import com.pulse.calc.core.WorkingDays;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
@@ -28,12 +29,16 @@ import static com.pulse.calc.work.WorkloadFormulas.uuid;
 /**
  * The Action center's formulas (task 13.2, spec insight/action-center), exposed through CalcService:
  * <ul>
+ *   <li>{@code work.issueVelocity {person}}: done issues per working day over the same sprints, for a team
+ *   without story points.</li>
  *   <li>{@code work.velocity {person}}: done story points per working day (leave and visits off) over the
  *   last 3 closed sprints.</li>
  *   <li>{@code work.forecast {person}}: the live sprint's forecast ({@link ActionCenter#forecast}); null
  *   without an active sprint.</li>
  *   <li>{@code work.nextSprint {}}: {@code {key, name, from, end}} of the sprint after the active one: a
- *   future sprint row when Jira has one, else the two working weeks after the active sprint ends.</li>
+ *   future sprint row when Jira has one, else the two working weeks after the active sprint ends. With no active
+ *   sprint (Jira's last sprint is over), the next one starting within two weeks of today, else "Next sprint": the
+ *   two working weeks from the next Monday, never a sprint in the past.</li>
  *   <li>{@code work.capacity {person}}: the next sprint's capacity ({@link ActionCenter#capacity}) with
  *   leave and visits from Track 3's ports, and training and mentoring hours from
  *   {@code people.trainingLoad}.</li>
@@ -52,6 +57,8 @@ public final class ActionCenterFormulas implements FormulaModule
 {
 
     public static final String VELOCITY = "work.velocity";
+
+    public static final String ISSUE_VELOCITY = "work.issueVelocity";
 
     public static final String FORECAST = "work.forecast";
 
@@ -104,7 +111,8 @@ public final class ActionCenterFormulas implements FormulaModule
         work.addAll(Set.of(WorkloadFormulas.ISSUES, WorkloadFormulas.WORKLOGS, EffortFormulas.EXTRA_ITEMS, PULSE, CalcService.PERFORMANCE));
 
         return List.of(
-                Formula.of(VELOCITY, Set.of("person"), work, safe(ActionCenterFormulas::velocity)),
+                Formula.of(VELOCITY, Set.of("person"), work, safe((c, p) -> perDay(c, p, "dspSp"))),
+                Formula.of(ISSUE_VELOCITY, Set.of("person"), work, safe((c, p) -> perDay(c, p, "doneIssues"))),
                 Formula.of(FORECAST, Set.of("person"), work, safe(ActionCenterFormulas::forecast)),
                 Formula.of(NEXT_SPRINT, Set.of(), calendar, safe(ActionCenterFormulas::nextSprint)),
                 Formula.of(CAPACITY, Set.of("person"), work, safe(ActionCenterFormulas::capacity)),
@@ -116,7 +124,11 @@ public final class ActionCenterFormulas implements FormulaModule
 
     // ------------------------------------------------------------------ velocity and forecast
 
-    private static Future<Object> velocity(CalcContext ctx, JsonObject params)
+    /**
+     * Done work per working day over the last closed sprints: story points ({@code dspSp}, never issue counts, so a
+     * team without story points has a velocity of 0) or issues ({@code doneIssues}).
+     */
+    private static Future<Object> perDay(CalcContext ctx, JsonObject params, String field)
     {
         UUID person = uuid(params, "person");
 
@@ -156,7 +168,7 @@ public final class ActionCenterFormulas implements FormulaModule
 
                     Object m = metrics.get(i).result();
 
-                    double done = m instanceof JsonObject o && o.getValue("dsp") instanceof Number n ? n.doubleValue() : 0;
+                    double done = m instanceof JsonObject o && o.getValue(field) instanceof Number n ? n.doubleValue() : 0;
 
                     int working = Workload.count(LocalDate.parse(sprint.getString("from")), LocalDate.parse(sprint.getString("end")), present);
 
@@ -186,14 +198,7 @@ public final class ActionCenterFormulas implements FormulaModule
 
             if (current == null)
             {
-                JsonArray all = calendar.sprints();
-
-                current = all.isEmpty() ? null : all.getJsonObject(0);
-            }
-
-            if (current == null)
-            {
-                return null;
+                return afterToday(calendar, ctx.today());
             }
 
             LocalDate after = LocalDate.parse(current.getString("to")).plusDays(1);
@@ -232,6 +237,41 @@ public final class ActionCenterFormulas implements FormulaModule
         });
     }
 
+    /**
+     * The next sprint when none is active: a sprint of the calendar starting within two weeks of {@code today}, else
+     * the two working weeks from the next Monday, unnumbered ("Next sprint"), since the last sprint's number says
+     * nothing about a gap of weeks.
+     */
+    private static Object afterToday(PeriodCalendar calendar, LocalDate today)
+    {
+        for (int i = 0; i <= 14; i++)
+        {
+            JsonObject future = calendar.sprintOn(today.plusDays(i));
+
+            if (future != null && !LocalDate.parse(future.getString("from")).isBefore(today))
+            {
+                return new JsonObject()
+                        .put("key", future.getString("key"))
+                        .put("name", future.getString("short"))
+                        .put("from", future.getString("from"))
+                        .put("end", future.getString("end"));
+            }
+        }
+
+        LocalDate from = today.plusDays(1);
+
+        while (from.getDayOfWeek() != DayOfWeek.MONDAY)
+        {
+            from = from.plusDays(1);
+        }
+
+        // no key: no sprint of the calendar
+        return new JsonObject()
+                .put("name", "Next sprint")
+                .put("from", from.toString())
+                .put("end", from.plusDays(11).toString());
+    }
+
     private static Future<Object> capacity(CalcContext ctx, JsonObject params)
     {
         UUID person = uuid(params, "person");
@@ -244,9 +284,11 @@ public final class ActionCenterFormulas implements FormulaModule
 
         Future<Object> velocity = ctx.get(VELOCITY, ref);
 
+        Future<Object> issueVelocity = ctx.get(ISSUE_VELOCITY, ref);
+
         Future<Object> load = ctx.optional("people.trainingLoad", ref);
 
-        return Future.all(sprint, days, velocity, load).map(all ->
+        return Future.all(sprint, days, velocity, issueVelocity, load).map(all ->
         {
             if (!(sprint.result() instanceof JsonObject next))
             {
@@ -266,7 +308,7 @@ public final class ActionCenterFormulas implements FormulaModule
             return (Object) ActionCenter.capacity(LocalDate.parse(next.getString("from")), LocalDate.parse(next.getString("end")),
                             d.company(), leave, profile.getJsonArray("visits", new JsonArray()), training.getJsonArray("plans", new JsonArray()),
                             training.getInteger("mentees", 0), ((Number) velocity.result()).doubleValue(),
-                            ctx.rules().getDouble("focus", 6.0), newJoiner(profile.getString("joinedOn"), ctx.today()))
+                            ((Number) issueVelocity.result()).doubleValue(), ctx.rules().getDouble("focus", 6.0), newJoiner(profile.getString("joinedOn"), ctx.today()))
                     .put("sprint", next.getString("name"));
         });
     }

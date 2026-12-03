@@ -116,9 +116,10 @@ class JiraShapeTest
         live = api.queryOne("""
                 SELECT i.id::text AS id, i.key, s.key AS sprint FROM issues i JOIN sprints s ON s.id = i.sprint_id
                 WHERE i.source = 'jira' AND i.assignee_account_id = 'dev.user1' AND s.source = 'jira'
-                ORDER BY i.key LIMIT 1""");
+                  AND s.starts_on <= DATE '%s' AND s.ends_on >= DATE '%s'
+                ORDER BY i.key LIMIT 1""".formatted(TODAY, TODAY));
 
-        assertNotNull(live, "a live issue of dev.user1 in a Jira sprint");
+        assertNotNull(live, "a live issue of dev.user1 in the Jira sprint holding today (not a planned one)");
 
         // built after the sync and the link, so nothing it caches predates them
         calc = new CalcService(api.sql(), PulseClock.of(Clock.systemUTC(), TODAY, false), FormulaRegistry.discover());

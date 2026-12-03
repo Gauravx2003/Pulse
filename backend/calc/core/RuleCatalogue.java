@@ -74,6 +74,9 @@ public final class RuleCatalogue
     /** Jira hygiene detection and its Discipline cut-offs (change jira-hygiene-and-slippage). */
     public static final String HYGIENE = "jira_hygiene";
 
+    /** The Quality pillar's reopen-rate and escape-rate bands (change bugs-support-live-redesign). */
+    public static final String QUALITY = "quality_bands";
+
     /** Permission that edits every group except appraisal standards. */
     public static final String RULES_PERMISSION = "rules.manage";
 
@@ -83,8 +86,9 @@ public final class RuleCatalogue
     /**
      * Reference section 12 defaults, without the PR title pattern (added in {@link #defaults()}), plus the
      * working-day window (change jira-derived-hours), the activity window (change jira-open-issue-flags), the
-     * Jira hygiene group (change jira-hygiene-and-slippage) and the phase wait thresholds (change
-     * phase-dwell-time-tracker), which the seeded version 1 does not hold: a rule set read
+     * Jira hygiene group (change jira-hygiene-and-slippage), the phase wait thresholds (change
+     * phase-dwell-time-tracker) and the Quality pillar bands (change bugs-support-live-redesign), which the
+     * seeded version 1 does not hold: a rule set read
      * from the database goes through {@link #withDefaults} so a later rule reads its default until saved.
      */
     private static final String DEFAULTS_JSON = """
@@ -96,6 +100,7 @@ public final class RuleCatalogue
              "reviewWaitAlertDays":2,"qaWaitAlertDays":2,
              "hygiene":{"windowDays":30,"startGraceDays":1,"wipLimit":3,"burstSeconds":60,"burstIssues":3,
                         "minor":3,"major":6,"inDiscipline":true},
+             "quality":{"reopenBands":[3,7,12,20],"escapeBands":[5,10,20,30]},
              "pts":{"midsprint":1,"incident":2,"takeover":1,"untracked":1,"help":1,"reviews":0.5,"support":1,
                     "proactivefix":1.5,"visit":1.5,"visitDay":0.5,"visitWeekend":1,"visitEsc":0.5,"visitCsat":1},
              "visitCap":8,"prMaxLines":400,"prMinAppr":2,"prCmtMin":20,"prSla":24,"prTarget":85,
@@ -364,6 +369,13 @@ public final class RuleCatalogue
             return hygieneProblem(rules);
         }
 
+        if (QUALITY.equals(group))
+        {
+            JsonObject reopen = bandsProblem(rules, "quality.reopenBands");
+
+            return reopen != null ? reopen : bandsProblem(rules, "quality.escapeBands");
+        }
+
         return null;
     }
 
@@ -437,6 +449,32 @@ public final class RuleCatalogue
                 .put("message", "The major cut-off (" + plain(hi.doubleValue()) + ") must not be below the minor cut-off ("
                         + plain(lo.doubleValue()) + ").")
                 .put("field", "hygiene.major");
+    }
+
+    /**
+     * Lower-is-better bands at {@code path} (score 5 first) must not decrease, so every rate falls in one band.
+     */
+    private static JsonObject bandsProblem(JsonObject rules, String path)
+    {
+        if (!(read(rules, path) instanceof JsonArray bands))
+        {
+            return null;
+        }
+
+        for (int i = 1; i < bands.size(); i++)
+        {
+            if (bands.getValue(i - 1) instanceof Number before && bands.getValue(i) instanceof Number at
+                    && at.doubleValue() < before.doubleValue())
+            {
+                return new JsonObject()
+                        .put("code", "band_order")
+                        .put("message", "The band for " + (5 - i) + " (" + plain(at.doubleValue()) + "%) must not be below the band for "
+                                + (6 - i) + " (" + plain(before.doubleValue()) + "%).")
+                        .put("field", path + "." + i);
+            }
+        }
+
+        return null;
     }
 
     private static void fill(JsonObject target, JsonObject defaults)
@@ -653,6 +691,23 @@ public final class RuleCatalogue
                 f("hygiene.major", "Discipline major cut-off", "Unexcused violations in the window for −0.5 (rule i)",
                         INTEGER, 1, 50, 1, ""),
                 f("hygiene.inDiscipline", "Use Jira hygiene in Discipline", "Discipline rule i", BOOLEAN, 0, 0, 0, "")));
+
+        List<JsonObject> quality = new ArrayList<>();
+
+        for (int i = 0; i < 4; i++)
+        {
+            quality.add(f("quality.reopenBands." + i, "Reopen rate for " + (5 - i), "Share of the person's fixed bugs "
+                    + "reopened, at most this for a score of " + (5 - i) + (i == 3 ? "; above is 1" : ""), INTEGER, 0, 100, 1, "%"));
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            quality.add(f("quality.escapeBands." + i, "Escape rate for " + (5 - i), "Share of the team's bugs reported "
+                    + "in the quarter that reached production, at most this for " + (5 - i) + (i == 3 ? "; above is 1" : ""),
+                    INTEGER, 0, 100, 1, "%"));
+        }
+
+        groups.put(QUALITY, group(QUALITY, "Quality pillar bands", RULES_PERMISSION, null, quality.toArray(JsonObject[]::new)));
 
         groups.put(INDEX, group(INDEX, "Performance index weights", RULES_PERMISSION, "weights",
                 f("weights.delivery", "Delivery", "", INTEGER, 0, 60, 5, "%"),

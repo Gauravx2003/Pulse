@@ -17,3 +17,8 @@ POST /api/v1/users/roles {"name":"x"} => 400 403 403 403 403 403
 PUT /api/v1/users/roles/{id:roles.name=Employee}/permissions/okr.own {} => 400 403 403 403 403 403
 # a built-in role in use cannot be deleted
 DELETE /api/v1/users/roles/{id:roles.name=Employee} => 422 403 403 403 403 403
+# the department list is Admin's: a missing name fails validation; a department people are in cannot be deleted
+GET /api/v1/users/departments => 200 403 403 403 403 403
+POST /api/v1/users/departments {} => 400 403 403 403 403 403
+PUT /api/v1/users/departments/{id:departments.name=QA} {"name":"QA","version":99999} => 200 403 403 403 403 403
+DELETE /api/v1/users/departments/{id:departments.name=QA} => 422 403 403 403 403 403

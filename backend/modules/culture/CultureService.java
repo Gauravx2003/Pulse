@@ -184,7 +184,10 @@ final class CultureService
 
             Future<Object> thresholds = get("core.thresholds", new JsonObject());
 
-            return Future.all(List.of(Future.all(details), scores, pillars, discipline, override, team, evidence, who, thresholds)).map(all ->
+            Future<Object> data = get("core.cultureData", pp);
+
+            return Future.all(List.of(Future.all(details), scores, pillars, discipline, override, team, evidence, who, thresholds, data))
+                    .map(all ->
             {
                 // Scores from core.culture (a closed quarter answers from its snapshot); the parts explain a live one.
                 JsonArray shown = scores.result() instanceof JsonArray a ? a : null;
@@ -205,12 +208,16 @@ final class CultureService
 
                 boolean scored = shown != null;
 
+                // no 360° for the quarter: each value from its measured data parameters alone, labelled, never a pillar
+                boolean dataOnly = !scored && live(period) && dataOnly(values, data.result(), discipline.result());
+
                 JsonObject p = pillars.result() instanceof JsonObject o ? o : new JsonObject();
 
                 return new JsonObject()
                         .put("person", who.result())
                         .put("period", period)
                         .put("scored", scored)
+                        .put("dataOnly", dataOnly)
                         .put("values", values)
                         .put("pillar", p.getValue("culture"))
                         .put("teamAverage", team.result())
@@ -220,6 +227,79 @@ final class CultureService
                         .put("canOverride", canOverride(user, personId));
             });
         }).recover(this::periodError);
+    }
+
+    /** Whether {@code period} is this quarter: a closed quarter keeps its snapshot and gets no data-only preview. */
+    private boolean live(String period)
+    {
+        return period == null || period.equals(quarterOf(today()));
+    }
+
+    /**
+     * Fills {@code values} with data-only scores when there is no 360° rating: each value's {@code core.cultureData}
+     * score from the parameters that have data, Discipline's measured score (not its no-data default), and none for
+     * Moral & Ethics (360° only). Each such value's {@code parts} is {@code {dataOnly, dataScore, weight}}. True when
+     * at least one value got a score.
+     */
+    private static boolean dataOnly(JsonArray values, Object data, Object discipline)
+    {
+        JsonArray byValue = data instanceof JsonArray a ? a : new JsonArray();
+
+        boolean any = false;
+
+        for (int i = 0; i < values.size(); i++)
+        {
+            String value = CultureParameters.VALUES.get(i);
+
+            Object score = null;
+
+            Object weight = null;
+
+            if (CultureParameters.DISCIPLINE.equals(value))
+            {
+                if (discipline instanceof JsonObject d && !"none".equals(d.getString("source")))
+                {
+                    score = d.getValue("score");
+                }
+            }
+            else if (!CultureParameters.MORAL_AND_ETHICS.equals(value) && i < byValue.size()
+                    && byValue.getValue(i) instanceof JsonObject v)
+            {
+                score = v.getValue("score");
+
+                weight = v.getValue("weight");
+            }
+
+            if (score != null)
+            {
+                any = true;
+
+                values.getJsonObject(i).put("score", score)
+                        .put("parts", new JsonObject().put("dataOnly", true).put("dataScore", score).put("weight", weight));
+            }
+        }
+
+        return any;
+    }
+
+    /** The data-only detail of one value (no 360° rating): its data score and parameters; null for Moral & Ethics. */
+    private static JsonObject dataOnlyDetail(String value, Object data)
+    {
+        int i = CultureParameters.VALUES.indexOf(value);
+
+        if (CultureParameters.MORAL_AND_ETHICS.equals(value) || !(data instanceof JsonArray a) || i >= a.size()
+                || !(a.getValue(i) instanceof JsonObject v) || v.getValue("score") == null)
+        {
+            return null;
+        }
+
+        return new JsonObject()
+                .put("value", value)
+                .put("score", v.getValue("score"))
+                .put("parts", new JsonObject().put("dataOnly", true).put("dataScore", v.getValue("score")).put("weight", v.getValue("weight")))
+                .put("raterGroups", new JsonArray())
+                .put("parameters", v.getJsonArray("parameters", new JsonArray()))
+                .put("bonusItems", new JsonArray());
     }
 
     /**
@@ -237,9 +317,12 @@ final class CultureService
 
         return policy.requireVisible(user, personId, PolicyService.DOMAIN_PERSON).compose(scope ->
                 Future.all(get("people.cultureDetail", pp), new CultureRepository(ctx.sql()).values(), evidence(personId, period, value),
-                        get("core.thresholds", new JsonObject())).map(all ->
+                        get("core.thresholds", new JsonObject()), get("core.cultureData", new JsonObject().put("person", personId).put("period", period))).map(all ->
                 {
-                    JsonObject detail = all.resultAt(0) instanceof JsonObject d ? d : null;
+                    JsonObject rated = all.resultAt(0) instanceof JsonObject d ? d : null;
+
+                    // no 360° rating: the value from its data parameters alone (dataOnly in its parts)
+                    JsonObject detail = rated != null || !live(period) ? rated : dataOnlyDetail(value, all.resultAt(4));
 
                     JsonObject def = definition(all.resultAt(1), value);
 

@@ -163,6 +163,13 @@ public final class ExternalAccountRepository extends BaseRepository
         return queryOne(RESOLVE, Tuple.of(tool, accountId, login, displayName, email));
     }
 
+    /** Deletes the tool's unlinked, email-less, non-bot accounts with these ids; resolves to the count. */
+    public Future<Integer> forgetAliases(String tool, String[] accountIds)
+    {
+        return execute("DELETE FROM external_accounts WHERE tool = $1 AND tool_account_id = ANY($2::text[]) "
+                + "AND person_id IS NULL AND email IS NULL AND NOT is_bot", Tuple.tuple().addString(tool).addArrayOfString(accountIds));
+    }
+
     /** The account row, or null. */
     public Future<JsonObject> byId(UUID id)
     {

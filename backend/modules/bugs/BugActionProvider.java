@@ -4,57 +4,40 @@ import com.pulse.modules.action_center.ActionItems;
 import com.pulse.modules.work.Reports;
 import com.pulse.platform.module.ActionProvider;
 import com.pulse.platform.module.ModuleContext;
-import com.pulse.platform.policy.PolicyService;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Tuple;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Action center items from Bugs &amp; support (task 13.1, spec insight/action-center "Effort, training,
- * review and quality triggers"): open high-severity bugs in the reports' code are one Medium team item;
- * each open dispute of a report's attribution is a Medium item with Review.
+ * Action center items from Bugs &amp; support (task 13.1, spec insight/action-center "Effort, training, review and
+ * quality triggers", change bugs-support-live-redesign): open High or Critical bugs assigned to the reports, and
+ * those nobody is assigned to, are one Medium team item. There is no dispute trigger: bugs carry no code
+ * attribution to dispute.
  */
 public final class BugActionProvider implements ActionProvider
 {
 
     public static final String HIGH_SEVERITY = "bugs.high-severity";
 
-    public static final String DISPUTES = "bugs.disputes";
-
-    private final String key;
-
-    private BugActionProvider(String key)
-    {
-        this.key = key;
-    }
-
     public static List<ActionProvider> all()
     {
-        return List.of(new BugActionProvider(HIGH_SEVERITY), new BugActionProvider(DISPUTES));
+        return List.of(new BugActionProvider());
     }
 
     @Override
     public String key()
     {
-        return key;
+        return HIGH_SEVERITY;
     }
 
     @Override
     public Future<List<JsonObject>> actionsFor(JsonObject user, ModuleContext ctx)
     {
-        return Reports.of(ctx, user).compose(people ->
-        {
-            if (people.isEmpty())
-            {
-                return Future.succeededFuture(List.<JsonObject>of());
-            }
-
-            return HIGH_SEVERITY.equals(key) ? highSeverity(ctx, people) : disputes(ctx, user);
-        });
+        return Reports.of(ctx, user).compose(people -> people.isEmpty() ? Future.succeededFuture(List.<JsonObject>of())
+                : highSeverity(ctx, people));
     }
 
     private Future<List<JsonObject>> highSeverity(ModuleContext ctx, List<JsonObject> people)
@@ -63,7 +46,7 @@ public final class BugActionProvider implements ActionProvider
 
         return ctx.sql().queryList("""
                 SELECT key FROM bugs_current
-                WHERE status <> 'Resolved' AND severity IN ('Critical', 'High') AND origin_person_id = ANY($1)
+                WHERE status <> 'Resolved' AND severity IN ('Critical', 'High') AND (assignee_id = ANY($1) OR NOT assigned)
                 ORDER BY reported_on, key""", Tuple.of(ids))
                 .map(rows ->
                 {
@@ -77,32 +60,6 @@ public final class BugActionProvider implements ActionProvider
                     return List.of(ActionItems.item(HIGH_SEVERITY, ActionItems.MEDIUM, "Bugs", null, ActionItems.TEAM,
                             keys.size() + " high-severity " + (keys.size() == 1 ? "bug" : "bugs") + " open (" + String.join(", ", keys) + ")",
                             "Open", ActionItems.target("bugs", "team", null)));
-                });
-    }
-
-    private Future<List<JsonObject>> disputes(ModuleContext ctx, JsonObject user)
-    {
-        return ctx.policy().scope(user, PolicyService.DOMAIN_PERSON)
-                .compose(scope -> new BugRepository(ctx.sql()).openDisputes(scope))
-                .map(rows ->
-                {
-                    List<JsonObject> items = new ArrayList<>();
-
-                    for (Object row : rows)
-                    {
-                        JsonObject d = (JsonObject) row;
-
-                        if (d.getString("personId").equals(user.getString("personId")))
-                        {
-                            continue;
-                        }
-
-                        items.add(ActionItems.item(DISPUTES, ActionItems.MEDIUM, "Bugs", d.getString("personId"), d.getString("personName"),
-                                "Disputed attribution on " + d.getString("bugKey"), "Review",
-                                ActionItems.target("bugs", "team", d.getString("personId")).put("id", d.getString("id"))));
-                    }
-
-                    return items;
                 });
     }
 }

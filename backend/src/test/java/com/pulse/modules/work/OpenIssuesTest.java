@@ -218,7 +218,7 @@ class OpenIssuesTest
         JsonObject item = staleItem(items, "Priya Shah");
 
         assertEquals("Medium", item.getString("priority"));
-        assertEquals("3 issues without an update (OI-OVERDUE, OI-STALE, OI-STALE2)", item.getString("text"),
+        assertEquals("3 issues need attention: 1 overdue, 2 stale (OI-OVERDUE, OI-STALE, OI-STALE2)", item.getString("text"),
                 "her stale and overdue open issues; OI-DORMANT and the seed's old issues are dormant");
         assertEquals("work-items", item.getJsonObject("target").getString("module"));
     }
@@ -317,6 +317,20 @@ class OpenIssuesTest
 
         assertEquals(400, api.get(base.replace("view=open", "view=board"), rahul).statusCode());
         assertEquals(400, api.get(base + "&filter=review", rahul).statusCode(), "the live sprint's filters are not the view's");
+
+        // an Action center row's keys: only those issues, with chips counted over them
+        JsonObject named = ok(api.get(base + "&keys=OI-STALE,OI-OVERDUE,NOT-PRIYAS&sort=key", rahul));
+
+        assertEquals(List.of("OI-OVERDUE", "OI-STALE"), keys(named), "only the named issues of the person");
+        assertEquals(2, named.getJsonObject("chips").getInteger("all"));
+        assertEquals(new JsonArray().add("OI-STALE").add("OI-OVERDUE").add("NOT-PRIYAS"), named.getJsonArray("keys"));
+        assertEquals(List.of("OI-STALE"), keys(ok(api.get(base + "&keys=OI-STALE,OI-OVERDUE&filter=stale", rahul))),
+                "the filters apply within the named issues");
+        assertEquals(400, api.get(base.replace("view=open", "period=s:S42") + "&keys=OI-STALE", rahul).statusCode(),
+                "keys belong to the open view");
+        String tooMany = String.join(",", java.util.stream.IntStream.rangeClosed(1, 101).mapToObj(i -> "K-" + i).toList());
+
+        assertEquals(400, api.get(base + "&keys=" + tooMany, rahul).statusCode(), "at most 100 keys");
     }
 
     private static JsonObject ok(HttpResponse<Buffer> res)

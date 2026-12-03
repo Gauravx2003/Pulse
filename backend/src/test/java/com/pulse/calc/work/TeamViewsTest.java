@@ -312,7 +312,8 @@ class TeamViewsTest
 
         JsonObject empty = SprintMetrics.of(List.of(), new JsonObject());
 
-        assertEquals("SP", empty.getString("unit"));
+        assertEquals("issues", empty.getString("unit"), "no story points committed: counted in issues, also with none");
+        assertEquals(0.0, empty.getDouble("com"), 1e-9);
         assertNull(empty.getValue("commit"), "nothing committed");
     }
 
@@ -397,6 +398,49 @@ class TeamViewsTest
         assertTrue(m.find(), "the prototype page shows a suggestion");
 
         return m.group(1).replaceAll("<[^>]+>", "");
+    }
+
+    @Test
+    void someoneWithOverdueWorkIsNeverSuggestedAsFree()
+    {
+        JsonObject rules = new JsonObject().put("under", 60.0).put("focus", 6.0);
+
+        List<JsonObject> rows = List.of(
+                row("a", "Asha Rao", 150, 15, 10, false),
+                row("b", "Bala Iyer", 55, 5.5, 10, false).put("overdue", 2),
+                row("c", "Chitra Das", 50, 5, 10, false));
+
+        Map<String, List<JsonObject>> toDo = Map.of("a", List.of(issue("A-1", 12)));
+
+        JsonObject suggestion = TeamViews.rebalance(rows, toDo, (from, to) -> true, rules);
+
+        assertEquals("c", suggestion.getJsonObject("to").getString("id"), "Bala, first below the under rule, has overdue work");
+
+        assertNull(TeamViews.rebalance(List.of(rows.get(0), rows.get(1)), toDo, (from, to) -> true, rules), "nobody else is free");
+    }
+
+    @Test
+    void plannedKpisAreTheTeamsPlannedWorkOverItsCapacity()
+    {
+        JsonObject rules = new JsonObject().put("under", 60.0).put("healthy", 85.0).put("over", 120.0);
+
+        List<JsonObject> rows = List.of(
+                new JsonObject().put("id", "a").put("planWork", 14.0).put("cap", 10).put("open", 5),
+                new JsonObject().put("id", "b").put("planWork", 4.0).put("cap", 10).put("open", 2),
+                new JsonObject().put("id", "c").put("open", 0));
+
+        JsonObject kpis = TeamViews.plannedKpis(rows, rules, 3);
+
+        assertTrue(kpis.getBoolean("planned"));
+        assertEquals(90, kpis.getInteger("utilization"), "18 d of open work over 20 d of capacity");
+        assertEquals(new JsonArray().add("accent").add("At capacity"), kpis.getJsonArray("band"));
+        assertEquals(10, kpis.getInteger("open"), "the team's open issues and the 3 that count for nobody");
+        assertEquals(3, kpis.getInteger("unassignedOpen"));
+
+        JsonObject none = TeamViews.plannedKpis(List.of(), rules, 0);
+
+        assertNull(none.getValue("utilization"));
+        assertNull(none.getValue("band"));
     }
 
     private static JsonObject row(String id, String name, double util, double work, double cap, boolean onboarding)
@@ -533,6 +577,291 @@ class TeamViewsTest
         assertEquals(133, closed.getJsonObject(1).getInteger("value"));
         assertEquals("Critical", closed.getJsonObject(1).getJsonArray("band").getString(1));
         assertEquals(100, closed.getJsonObject(2).getInteger("value"));
+    }
+
+    @Test
+    void staleIssuesKeepTheCountedKeysWithTheirSignalsIdleLongestFirst()
+    {
+        JsonObject person = new JsonObject().put("id", "p1").put("name", "Priya Shah");
+
+        JsonArray issues = new JsonArray()
+                .add(issue("PLAT-1", 3, new JsonArray().add(flag("accent", "Stale")).add(flag("warn", "Estimate +50%"))))
+                .add(issue("PLAT-2", 0, new JsonArray().add(flag("danger", "Overdue"))).put("statusName", "In Review"))
+                .add(issue("PLAT-3", 9, new JsonArray().add(flag("accent", "Not started"))))
+                .add(issue("PLAT-4", 7, new JsonArray().add(flag("warn", "Low logged time"))));
+
+        List<JsonObject> stale = TeamViews.staleIssues(person, new JsonArray().add("PLAT-1").add("PLAT-2").add("PLAT-3"), issues);
+
+        assertEquals(3, stale.size(), "PLAT-4 is not in the stale keys");
+        assertEquals(new JsonArray().add("Stale"), stale.get(0).getJsonArray("flags"), "only the signals that count");
+        assertEquals("Priya Shah", stale.get(0).getString("assignee"));
+        assertEquals("p1", stale.get(0).getString("assigneeId"));
+        assertEquals("In Review", stale.get(1).getString("statusName"), "the tool's own status for the badge");
+
+        JsonArray sorted = TeamViews.byIdle(stale);
+
+        assertEquals(List.of("PLAT-3", "PLAT-1", "PLAT-2"), sorted.stream().map(i -> ((JsonObject) i).getString("key")).toList());
+    }
+
+    @Test
+    void dayIssuesListEachIssueBehindADayLargestFirst()
+    {
+        Map<String, JsonObject> effort = new HashMap<>();
+
+        effort.put("i1", new JsonObject().put("2026-12-01", 3.0).put("2026-12-02", 1.5));
+        effort.put("i2", new JsonObject().put("2026-12-01", 2.0).put("2026-12-02", 0.0));
+
+        Map<String, JsonObject> info = new HashMap<>();
+
+        info.put("i1", new JsonObject().put("key", "PLAT-1").put("summary", "Login").put("status", "In Progress").put("issueType", "Task"));
+        info.put("i2", new JsonObject().put("key", "PLAT-2").put("summary", "Fix").put("status", "In Review").put("issueType", "Sub-task"));
+
+        JsonArray worklogs = new JsonArray().add(new JsonObject().put("day", "2026-12-01").put("issueId", "i3")
+                .put("key", "PLAT-3").put("summary", "Docs").put("status", "Done").put("hours", 4.0));
+
+        JsonObject byDay = TeamViews.dayIssues(effort, info, worklogs);
+
+        JsonArray first = byDay.getJsonArray("2026-12-01");
+
+        assertEquals(List.of("PLAT-3", "PLAT-1", "PLAT-2"), first.stream().map(i -> ((JsonObject) i).getString("key")).toList(),
+                "largest hours first");
+        assertEquals(TeamViews.SOURCE_WORKLOG, first.getJsonObject(0).getString("source"));
+        assertEquals(TeamViews.SOURCE_IN_PROGRESS, first.getJsonObject(1).getString("source"));
+        assertEquals(3.0, first.getJsonObject(1).getDouble("hoursCounted"));
+        assertTrue(first.getJsonObject(2).getBoolean("subTask"), "a sub-task runs alongside its parent");
+        assertEquals(1, byDay.getJsonArray("2026-12-02").size(), "a day with no hours on an issue leaves it out");
+    }
+
+    @Test
+    void aPastCellCarriesTheTwoPartsOfItsPercentAndItsIssues()
+    {
+        JsonArray days = new JsonArray()
+                .add(new JsonObject().put("date", "2026-12-01").put("hours", 7.0).put("intervalHours", 4.0).put("intervalLoad", 4.0))
+                .add(new JsonObject().put("date", "2026-12-02").put("hours", 20.0).put("intervalHours", 20.0).put("intervalLoad", 20.0));
+
+        JsonArray cells = new JsonArray()
+                .add(new JsonObject().put("date", "2026-12-01").put("kind", "logged").put("value", TeamViews.dayUtilization(days.getJsonObject(0), SPLIT_RULES)))
+                .add(new JsonObject().put("date", "2026-12-02").put("kind", "logged").put("value", TeamViews.dayUtilization(days.getJsonObject(1), SPLIT_RULES)))
+                .add(new JsonObject().put("date", "2026-12-03").put("kind", "leave").put("label", "Leave"))
+                .add(new JsonObject().put("date", "2026-12-04").put("kind", "planned").put("value", 90));
+
+        JsonObject issues = new JsonObject().put("2026-12-01", new JsonArray().add(new JsonObject().put("key", "PLAT-1")));
+
+        JsonArray out = TeamViews.withDayBreakdown(cells, days, issues, SPLIT_RULES);
+
+        JsonObject mixed = out.getJsonObject(0).getJsonObject("breakdown");
+
+        assertEquals(4.0, mixed.getDouble("inProgressHours"));
+        assertEquals(3.0, mixed.getDouble("worklogHours"));
+        assertEquals(8.0, mixed.getDouble("dayHours"));
+        assertEquals(6.0, mixed.getDouble("focus"));
+        assertEquals(out.getJsonObject(0).getInteger("value"),
+                (int) Math.round((mixed.getDouble("worklogHours") / mixed.getDouble("focus") + mixed.getDouble("inProgressHours") / mixed.getDouble("dayHours")) * 100),
+                "the breakdown adds up to the cell");
+        assertFalse(mixed.getBoolean("capped"));
+        assertEquals("PLAT-1", mixed.getJsonArray("issues").getJsonObject(0).getString("key"));
+
+        JsonObject capped = out.getJsonObject(1).getJsonObject("breakdown");
+
+        assertTrue(capped.getBoolean("capped"), "20 h in progress reads 250%, shown as 200%");
+        assertEquals(250, capped.getInteger("uncappedPct"));
+        assertEquals(0, capped.getJsonArray("issues").size());
+
+        assertNull(out.getJsonObject(2).getValue("breakdown"), "a leave cell has nothing to explain");
+        assertNull(out.getJsonObject(3).getValue("breakdown"), "a forecast cell reads the row's forecast");
+    }
+
+    @Test
+    void aCappedDayShowsTheHoursItsIssuesAddUpTo()
+    {
+        // the load was capped at 16 h (200%); the issues behind it add up to 44.5 h, a sub-task's hours not added
+        JsonObject day = new JsonObject().put("date", "2026-12-02").put("hours", 16.0).put("intervalHours", 16.0).put("intervalLoad", 16.0);
+
+        JsonArray lines = new JsonArray();
+
+        for (int i = 0; i < 14; i++)
+        {
+            lines.add(new JsonObject().put("key", "A-" + i).put("hoursCounted", 3.0).put("source", TeamViews.SOURCE_IN_PROGRESS).put("subTask", false));
+        }
+
+        lines.add(new JsonObject().put("key", "A-14").put("hoursCounted", 2.5).put("source", TeamViews.SOURCE_IN_PROGRESS).put("subTask", false));
+        lines.add(new JsonObject().put("key", "A-15").put("hoursCounted", 2.0).put("source", TeamViews.SOURCE_IN_PROGRESS).put("subTask", true));
+
+        JsonArray cells = new JsonArray().add(new JsonObject().put("date", "2026-12-02").put("kind", "logged")
+                .put("value", TeamViews.dayUtilization(day, SPLIT_RULES)));
+
+        JsonObject b = TeamViews.withDayBreakdown(cells, new JsonArray().add(day),
+                new JsonObject().put("2026-12-02", lines), SPLIT_RULES).getJsonObject(0).getJsonObject("breakdown");
+
+        assertEquals(200, cells.getJsonObject(0).getInteger("value"), "the cell stays capped");
+        assertEquals(44.5, b.getDouble("inProgressHours"), 1e-9, "14 x 3 h + 2.5 h, the sub-task left out");
+        assertEquals(556, b.getInteger("uncappedPct"), "44.5 h / 8 h");
+        assertTrue(b.getBoolean("capped"));
+    }
+
+    // ------------------------------------------------------------------ period Avg and Utilization breakdown
+
+    @Test
+    void theHeatmapAvgIsTheMeanOfTheWorkingDayCellsShown()
+    {
+        JsonArray cells = new JsonArray()
+                .add(new JsonObject().put("kind", "logged").put("value", 38))
+                .add(new JsonObject().put("kind", "logged").put("value", 38))
+                .add(new JsonObject().put("kind", "logged").put("value", 113))
+                .add(new JsonObject().put("kind", "leave").put("label", "Leave"))
+                .add(new JsonObject().put("kind", "visit").put("label", "Visit"))
+                .add(new JsonObject().put("kind", "prejoin").put("label", "—"))
+                .add(new JsonObject().put("kind", "logged").put("value", 0));
+
+        // (38 + 38 + 113 + 0) / 4 = 47.25: the labelled days are left out, a working day with nothing counts as 0
+        assertEquals(47, TeamViews.heatmapAverage(cells));
+        assertNull(TeamViews.heatmapAverage(new JsonArray().add(new JsonObject().put("kind", "leave").put("label", "Leave"))),
+                "no working day shown, no average");
+    }
+
+    /** A day fact of a closed period, as dayFacts writes it. */
+    private static JsonObject fact(String date, boolean weekday, double hours)
+    {
+        return new JsonObject().put("date", date).put("weekday", weekday).put("holiday", false).put("leave", false)
+                .put("visit", false).put("beforeJoining", false).put("hours", hours).put("commits", false);
+    }
+
+    private static JsonObject line(String key, double hours, String source, boolean subTask)
+    {
+        return new JsonObject().put("key", key).put("summary", key + " summary").put("status", "Done").put("statusName", "Done")
+                .put("hoursCounted", hours).put("source", source).put("subTask", subTask);
+    }
+
+    @Test
+    void thePeriodBreakdownIsHoursLoggedOverWorkingDaysWithTheIssuesBehindThem()
+    {
+        java.time.LocalDate today = java.time.LocalDate.parse("2026-12-03");
+
+        // Mon-Wed worked, Thu on leave (its hours never count), Fri nothing; a Saturday worklog still counts
+        JsonArray facts = new JsonArray()
+                .add(fact("2026-09-07", true, 3.0))
+                .add(fact("2026-09-08", true, 6.0))
+                .add(fact("2026-09-09", true, 16.0))
+                .add(fact("2026-09-10", true, 4.0).put("leave", true))
+                .add(fact("2026-09-11", true, 0.0))
+                .add(fact("2026-09-12", false, 2.0));
+
+        JsonObject issues = new JsonObject()
+                .put("2026-09-07", new JsonArray().add(line("A-1", 3.0, TeamViews.SOURCE_IN_PROGRESS, false))
+                        .add(line("A-9", 2.0, TeamViews.SOURCE_IN_PROGRESS, true)))
+                .put("2026-09-08", new JsonArray().add(line("A-1", 3.0, TeamViews.SOURCE_IN_PROGRESS, false))
+                        .add(line("A-2", 3.0, TeamViews.SOURCE_WORKLOG, false)))
+                // listed 18 h, the day counts 16 h (the 200% cap): 2 h capped
+                .put("2026-09-09", new JsonArray().add(line("A-1", 3.0, TeamViews.SOURCE_IN_PROGRESS, false))
+                        .add(line("A-3", 15.0, TeamViews.SOURCE_WORKLOG, false)))
+                .put("2026-09-10", new JsonArray().add(line("A-1", 4.0, TeamViews.SOURCE_WORKLOG, false)))
+                .put("2026-09-12", new JsonArray().add(line("A-2", 2.0, TeamViews.SOURCE_WORKLOG, false)));
+
+        // the figures shown: a snapshot frozen with other hours (40 h over 5 days = 100%)
+        JsonObject frozen = new JsonObject().put("logged", 40.0).put("work", 5).put("cover", 100);
+
+        JsonObject b = TeamViews.periodBreakdown(frozen, facts, issues, today, SPLIT_RULES);
+
+        assertEquals(40.0, b.getDouble("loggedHours"));
+        assertEquals(5, b.getInteger("workDays"), "5 working days shown, as frozen");
+        assertEquals(40.0, b.getDouble("capacityHours"), 1e-9, "5 x 8 h");
+        assertEquals(100, b.getInteger("utilization"));
+
+        // today: 3 + 6 + 16 + 0 + 2 = 27 h (the leave day's 4 h left out) over 4 working days (leave left out) x 8 h = 84%
+        JsonObject current = b.getJsonObject("current");
+
+        assertEquals(27.0, current.getDouble("loggedHours"), 1e-9);
+        assertEquals(4, current.getInteger("workDays"));
+        assertEquals(32.0, current.getDouble("capacityHours"), 1e-9);
+        assertEquals(84, current.getInteger("utilization"));
+        assertTrue(b.getBoolean("changed"), "the frozen figures differ from today's");
+
+        JsonArray list = b.getJsonArray("issues");
+
+        assertEquals(List.of("A-3", "A-1", "A-2"), list.stream().map(i -> ((JsonObject) i).getString("key")).toList(),
+                "most hours first; the sub-task A-9 is not added; the leave day adds nothing");
+
+        JsonObject a1 = list.getJsonObject(1);
+
+        assertEquals(9.0, a1.getDouble("hours"), 1e-9, "3 days x 3 h, not the leave day's worklog");
+        assertEquals(9.0, a1.getDouble("inProgressHours"), 1e-9);
+        assertEquals(new JsonArray().add("2026-09-07").add("2026-09-08").add("2026-09-09"), a1.getJsonArray("days"));
+        assertEquals(5.0, list.getJsonObject(2).getDouble("worklogHours"), 1e-9, "the weekend worklog counts");
+
+        double sum = list.stream().mapToDouble(i -> ((JsonObject) i).getDouble("hours")).sum();
+
+        assertEquals(2.0, b.getDouble("cappedHours"), 1e-9);
+        assertEquals(0.0, b.getDouble("otherHours"), 1e-9);
+        assertEquals(current.getDouble("loggedHours"), sum - b.getDouble("cappedHours") + b.getDouble("otherHours"), 1e-9,
+                "the issues, less the capped hours, are today's hours logged");
+    }
+
+    @Test
+    void thePeriodBreakdownMatchesWhenNothingChangedAndHasNoIssuesWithoutFacts()
+    {
+        java.time.LocalDate today = java.time.LocalDate.parse("2026-12-03");
+
+        JsonArray facts = new JsonArray().add(fact("2026-09-07", true, 6.0)).add(fact("2026-09-08", true, 2.0))
+                // a visit's on-site hours replace its issues: hours the day counts beyond its issues
+                .add(fact("2026-09-09", true, 8.0).put("visit", true));
+
+        JsonObject issues = new JsonObject()
+                .put("2026-09-07", new JsonArray().add(line("A-1", 6.0, TeamViews.SOURCE_WORKLOG, false)))
+                .put("2026-09-08", new JsonArray().add(line("A-1", 2.0, TeamViews.SOURCE_IN_PROGRESS, false))
+                        .add(line("A-0", 0.001, TeamViews.SOURCE_IN_PROGRESS, false)));
+
+        JsonObject b = TeamViews.periodBreakdown(new JsonObject().put("logged", 16.0).put("work", 3).put("cover", 67),
+                facts, issues, today, SPLIT_RULES);
+
+        assertFalse(b.getBoolean("changed"));
+        assertEquals(67, b.getJsonObject("current").getInteger("utilization"), "16 h / (3 x 8 h)");
+        assertEquals(8.0, b.getDouble("otherHours"), 1e-9, "the visit's on-site hours");
+        assertEquals(1, b.getJsonArray("issues").size(), "an issue that added nothing is not listed");
+
+        JsonObject release = TeamViews.periodBreakdown(new JsonObject().put("logged", 16.0).put("work", 3).put("cover", 67),
+                new JsonArray(), new JsonObject(), today, SPLIT_RULES);
+
+        assertNull(release.getValue("current"), "a release reads no day facts");
+        assertFalse(release.getBoolean("changed"));
+        assertEquals(0, release.getJsonArray("issues").size());
+        assertEquals(24.0, release.getDouble("capacityHours"), 1e-9);
+    }
+
+    @Test
+    void theForecastIsRemainingOverCapacityLeftWithTheOpenIssues()
+    {
+        JsonObject metrics = new JsonObject().put("rem", 27.0).put("cap", 3).put("util", 150);
+
+        JsonArray items = new JsonArray()
+                .add(new JsonObject().put("key", "PLAT-1").put("status", "In Progress").put("remainingHours", 6.0).put("dueOn", "2026-12-05"))
+                .add(new JsonObject().put("key", "PLAT-2").put("status", "Done").put("remainingHours", 0.0))
+                .add(new JsonObject().put("key", "PLAT-3").put("status", "To Do").put("remainingHours", 21.0));
+
+        JsonArray excluded = new JsonArray().add(new JsonObject().put("date", "2026-12-04").put("reason", "leave"));
+
+        JsonObject forecast = TeamViews.forecast(metrics, items, excluded, SPLIT_RULES);
+
+        assertEquals(27.0, forecast.getDouble("remainingHours"));
+        assertEquals(3, forecast.getInteger("capacityDays"));
+        assertEquals(18.0, forecast.getDouble("capacityHoursLeft"), "3 working days at 6 focus hours");
+        assertEquals(150, forecast.getInteger("util"));
+        assertEquals((int) Math.round(forecast.getDouble("remainingHours") / forecast.getDouble("capacityHoursLeft") * 100),
+                forecast.getInteger("util"), "the same % as Workload.live");
+        assertEquals(List.of("PLAT-3", "PLAT-1"), forecast.getJsonArray("issues").stream().map(i -> ((JsonObject) i).getString("key")).toList(),
+                "open issues only, most remaining first");
+        assertEquals("2026-12-05", forecast.getJsonArray("issues").getJsonObject(1).getString("dueDate"));
+        assertEquals(excluded, forecast.getJsonArray("excluded"));
+    }
+
+    private static JsonObject issue(String key, int idle, JsonArray flags)
+    {
+        return new JsonObject().put("key", key).put("summary", key + " summary").put("status", "In Progress")
+                .put("idleDays", idle).put("flags", flags).put("htmlUrl", "https://jira.example/browse/" + key);
+    }
+
+    private static JsonArray flag(String tone, String label)
+    {
+        return new JsonArray().add(tone).add(label);
     }
 
     private static JsonObject day(String date, String kind, Double hours, String note)

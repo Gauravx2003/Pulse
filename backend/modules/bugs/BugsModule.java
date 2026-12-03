@@ -62,6 +62,11 @@ public class BugsModule implements PulseModule
 
             JsonObject attribution = BugAttribution.resolve(b.getString("causedBy"), blame);
 
+            boolean proactive = b.getBoolean("proactive", false);
+
+            // A seeded bug was fixed when it is resolved with a fixer, and self-picked when it is proactive (V392).
+            boolean fixed = "Resolved".equals(b.getString("status")) && b.getString("fixedBy") != null;
+
             out.add(new JsonObject()
                     .put("external_id", b.getString("key"))
                     .put("key", b.getString("key"))
@@ -77,7 +82,9 @@ public class BugsModule implements PulseModule
                     .put("found_by", b.getString("found"))
                     .put("assignee_id", SeedMapper.ref("people", b.getString("assignee")))
                     .put("fixed_by_id", SeedMapper.ref("people", b.getString("fixedBy")))
-                    .put("proactive", b.getBoolean("proactive", false))
+                    .put("proactive", proactive)
+                    .put("fixed", fixed)
+                    .put("self_picked", proactive)
                     .put("reported_on", b.getString("created"))
                     .put("resolved_on", b.getString("resolved")));
         }

@@ -10,7 +10,9 @@ import com.pulse.platform.module.PulseModule;
  * {@link com.pulse.platform.live.LiveConnector}, reaches the network only through
  * {@code LiveContext.http()} and hands normalized batches to the platform, which writes them through
  * {@code IngestService}. This descriptor is the only place they are registered; platform code never
- * imports them. No routes, migrations or tables of its own ({@code V390–V399} stays reserved).
+ * imports them. No routes, migrations or tables of its own ({@code V393–V399} stays reserved; V390 to V392,
+ * the live Jira bug and support columns and views, belong to the work module, which owns {@code bugs} and
+ * {@code support_tickets}).
  */
 public class ConnectorsModule implements PulseModule
 {

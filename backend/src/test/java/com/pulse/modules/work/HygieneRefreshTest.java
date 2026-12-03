@@ -282,6 +282,32 @@ class HygieneRefreshTest
         assertEquals("work.hygiene", JiraHygiene.TOPIC);
     }
 
+    @Test
+    @Order(8)
+    void anEndSavedWithTheMoveIsNeverRaisedAndOneFilledLaterClearsTheOpenRow() throws Exception
+    {
+        // End Time (Dev) saved by the transition screen, a moment after the status: never raised
+        issue("PROJ-8", "person.a");
+        status("PROJ-8", "2026-09-24 12:07:40.363", "In Progress", "Done", "person.a");
+        field("PROJ-8", "2026-09-24 12:07:40.658", END_ID, "End Time (Dev)", null, "24/Sep/26 12:07 PM", "person.a");
+
+        // moved to Done with no End Time: raised, then filled the next day
+        issue("PROJ-9", "person.a");
+        status("PROJ-9", "2026-09-24 15:00", "In Progress", "Done", "person.a");
+
+        TestApi.await(refresh.run());
+
+        assertEquals(0, api.count(rows("end_missing", "PROJ-8")));
+        assertEquals("open", violation("end_missing", "PROJ-9").getString("review_status"));
+
+        field("PROJ-9", "2026-09-25 10:00", END_ID, "End Time (Dev)", null, "24/Sep/26 03:00 PM", "person.a");
+
+        JsonObject counts = TestApi.await(refresh.run());
+
+        assertEquals(0, api.count(rows("end_missing", "PROJ-9")), counts.encode());
+        assertEquals(1, counts.getJsonObject("removed").getInteger("violations"));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static void account(String login, String person) throws Exception

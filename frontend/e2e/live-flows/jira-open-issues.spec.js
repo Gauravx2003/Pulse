@@ -114,7 +114,10 @@ test('with no active sprint, Sync now flags Priya\'s open Jira issues in Open is
     await as(page, DEMO.manager);
     await page.goto('/actions');
 
-    const item = card(page, 'Do today').locator('li').filter({ hasText: PRIYA }).filter({ hasText: 'issues without an update' });
+    // Do today shows ten items a page: search finds the row wherever it is
+    await card(page, 'Do today').getByRole('searchbox', { name: 'Search Do today' }).fill('need attention');
+
+    const item = card(page, 'Do today').locator('li').filter({ hasText: PRIYA }).filter({ hasText: 'issues need attention' });
 
     await expect(item).toHaveCount(1);
     await expect(item).toContainText('Medium');

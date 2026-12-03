@@ -265,9 +265,9 @@ class EffortFormulasTest
 
         await(owner.execute("""
                 INSERT INTO bugs (key, title, severity, status, environment, origin_person_id, origin_ref, fixed_by_id, proactive,
-                                  reported_on, resolved_on, source, external_id)
+                                  fixed, self_picked, reported_on, resolved_on, source, external_id)
                 VALUES ('BUG-9007', 'Quota double count', 'Medium', 'Resolved', 'Staging', $1::uuid, 'PR #776', $2::uuid, true,
-                        '2026-11-10', '2026-11-11', 'test', 'BUG-9007')""", Tuple.of(people.get("am"), dev)));
+                        true, true, '2026-11-10', '2026-11-11', 'test', 'BUG-9007')""", Tuple.of(people.get("am"), dev)));
 
         issue("INC-9008", "Weekend ingestion outage", "Incident", dev, "Done", "2026-11-12");
 
@@ -297,6 +297,9 @@ class EffortFormulasTest
         assertEquals("GitHub: 6 reviews on PRs authored by others, median turnaround 3 h", found.get("reviews").getString("detectionNote"));
         assertEquals(0.5, found.get("reviews").getDouble("points"), 1e-9, "0.5 per 5 reviews");
         assertEquals(1.5, found.get("proactivefix").getDouble("points"), 1e-9);
+        assertEquals("proactivefix:BUG-9007:" + dev, found.get("proactivefix").getString("detectionKey"), "keys are unchanged");
+        assertEquals("support:SUP-9006:" + dev, found.get("support").getString("detectionKey"));
+        assertFalse(found.get("proactivefix").getString("title").contains("code by"), "no code owner");
         assertEquals(2.0, found.get("incident").getDouble("points"), 1e-9);
         assertTrue(found.get("incident").getString("detectionNote").contains("PR #9008"));
         assertEquals(0.0, found.get("takeover").getDouble("points"), 1e-9, "no points until the work is done");
@@ -310,6 +313,113 @@ class EffortFormulasTest
         calc.invalidate(EffortFormulas.EXTRA_ITEMS);
 
         assertFalse(byKind((JsonArray) await(calc.get(EffortFormulas.DETECTED, params))).containsKey("midsprint"));
+    }
+
+    // ------------------------------------------------------------------ bugs and support (bugs-support-live-redesign)
+
+    /**
+     * Spec work/effort-extra-mile (change bugs-support-live-redesign): a self-picked bug fix is one Proactive fix
+     * and no took-over item; a resolved ticket planned in the sprint earns nothing, one in no sprint or self-picked
+     * earns 1 point; a Support issue never earns a mid-sprint or took-over item; a bug fixed without being
+     * self-picked, or closed without a fix, earns no Proactive fix. Anonymized keys, Person B is the seed's "nj".
+     */
+    @Test
+    void selfPickedFixesAndExtraSupportTicketsAreCreditedOnce() throws Exception
+    {
+        String b = people.get("nj");
+
+        String lead = people.get("kr");
+
+        await(owner.execute("""
+                INSERT INTO sprints (key, number, starts_on, work_ends_on, ends_on, external_id, source)
+                VALUES ('S47', 47, '2026-11-16', '2026-11-27', '2026-11-29', 'S47', 'test')""", Tuple.tuple()));
+
+        // picked from the pool: assignee empty -> B, by B, mid-sprint; then fixed by B
+        String picked = sprintIssue("PROJ-1", "Bug", b);
+
+        pick(picked, null, b, b, "2026-11-18T10:00:00+05:30");
+
+        bug("PROJ-1", b, true, true, "2026-11-19");
+
+        // assigned by the lead: a took-over item may apply, never a Proactive fix
+        bug("PROJ-2", b, true, false, "2026-11-19");
+
+        // closed as Duplicate: not fixed, no fixer
+        bug("PROJ-3", null, false, false, "2026-11-19");
+
+        // a Support issue added mid-sprint and handed to B: only the ticket rule applies
+        String support = sprintIssue("PROJ-4", "Support", b);
+
+        event(support, "sprint_change", null, "S47", "2026-11-18T11:00:00+05:30", "Lead");
+
+        pick(support, lead, b, lead, "2026-11-18T11:05:00+05:30");
+
+        ticket("PROJ-4", b, false, false, "2026-11-20");
+
+        // planned in B's sprint at its start: no item
+        ticket("PROJ-5", b, false, true, "2026-11-20");
+
+        // self-picked though planned: an item
+        ticket("PROJ-6", b, true, true, "2026-11-21");
+
+        calc.invalidate(EffortFormulas.EXTRA_ITEMS);
+
+        JsonArray found = (JsonArray) await(calc.get(EffortFormulas.DETECTED,
+                new JsonObject().put("person", b).put("period", "m:2026-11")));
+
+        Map<String, List<String>> byRef = new HashMap<>();
+
+        found.forEach(i -> byRef.computeIfAbsent(((JsonObject) i).getString("ref"), k -> new ArrayList<>())
+                .add(((JsonObject) i).getString("kind")));
+
+        assertEquals(List.of("proactivefix"), byRef.get("PROJ-1"), "one Proactive fix, no took-over item");
+        assertFalse(byRef.containsKey("PROJ-2"), "assigned by the lead: not self-picked");
+        assertFalse(byRef.containsKey("PROJ-3"), "closed without a fix");
+        assertEquals(List.of("support"), byRef.get("PROJ-4"), "in no plan: an Extra support ticket, no mid-sprint or took-over item");
+        assertFalse(byRef.containsKey("PROJ-5"), "planned in the sprint");
+        assertEquals(List.of("support"), byRef.get("PROJ-6"), "self-picked");
+
+        JsonObject proactive = found.stream().map(JsonObject.class::cast).filter(i -> "PROJ-1".equals(i.getString("ref"))).findFirst()
+                .orElseThrow();
+
+        assertEquals(1.5, proactive.getDouble("points"), 1e-9);
+        assertEquals("proactivefix:PROJ-1:" + b, proactive.getString("detectionKey"));
+    }
+
+    private static String sprintIssue(String key, String type, String assignee) throws Exception
+    {
+        return await(owner.queryOne("""
+                INSERT INTO issues (key, summary, issue_type, status, assignee_id, sprint_id, story_points, estimate_hours,
+                                    spent_hours, remaining_hours, started_on, source, external_id)
+                VALUES ($1, $1, $2, 'Done', $3::uuid, (SELECT id FROM sprints WHERE key = 'S47'), 1, 2, 2, 0, '2026-11-18', 'test', $1)
+                RETURNING id""", Tuple.of(key, type, assignee))).getString("id");
+    }
+
+    /** An assignee change from {@code from} (null: unassigned) to {@code to}, made by {@code actor}. */
+    private static void pick(String issue, String from, String to, String actor, String at) throws Exception
+    {
+        await(owner.execute("""
+                INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_id, actor_name, summary)
+                VALUES ($1::uuid, $2, 'assignee_change', 'assignee', $3, $4, $5::uuid, 'Actor', 'assignee')""",
+                Tuple.of(issue, OffsetDateTime.parse(at), from, to, actor)));
+    }
+
+    private static void bug(String key, String fixer, boolean fixed, boolean selfPicked, String resolved) throws Exception
+    {
+        await(owner.execute("""
+                INSERT INTO bugs (key, title, severity, status, environment, assignee_id, fixed_by_id, fixed, self_picked,
+                                  reported_on, resolved_on, source, external_id)
+                VALUES ($1, $1, 'Medium', 'Resolved', 'Staging', $2::uuid, $2::uuid, $3, $4, '2026-11-17', $5, 'test', $1)""",
+                Tuple.of(key, fixer == null ? people.get("nj") : fixer, fixed, selfPicked, LocalDate.parse(resolved))));
+    }
+
+    private static void ticket(String key, String person, boolean selfPicked, boolean planned, String resolved) throws Exception
+    {
+        await(owner.execute("""
+                INSERT INTO support_tickets (key, title, priority, person_id, how_taken, status, opened_on, resolved_on, source,
+                                             external_id, self_picked, sprint_planned)
+                VALUES ($1, $1, 'Medium', $2::uuid, $3, 'Resolved', '2026-11-17', $4, 'test', $1, $5, $6)""",
+                Tuple.of(key, person, selfPicked ? "Self-picked" : "Assigned", LocalDate.parse(resolved), selfPicked, planned)));
     }
 
     // ------------------------------------------------------------------ unplanned without a started sprint

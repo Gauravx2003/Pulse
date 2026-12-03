@@ -132,6 +132,7 @@ class ActionCenterInsightsRoutesTest
 
         assertEquals(sum, body.getJsonObject("total").getLong("suggestedPoints"));
         assertEquals(Math.round(focus * 10) / 10.0, body.getJsonObject("total").getDouble("focusDays"), 0.001);
+        assertEquals("SP", body.getString("unit"), "the seed has story points: capacity stays in SP");
     }
 
     @Test

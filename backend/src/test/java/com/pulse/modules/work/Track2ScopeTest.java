@@ -118,10 +118,9 @@ class Track2ScopeTest
         READS.put("prs.reviews", (s, r) -> prs.reviews(s, id(r, "pr")));
         READS.put("prs.comments", (s, r) -> prs.comments(s, id(r, "pr")));
         READS.put("prs.reviewsGiven", (s, r) -> prs.reviewsGiven(s, id(r, "person"), FROM, TO));
-        READS.put("bugs.inCodeOf", (s, r) -> bugs.inCodeOf(s, id(r, "person")));
-        READS.put("bugs.fixedForOthersBy", (s, r) -> bugs.fixedForOthersBy(s, id(r, "person")));
+        READS.put("bugs.openAssignedTo", (s, r) -> bugs.openAssignedTo(s, id(r, "person")));
+        READS.put("bugs.openAssignedToAny", (s, r) -> bugs.openAssignedToAny(s, new UUID[] {id(r, "person")}));
         READS.put("bugs.byKey", (s, r) -> bugs.byKey(s, r.getString("bugKey")));
-        READS.put("bugs.ticketsOf", (s, r) -> bugs.ticketsOf(s, id(r, "person")));
         READS.put("extras.forPerson", (s, r) -> extras.forPerson(s, id(r, "person"), FROM, TO));
         READS.put("extras.byId", (s, r) -> extras.byId(s, id(r, "extra")));
         READS.put("pulse.forPerson", (s, r) -> pulse.forPerson(s, id(r, "person")));
@@ -162,7 +161,7 @@ class Track2ScopeTest
     }
 
     @Test
-    void theFixerOfABugInSomeoneElsesCodeSeesIt() throws Exception
+    void theAssigneeOfABugSeesItWhoeverWroteTheCode() throws Exception
     {
         String key = "BUG-T-AM-FIX";
 
@@ -177,8 +176,8 @@ class Track2ScopeTest
 
         assertNotNull(await(new BugRepository(sql).byKey(priya, key)), "Priya is fixing it");
 
-        assertTrue(await(new BugRepository(sql).inCodeOf(priya, id(ROWS.get("am"), "person"))).isEmpty(),
-                "but Arjun's other bugs stay hidden");
+        assertTrue(await(new BugRepository(sql).openAssignedTo(priya, id(ROWS.get("am"), "person"))).isEmpty(),
+                "but Arjun's open bugs stay hidden");
     }
 
     @Test
@@ -280,9 +279,9 @@ class Track2ScopeTest
                 Tuple.of("BUG-" + tag, peer, person)));
 
         await(owner.execute("""
-                INSERT INTO bugs (key, title, severity, status, environment, origin_person_id, reported_on, source, external_id)
-                VALUES ($1, 'Bug in own code', 'Medium', 'Open', 'Staging', $2::uuid, '2026-09-15', 'test', $1)""",
-                Tuple.of("BUG-" + tag + "-OWN", person)));
+                INSERT INTO bugs (key, title, severity, status, environment, assignee_id, reported_on, source, external_id)
+                VALUES ($1, 'Open bug assigned to them', 'Medium', 'Open', 'Staging', $2::uuid, '2026-09-15', 'test', $1)""",
+                Tuple.of("BUG-" + tag + "-OPEN", person)));
 
         await(owner.execute("""
                 INSERT INTO support_tickets (key, title, priority, person_id, status, opened_on, source, external_id)
@@ -304,7 +303,7 @@ class Track2ScopeTest
                 .put("issue", issue)
                 .put("issueKey", tag + "-1")
                 .put("pr", pr)
-                .put("bugKey", "BUG-" + tag + "-OWN")
+                .put("bugKey", "BUG-" + tag + "-OPEN")
                 .put("extra", extra);
     }
 

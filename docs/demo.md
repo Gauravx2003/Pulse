@@ -345,8 +345,9 @@ the view does not follow the period picker.
   issue is not Stale, but it can still be Overdue: a forgotten issue past its date is still late.
 - **Not started** needs sprint progress, so it shows only on the live sprint's issues.
 
-The Action Center's "issues without an update" item counts a report's open issues that are Stale or
-Overdue and not dormant, with or without an active sprint, plus the live sprint's stale ones as before.
+The Action Center's "issues need attention" item ("3 issues need attention: 1 overdue, 2 stale (…)") counts a
+report's open issues that are Stale or Overdue and not dormant, with or without an active sprint, plus the live
+sprint's Stale, Overdue and Not started ones; each issue is counted under its first reason (overdue, stale, not started).
 Dormant issues raise nothing. Discipline and the performance index still read the live sprint only.
 
 **Change the activity window.** Rules & thresholds → **Staleness & capacity** → **Activity window**

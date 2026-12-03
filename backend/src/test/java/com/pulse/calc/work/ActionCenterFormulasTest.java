@@ -115,6 +115,21 @@ class ActionCenterFormulasTest
     }
 
     @Test
+    void withNoActiveSprintTheNextSprintStartsAfterTodayNotAfterTheLastSprint() throws Exception
+    {
+        // months after the seed's last sprint (Jira's sprints have stopped): a Wednesday
+        CalcService later = new CalcService(new SqlExecutor(db.pool(Db.DEFAULT_APP_ROLE)),
+                PulseClock.of(Clock.systemUTC(), "2027-06-16", false), FormulaRegistry.discover());
+
+        JsonObject next = (JsonObject) await(later.get(ActionCenterFormulas.NEXT_SPRINT, new JsonObject()));
+
+        assertEquals("Next sprint", next.getString("name"), "unnumbered: the last sprint's number says nothing after a gap");
+        assertFalse(next.containsKey("key"), "no sprint of the calendar: " + next.encode());
+        assertEquals("2027-06-21", next.getString("from"), "the next Monday, never a sprint in the past");
+        assertEquals("2027-07-02", next.getString("end"));
+    }
+
+    @Test
     void velocityMatchesThePrototype() throws Exception
     {
         for (String id : visible)

@@ -20,7 +20,10 @@ test('Rahul lands on the Action center with the KPIs and Do today', async ({ pag
 
   await expect(page.getByRole('heading', { level: 1, name: 'Action center' })).toBeVisible();
   await expect(page.locator('.pl-hdr .pl-eyebrow')).toHaveText('Manager view · 28 Sep');
-  await expect(page.getByRole('group', { name: 'Action center summary' }).locator('.pl-stat')).toHaveCount(5);
+  await expect(page.getByRole('group', { name: 'Action center summary' }).locator('.pl-stat')).toHaveCount(3);
+  // the sprint forecast and next-sprint capacity are cards, not tiles
+  await expect(page.getByRole('group', { name: 'Action center summary' })).not.toContainText('forecast');
+  await expect(page.getByRole('group', { name: 'Action center summary' })).not.toContainText('Next sprint capacity');
 
   const today = card(page, 'Do today');
 
@@ -32,6 +35,92 @@ test('Rahul lands on the Action center with the KPIs and Do today', async ({ pag
   // Rebalance on the overload item opens Team utilization
   await today.locator('li').filter({ hasText: 'of capacity in Sprint 43' }).getByRole('button', { name: /^Rebalance/ }).first().click();
   await expect(page).toHaveURL(/\/team-utilization/);
+});
+
+test('Open on a stale-issues row lists only the issues the row names', async ({ page }) => {
+  await signIn(page, DEMO.manager);
+
+  // Do today shows ten items a page: search finds the row wherever it is
+  await card(page, 'Do today').getByRole('searchbox', { name: 'Search Do today' }).fill('need attention');
+
+  const row = card(page, 'Do today').locator('li').filter({ hasText: '3 issues need attention: 1 overdue, 2 stale (PLAT-2198, PLAT-2217, PLAT-2271)' });
+
+  await row.getByRole('button', { name: /^Open/ }).click();
+
+  await expect(page).toHaveURL(/\/work-items\?.*view=open/);
+  await expect(page).toHaveURL(/keys=PLAT-2198%2CPLAT-2217%2CPLAT-2271|keys=PLAT-2198,PLAT-2217,PLAT-2271/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Priya Shah' })).toBeVisible();
+  await expect(page.locator('.pl-alert')).toContainText('Showing only the 3 issues named in the Action center');
+
+  const list = card(page, 'Open issues');
+  const rows = list.locator('tbody tr');
+
+  await expect(rows).toHaveCount(3);
+
+  for (const key of ['PLAT-2198', 'PLAT-2217', 'PLAT-2271']) {
+    await expect(rows.filter({ hasText: key })).toHaveCount(1);
+  }
+
+  // Show all drops the keys and lists every open issue again
+  await page.getByRole('button', { name: 'Show all open issues' }).click();
+  await expect(page).not.toHaveURL(/keys=/);
+  await expect(page.locator('.pl-alert')).toHaveCount(0);
+  await expect.poll(() => rows.count()).toBeGreaterThan(3);
+});
+
+test('Do today filters by priority, source and person, searches and pages', async ({ page }) => {
+  await signIn(page, DEMO.manager);
+
+  const today = card(page, 'Do today');
+  const rows = today.locator('li.todo-item');
+
+  await expect(rows.first()).toBeVisible();
+  expect(await rows.count()).toBeLessThanOrEqual(10);
+
+  // priority tab: only High items
+  await today.getByRole('tab', { name: /^High/ }).click();
+  await expect(rows.first()).toBeVisible();
+  for (const text of await rows.allInnerTexts()) {
+    expect(text).toContain('High');
+  }
+
+  // search narrows within the tab
+  await today.getByRole('searchbox', { name: 'Search Do today' }).fill('weekly pulse');
+  await expect(rows.filter({ hasText: 'Weekly pulse' }).first()).toBeVisible();
+  expect(await rows.filter({ hasNotText: 'Weekly pulse' }).count()).toBe(0);
+
+  // person filter
+  await today.getByRole('combobox', { name: 'Person' }).selectOption('Priya Shah');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Priya Shah');
+
+  // nothing matches, then Clear filters brings every item back
+  await today.getByRole('searchbox', { name: 'Search Do today' }).fill('no such item at all');
+  await expect(today.getByText('No items match.')).toBeVisible();
+  await today.getByRole('button', { name: 'Clear filters' }).first().click();
+  await expect(today.getByRole('tab', { name: /^All/ })).toHaveAttribute('aria-selected', 'true');
+
+  // source filter: only that source
+  await today.getByRole('combobox', { name: 'Source' }).selectOption('Work items');
+  for (const text of await rows.allInnerTexts()) {
+    expect(text).toContain('Work items');
+  }
+  await today.getByRole('combobox', { name: 'Source' }).selectOption('all');
+
+  // pages of ten when there are more
+  const total = Number((await today.getByRole('tab', { name: /^All/ }).innerText()).match(/\d+/)[0]);
+
+  if (total > 10) {
+    await expect(today.getByText(`1–10 of ${total}`)).toBeVisible();
+    const first = await rows.first().innerText();
+    await today.getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(today.getByText(`Page 2 of ${Math.ceil(total / 10)}`)).toBeVisible();
+    expect(await rows.first().innerText()).not.toBe(first);
+    await today.getByRole('button', { name: 'Previous page', exact: true }).click();
+    await expect(today.getByText(`Page 1 of ${Math.ceil(total / 10)}`)).toBeVisible();
+  }
+
+  await expectNoHorizontalScroll(page);
 });
 
 test('people signals open Progress for the person', async ({ page }) => {
@@ -49,19 +138,11 @@ test('people signals open Progress for the person', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Priya Shah' })).toBeVisible();
 });
 
-test('forecast, next-sprint capacity and skills coverage', async ({ page }) => {
+test('skills coverage, team pulse and team wins; no sprint forecast or next-sprint capacity cards', async ({ page }) => {
   await signIn(page, DEMO.manager);
 
-  const forecast = card(page, 'Sprint 43 forecast');
-
-  await expect(forecast.locator('thead th')).toHaveText(['Person', 'Remaining', 'Capacity left', 'Fits', 'Likely to carry over']);
-  await expect(forecast.locator('tbody tr').filter({ hasText: 'Priya Shah' })).toContainText('PLAT-');
-  await expect(forecast.getByRole('link', { name: 'Team utilization →' })).toBeVisible();
-
-  const capacity = page.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: /^Next sprint capacity · Sprint 44/ }) });
-
-  await expect(capacity.locator('thead th')).toHaveText(['Person', 'Days', 'Leave', 'Visits', 'Training h', 'Mentoring h', 'Focus days', 'Velocity', 'Suggest SP']);
-  await expect(capacity.locator('tbody tr').last()).toContainText('Team');
+  await expect(page.getByRole('heading', { level: 2, name: /forecast$/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 2, name: /^Next sprint capacity/ })).toHaveCount(0);
 
   const coverage = card(page, 'Skills coverage');
 
@@ -101,3 +182,22 @@ test('phone width: no horizontal scroll', async ({ page }) => {
   await expect(card(page, 'People signals')).toBeVisible();
   await expectNoHorizontalScroll(page);
 });
+
+test('no pulse answers: the pulse tile says so instead of "No low scores"', async ({ page }) => {
+  await page.route(/\/api\/v1\/action_center\/overview$/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+
+    body.sections.pulse = { weeks: [], answered: 0, mood: { notApplicable: true }, low: [] };
+
+    await route.fulfill({ response: res, json: body });
+  });
+
+  await signIn(page, DEMO.manager);
+
+  const tiles = page.getByRole('group', { name: 'Action center summary' });
+
+  await expect(tiles).toContainText('No answers yet');
+  await expect(tiles).not.toContainText('No low scores');
+});
+

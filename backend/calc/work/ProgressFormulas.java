@@ -174,9 +174,9 @@ public final class ProgressFormulas implements FormulaModule
                     out.add(achievement("Commitment keeper", "90%+ of committed SP in the last 3 sprints", DEFAULT_VALUE));
                 }
 
-                if (bugs.result() instanceof JsonObject b && b.getInteger("proactive", 0) > 0)
+                if (bugs.result() instanceof JsonObject b && b.getInteger("selfPicked", 0) > 0)
                 {
-                    out.add(achievement("Proactive fixer", b.getInteger("proactive") + " bug(s) in others’ code fixed", "Problem Solving"));
+                    out.add(achievement("Proactive fixer", b.getInteger("selfPicked") + " self-picked bug fix(es)", "Problem Solving"));
                 }
 
                 if (port.result() instanceof JsonObject p)

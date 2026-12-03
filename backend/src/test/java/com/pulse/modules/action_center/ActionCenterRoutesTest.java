@@ -72,7 +72,7 @@ class ActionCenterRoutesTest
         assertTrue(body.getJsonArray("unavailable").isEmpty(), body.encode());
 
         // the prototype's actionItems() as rahul@ on the same seed reads exactly these Track 2 items
-        assertItem(items, "work.stale", "Medium", "Priya Shah", "3 issues without an update (PLAT-2198, PLAT-2217, PLAT-2271)");
+        assertItem(items, "work.stale", "Medium", "Priya Shah", "3 issues need attention: 1 overdue, 2 stale (PLAT-2198, PLAT-2217, PLAT-2271)");
         assertItem(items, "progress.low-pulse", "High", "Priya Shah",
                 "Weekly pulse: mood 2/5, workload 5/5 \u2014 \u201cSprint feels overloaded; customer visit next week too\u201d");
         assertItem(items, "progress.low-pulse", "High", "Neha Joshi",
@@ -81,7 +81,12 @@ class ActionCenterRoutesTest
         assertItem(items, "bugs.high-severity", "Medium", "Team", "2 high-severity bugs open (BUG-4101, BUG-4102)");
         assertItem(items, "pull_requests.rubber-stamp", "Low", "Team", "2 rubber-stamp approvals this sprint (big PRs, no comments)");
 
-        assertEquals("work-items", find(items, "work.stale", "Priya Shah").getJsonObject("target").getString("module"));
+        JsonObject staleTarget = find(items, "work.stale", "Priya Shah").getJsonObject("target");
+
+        assertEquals("work-items", staleTarget.getString("module"));
+        assertEquals("open", staleTarget.getString("view"), "the stale issues are listed in the open view");
+        assertEquals(new JsonArray().add("PLAT-2198").add("PLAT-2217").add("PLAT-2271"), staleTarget.getJsonArray("keys"),
+                "Open lists only the issues the row names");
 
         assertTrue(items.stream().map(i -> (JsonObject) i).noneMatch(i -> "integrations.health".equals(i.getString("key"))),
                 "integration items are for Admins");

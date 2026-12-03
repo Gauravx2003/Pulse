@@ -5,6 +5,7 @@
       <aside
         ref="panel"
         class="pl pl-drawer"
+        :class="{ 'pl-drawer-wide': wide }"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="titleId"
@@ -27,6 +28,7 @@
 
 <script setup>
 // Drawer (reference section 3): right-side detail panel with a scrim; same keyboard rules as a modal.
+// `wide` gives a table of several columns the room it needs (still the full width on a phone).
 import { ref, toRef } from 'vue';
 import { useDialog, uid } from './dialog.js';
 
@@ -34,6 +36,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   title: { type: String, required: true },
   eyebrow: { type: String, default: '' },
+  wide: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['close']);

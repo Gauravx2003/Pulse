@@ -258,10 +258,10 @@ test.describe('phase bottlenecks', () => {
 
     await expect(section).toBeVisible();
 
-    // above Date & time verification
+    // right above the activity timeline
     const headings = await drawer(page).locator('h3').allTextContents();
 
-    expect(headings.indexOf('Phase breakdown')).toBe(headings.indexOf('Date & time verification') - 1);
+    expect(headings.indexOf('Phase breakdown')).toBe(headings.indexOf('Activity (Jira + GitHub)') - 1);
 
     const bar = section.getByRole('img');
 

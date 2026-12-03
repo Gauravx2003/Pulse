@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.json.JsonObject;
 
+import java.util.Collection;
 import java.util.UUID;
 
 /**
@@ -42,6 +43,16 @@ public interface ExternalAccountService
      * @return the account row
      */
     Future<JsonObject> resolve(String tool, JsonObject account);
+
+    /**
+     * Deletes the tool's accounts recorded under ids the connector now knows to be aliases of another id
+     * (a Jira Server user key such as {@code JIRAUSER10113}, now read as the username): only rows with no
+     * person, no email and no bot flag, so nothing an Admin decided is lost. Older syncs recorded such
+     * aliases as a second, email-less account that showed up in the link list.
+     *
+     * @return the number of accounts deleted
+     */
+    Future<Integer> forgetAliases(String tool, Collection<String> accountIds);
 
     /**
      * Links an account to a person and audits it. Fails 404 when the account or the person does not

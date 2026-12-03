@@ -13,9 +13,11 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -26,7 +28,9 @@ import java.util.Set;
  *
  * <p>Stale issues are the live sprint's (Stale, Overdue or Not started, as before) and, with or without an
  * active sprint, every open issue of {@code work.openIssues} that is Stale or Overdue and not dormant (change
- * jira-open-issue-flags decision 4); an issue in both counts once.
+ * jira-open-issue-flags decision 4); an issue in both counts once. The item reads
+ * "3 issues need attention: 1 overdue, 2 stale (PROJ-1, PROJ-2, PROJ-3)", each issue counted under its first
+ * reason in the order overdue, stale, not started.
  */
 public final class WorkloadActionProvider implements ActionProvider
 {
@@ -102,14 +106,16 @@ public final class WorkloadActionProvider implements ActionProvider
 
                     if (STALE.equals(key))
                     {
-                        List<String> stale = staleKeys(m, open.get(i).result());
+                        Map<String, String> reasons = staleReasons(m, open.get(i).result());
+
+                        List<String> stale = new ArrayList<>(reasons.keySet());
 
                         if (stale.size() >= staleItems)
                         {
                             items.add(ActionItems.item(key, ActionItems.MEDIUM, "Work items", person.getString("id"),
-                                    person.getString("name"), stale.size() + " issues without an update ("
-                                            + String.join(", ", stale) + ")",
-                                    "Open", ActionItems.target("work-items", null, person.getString("id"))));
+                                    person.getString("name"), staleText(reasons),
+                                    "Open", ActionItems.target("work-items", null, person.getString("id"))
+                                            .put("view", "open").put("keys", new JsonArray(new ArrayList<Object>(stale)))));
                         }
 
                         continue;
@@ -141,17 +147,28 @@ public final class WorkloadActionProvider implements ActionProvider
         });
     }
 
+    /** The reasons, in the order an issue is counted under the first it has. */
+    static final List<String> REASONS = List.of("Overdue", "Stale", "Not started");
+
     /**
-     * The stale issue keys of one person: the live sprint's {@code stale} (none without an active sprint), then
-     * the open issues that are Stale or Overdue and not dormant, each key once.
+     * The stale issues of one person, key to reason: the live sprint's {@code stale} (none without an active sprint,
+     * reasons from its {@code staleFlags}), then the open issues that are Stale or Overdue and not dormant, each key
+     * once under its first reason of {@link #REASONS}.
      */
-    static List<String> staleKeys(JsonObject live, Object open)
+    static Map<String, String> staleReasons(JsonObject live, Object open)
     {
-        Set<String> keys = new LinkedHashSet<>();
+        Map<String, Set<String>> flags = new LinkedHashMap<>();
 
         if (live != null)
         {
-            live.getJsonArray("stale", new JsonArray()).forEach(k -> keys.add(String.valueOf(k)));
+            JsonObject byKey = live.getJsonObject("staleFlags", new JsonObject());
+
+            live.getJsonArray("stale", new JsonArray()).forEach(k ->
+            {
+                Set<String> labels = flags.computeIfAbsent(String.valueOf(k), x -> new LinkedHashSet<>());
+
+                byKey.getJsonArray(String.valueOf(k), new JsonArray()).forEach(l -> labels.add(String.valueOf(l)));
+            });
         }
 
         if (open instanceof JsonObject o && !ResultGuard.isNotApplicable(o))
@@ -160,13 +177,46 @@ public final class WorkloadActionProvider implements ActionProvider
             {
                 JsonObject issue = (JsonObject) item;
 
-                if (!issue.getBoolean("dormant", false) && (Workload.hasFlag(issue, "Stale") || Workload.hasFlag(issue, "Overdue")))
+                if (issue.getBoolean("dormant", false))
                 {
-                    keys.add(issue.getString("key"));
+                    continue;
+                }
+
+                for (String label : List.of("Overdue", "Stale"))
+                {
+                    if (Workload.hasFlag(issue, label))
+                    {
+                        flags.computeIfAbsent(issue.getString("key"), x -> new LinkedHashSet<>()).add(label);
+                    }
                 }
             }
         }
 
-        return new ArrayList<>(keys);
+        Map<String, String> out = new LinkedHashMap<>();
+
+        flags.forEach((k, labels) -> out.put(k, REASONS.stream().filter(labels::contains).findFirst().orElse("Stale")));
+
+        return out;
+    }
+
+    /** "3 issues need attention: 1 overdue, 2 stale (PROJ-1, PROJ-2, PROJ-3)". */
+    static String staleText(Map<String, String> reasons)
+    {
+        List<String> parts = new ArrayList<>();
+
+        for (String reason : REASONS)
+        {
+            long n = reasons.values().stream().filter(reason::equals).count();
+
+            if (n > 0)
+            {
+                parts.add(n + " " + reason.toLowerCase(Locale.ROOT));
+            }
+        }
+
+        int count = reasons.size();
+
+        return count + (count == 1 ? " issue needs" : " issues need") + " attention: " + String.join(", ", parts)
+                + " (" + String.join(", ", reasons.keySet()) + ")";
     }
 }

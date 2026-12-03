@@ -376,8 +376,6 @@ class FullOracleTest
 
             Number utilization = (Number) live.getValue("util");
 
-            int stale = live.getJsonArray("stale").size();
-
             double score = discipline.getDouble("score");
 
             JsonObject overview = ok(api.get("/api/v1/work/people/" + id + "/overview", manager)).getJsonObject("kpis");
@@ -392,12 +390,14 @@ class FullOracleTest
             assertShown(utilization, overview.getValue("utilization"), 0, who + " utilization on Overview");
             assertShown(utilization, row.getValue("utilization"), 0, who + " utilization on Team utilization");
 
-            // stale count: Overview, Team utilization and CalcService. The Stale KPI counts issues flagged Stale,
-            // Overdue or Not started (app.js ~182); Work items lists those same issues, though its "Stale / not
-            // started" chip leaves Overdue to its own chip (app.js ~216, spec work/work-items), so it is checked on
-            // the flagged issues of the list.
-            assertEquals(stale, overview.getInteger("stale"), who + " stale on Overview");
-            assertEquals(stale, row.getInteger("stale"), who + " stale on Team utilization");
+            // stale count: CalcService's live list holds the issues flagged Stale, Overdue or Not started (app.js
+            // ~182), and Work items lists those same issues, checked on the flagged issues of the list. Overview's
+            // "No update > N days" tile and Team utilization's Stale column count only the Stale flag, the same
+            // number on both, since Overdue has its own chip and column.
+            int flaggedStale = staleKeys(items.getJsonArray("items"), "Stale").size();
+
+            assertEquals(flaggedStale, overview.getInteger("stale"), who + " No update > N days on Overview");
+            assertEquals(flaggedStale, row.getInteger("stale"), who + " Stale column on Team utilization");
             assertEquals(new TreeSet<>(live.getJsonArray("stale").getList()), staleKeys(items.getJsonArray("items")),
                     who + " stale issues on Work items");
 
@@ -483,6 +483,14 @@ class FullOracleTest
     /** The keys of the listed issues flagged Stale, Overdue or Not started. */
     private static Set<Object> staleKeys(JsonArray items)
     {
+        return staleKeys(items, "Stale", "Overdue", "Not started");
+    }
+
+    /** The keys of the listed issues carrying any of {@code labels}. */
+    private static Set<Object> staleKeys(JsonArray items, String... labels)
+    {
+        List<String> wanted = List.of(labels);
+
         Set<Object> keys = new TreeSet<>();
 
         for (Object o : items)
@@ -493,7 +501,7 @@ class FullOracleTest
             {
                 String label = ((JsonArray) f).getString(1);
 
-                if ("Stale".equals(label) || "Overdue".equals(label) || "Not started".equals(label))
+                if (wanted.contains(label))
                 {
                     keys.add(issue.getString("key"));
                 }

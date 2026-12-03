@@ -153,6 +153,24 @@ class NotificationTriggersTest
     }
 
     @Test
+    void jiraViolationReviewedNamesTheReviewerAndNeverTheNote()
+    {
+        assertNotice(NotificationTriggers.jiraViolationReviewed(USER, "Rahul Nair", "PROJ-12", "End date pushed", "legit", false),
+                NotificationTriggers.VIOLATION_REVIEWED, "Rahul Nair marked \u201cEnd date pushed\u201d on PROJ-12 as legit",
+                "/work-items?issue=PROJ-12");
+        assertEquals("Rahul Nair kept \u201cEnd date pushed\u201d on PROJ-12 flagged \u00b7 please add the reason in Jira \u00b7 with a note",
+                NotificationTriggers.jiraViolationReviewed(USER, "Rahul Nair", "PROJ-12", "End date pushed", "flagged", true)
+                        .getString("text"));
+
+        // a violation about no one issue (a WIP run) links the Overview
+        JsonObject wip = NotificationTriggers.jiraViolationReviewed(USER, "Rahul Nair", null, "Too much work in progress", "legit", false);
+
+        assertEquals("Rahul Nair marked \u201cToo much work in progress\u201d as legit", wip.getString("text"));
+        assertEquals("/overview", wip.getString("link"));
+        assertDoesNotThrow(() -> NotificationService.checkText(wip.getString("text")));
+    }
+
+    @Test
     void privacyRuleRefusesSalaryValues()
     {
         for (String text : List.of("Increment approved: ₹1,20,000", "New CTC is ready", "Salary revised for Priya",

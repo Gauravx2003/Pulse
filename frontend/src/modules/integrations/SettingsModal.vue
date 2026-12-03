@@ -245,7 +245,7 @@ const syncRows = computed(() =>
     id: s.id,
     when: formatDateTime(s.started_at),
     message: s.message,
-    outcome: s.outcome === 'success' ? 'OK' : 'Error',
+    outcome: s.outcome === 'success' ? 'OK' : s.outcome === 'running' ? 'Running' : 'Error',
   })),
 );
 

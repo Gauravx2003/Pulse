@@ -62,9 +62,21 @@ public final class PerformanceIndex
     public static JsonObject pillars(JsonObject seeded, JsonArray culture, JsonArray valueWeights, Double okrScore,
                                      JsonObject training)
     {
+        return pillars(seeded, culture, valueWeights, okrScore, training, null);
+    }
+
+    /**
+     * The five pillars, with Quality from bugs when there is one ({@code work.qualityPillar}, change
+     * bugs-support-live-redesign); otherwise the seeded Quality.
+     *
+     * @param qualityScore the Quality pillar from bugs, or null when the team has no synced bugs in the quarter
+     */
+    public static JsonObject pillars(JsonObject seeded, JsonArray culture, JsonArray valueWeights, Double okrScore,
+                                     JsonObject training, Double qualityScore)
+    {
         return new JsonObject()
                 .put("delivery", seeded.getDouble("delivery"))
-                .put("quality", seeded.getDouble("quality"))
+                .put("quality", qualityScore == null ? seeded.getDouble("quality") : qualityScore)
                 .put("culture", cultureAvg(culture, valueWeights))
                 .put("okr", okr(okrScore, seeded.getDouble("okr")))
                 .put("growth", growth(seeded.getDouble("growth"), training));

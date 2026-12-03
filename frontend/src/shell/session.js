@@ -58,6 +58,20 @@ export async function signIn(email, password) {
   return me;
 }
 
+/**
+ * Sets the password of an invite or reset link (POST /auth/password/set) and signs in as that user: the answer is
+ * the session bootstrap, as after sign-in. A session already open in this browser is replaced.
+ */
+export async function setPassword(token, password) {
+  const me = await api.post('/auth/password/set', { token, password }, { quiet: true });
+
+  resetViewState();
+  apply(me);
+  session.notice = '';
+
+  return me;
+}
+
 export async function signOut() {
   try {
     await api.post('/auth/logout', undefined, { quiet: true });

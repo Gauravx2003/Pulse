@@ -18,3 +18,9 @@ POST /api/v1/work/issues/PLAT-2217/nudge {} => 201 201 403 403 403 403
 GET /api/v1/work/people/{person:priya@pulse.demo}/jira-violations => 200 200 200 403 403 403
 # the review is for managers and all.view; an empty body fails validation where the route lets the role in
 POST /api/v1/work/jira-violations/00000000-0000-0000-0000-000000000000/review {} => 400 400 403 403 403 403
+# the active sprint set in Pulse (change jira-future-sprints): the sprint list for managers and Admins; setting and
+# clearing for team.view and integrations.manage (an empty body fails validation where the route lets the role in;
+# clearing with none set changes nothing)
+GET /api/v1/work/sprints => 200 200 403 403 403 403
+PUT /api/v1/work/sprints/S43/active {} => 400 400 403 403 403 403
+DELETE /api/v1/work/sprints/active => 200 200 403 403 403 403

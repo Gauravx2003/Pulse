@@ -1,7 +1,7 @@
 <script setup>
 // Overview (reference 7.1 "Screen detail — Overview", spec work/work-items). The live sprint shows the
 // overload alert, five KPIs and the issues that need attention; a closed sprint, month or release shows
-// the history KPIs, delivery and the sprints of the period, and a release adds its card. Utilization by
+// the history KPIs and the sprints of the period, and a release adds its card. Utilization by
 // sprint and Bugs & support follow. An onboarding joiner gets the Onboarding badge and utilization shows
 // Training in every period (live sprint, closed sprint, month, release). Every number comes from GET /work/people/:id/overview.
 // The Jira violations section follows (change jira-hygiene-and-slippage), hidden for a person with no Jira data.
@@ -15,14 +15,13 @@ import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints } from '@/ui/index.js';
 import IssueDrawer from './IssueDrawer.vue';
 import JiraViolationsCard from './JiraViolationsCard.vue';
-import { band, deliveryUnit, flags, hours, idleText, identityCaption, num, pct, val } from './presentation.js';
+import { band, deliveryUnit, flags, hours, idleText, identityCaption, num, pct, statusLabel, statusPillTone, statusTitle, val } from './presentation.js';
 import { useViewedPerson } from './useViewedPerson.js';
 
 const ATTENTION_COLUMNS = [
   { key: 'key', label: 'Key' },
   { key: 'summary', label: 'Summary' },
   { key: 'status', label: 'Status' },
-  { key: 'sp', label: 'SP', num: true },
   { key: 'remaining', label: 'Remaining', num: true },
   { key: 'due', label: 'Due' },
   { key: 'last', label: 'Last activity' },
@@ -41,7 +40,7 @@ const SPRINT_COLUMNS = [
 ];
 
 const router = useRouter();
-const { id: personId, selfId } = useViewedPerson();
+const { id: personId } = useViewedPerson();
 const { key: periodKey, periods, kinds } = useSharedPeriod(['sprint', 'month', 'release']);
 
 const data = ref(null);
@@ -86,6 +85,15 @@ const onboarding = computed(() => !!(data.value?.onboarding ?? kpis.value.onboar
 const utilBand = computed(() => band(kpis.value.band));
 const metrics = computed(() => data.value?.metrics ?? {});
 const closedBand = computed(() => band(data.value?.utilizationBand));
+
+// a sprint that has not started (change jira-future-sprints): its utilization is the planned load, open work ÷
+// capacity in the sprint's working days (the default two weeks for a sprint without dates), nothing logged yet
+const planned = computed(() => !data.value?.live && !!data.value?.planned);
+const plannedFoot = computed(() => {
+  const load = val(data.value?.plannedLoad);
+
+  return load ? `${num(load.work)} d open work vs ${num(load.capacity, 0)} d capacity` : 'Open work vs capacity';
+});
 const release = computed(() => val(data.value?.release));
 
 const indexValue = computed(() => num(data.value?.index?.value, 2));
@@ -136,7 +144,10 @@ const attentionRows = computed(() =>
     key: i.key,
     summary: i.summary,
     status: i.status,
-    sp: num(i.storyPoints),
+    // the tool's own status (In QA, Waiting), as on Work items; neutral while it waits on someone else
+    statusLabel: statusLabel(i),
+    statusTitle: statusTitle(i),
+    statusTone: statusPillTone(i, statusTone),
     remaining: hours(i.remainingHours),
     due: formatDate(val(i.dueOn)),
     last: idleText(i.idleDays),
@@ -200,8 +211,6 @@ const sprintRows = computed(() =>
 );
 
 const bugs = computed(() => data.value?.bugs ?? {});
-
-const isSelf = computed(() => !!personId.value && personId.value === selfId.value);
 
 const issueCount = computed(() => val(data.value?.issueCount));
 
@@ -291,7 +300,7 @@ function openWorkItems() {
             @row-click="drawerKey = $event.key"
           >
             <template #cell-key="{ row }"><span class="pl-key">{{ row.key }}</span></template>
-            <template #cell-status="{ row }"><Badge :text="row.status" :tone="statusTone(row.status)" /></template>
+            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="row.statusTone" :title="row.statusTitle || undefined" /></template>
             <template #cell-signals="{ row }">
               <span class="badges"><Badge v-for="f in row.flags" :key="f.text" :text="f.text" :tone="f.tone" /></span>
             </template>
@@ -348,41 +357,27 @@ function openWorkItems() {
           />
           <StatTile
             v-else
-            eyebrow="Utilization"
+            :eyebrow="planned ? 'Planned load' : 'Utilization'"
             :value="num(data.utilization, 0)"
             unit="%"
-            foot="Hours logged vs working days"
+            :foot="planned ? plannedFoot : 'Hours logged vs working days'"
             :badge="closedBand.label"
             :badge-tone="closedBand.tone"
           />
           <StatTile eyebrow="Performance index" :value="indexValue" unit="/ 5" :foot="indexFoot" />
         </PlKpiRow>
 
-        <div class="pl-grid" :class="{ two: !isSprintPeriod }">
-          <PlCard :title="`Delivery · ${data.period.short}`">
-            <template #actions>
-              <button type="button" class="pl-btn pl-btn-sm" @click="openWorkItems">All work items →</button>
-            </template>
-            <div class="facts">
-              <div><span class="pl-eyebrow">Median cycle time</span><b class="pl-mono">{{ num(metrics.cyc) }} d</b></div>
-              <div><span class="pl-eyebrow">Estimate accuracy</span><b class="pl-mono">{{ pct(metrics.est) }}</b></div>
-              <div><span class="pl-eyebrow">Bugs worked</span><b class="pl-mono">{{ num((val(metrics.bugs) ?? []).length, 0) }}</b></div>
-              <div><span class="pl-eyebrow">Issues that went stale</span><b class="pl-mono">{{ num(metrics.stale, 0) }}</b></div>
-            </div>
-          </PlCard>
-
-          <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
-            <PlTable
-              :columns="SPRINT_COLUMNS"
-              :rows="sprintRows"
-              row-key="period"
-              label="Sprints in the period"
-              clickable
-              empty-text="No sprint in this period."
-              @row-click="openSprint"
-            />
-          </PlCard>
-        </div>
+        <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
+          <PlTable
+            :columns="SPRINT_COLUMNS"
+            :rows="sprintRows"
+            row-key="period"
+            label="Sprints in the period"
+            clickable
+            empty-text="No sprint in this period."
+            @row-click="openSprint"
+          />
+        </PlCard>
       </template>
 
       <!-- every period -->
@@ -397,21 +392,21 @@ function openWorkItems() {
 
         <PlCard title="Bugs & support" subtitle="A learning signal, not blame">
           <template #actions>
-            <RouterLink class="pl-btn pl-btn-sm" to="/bugs-support">Details →</RouterLink>
+            <RouterLink class="pl-btn pl-btn-sm" :to="{ path: '/bugs-support', query: { tab: 'person' } }">Details →</RouterLink>
           </template>
           <div class="facts">
             <div>
-              <span class="pl-eyebrow">Open bugs in {{ isSelf ? 'my' : 'their' }} code</span>
+              <span class="pl-eyebrow">Open bugs assigned</span>
               <b class="pl-mono">{{ num(bugs.open, 0) }}</b>
               <Badge :text="bugs.high ? `${num(bugs.high, 0)} high` : 'No high'" :tone="bugs.high ? 'danger' : 'ok'" />
             </div>
             <div>
-              <span class="pl-eyebrow">Others' bugs fixed proactively</span>
-              <b class="pl-mono">{{ num(bugs.proactive, 0) }}</b>
+              <span class="pl-eyebrow">Self-picked fixes</span>
+              <b class="pl-mono">{{ num(bugs.selfPicked, 0) }}</b>
               <span class="pl-caption">this quarter</span>
             </div>
             <div>
-              <span class="pl-eyebrow">Extra support tickets</span>
+              <span class="pl-eyebrow">Support tickets</span>
               <b class="pl-mono">{{ num(bugs.supM, 0) }}</b>
               <span class="pl-caption">{{ hours(bugs.supH) }} · {{ data.period.short }}</span>
             </div>

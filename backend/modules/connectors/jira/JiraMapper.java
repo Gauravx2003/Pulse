@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -237,7 +238,7 @@ final class JiraMapper
                 .put("started_on", started)
                 .put("resolved_on", resolved)
                 .put("carried_over", sprintCount > 1)
-                .put("reopened", false)
+                .put("reopened", reopenCount(hit) > 0)
                 .put("was_stale", false)
                 .put("html_url", baseUrl + "/browse/" + key)
                 .put("description", fields.getValue("description") instanceof String text ? text : null);
@@ -436,6 +437,672 @@ final class JiraMapper
         return time(jira).toLocalDate().toString();
     }
 
+    // ------------------------------------------------------------------ bugs
+
+    /** The Jira issue type whose issues are also {@code bugs} rows; a sub-task never is, whatever its labels. */
+    static final String BUG_TYPE = "Bug";
+
+    /** The label (any case) that marks a bug found in Production, an escaped bug. */
+    static final String PROD_LABEL = "prod";
+
+    /** Jira's own Done-category status of an issue closed without a fix: resolved, but nobody fixed it. */
+    static final String ABORTED = "Aborted";
+
+    /** Status names a reopen leaves (the Jira hygiene "Reopened" rule, {@code JiraHygiene}), compared ignoring case. */
+    private static final List<String> CLOSED_STATUSES = List.of("Done", "Resolved");
+
+    private static final String REOPENED_STATUS = "Reopened";
+
+    private static final Pattern CAUSED_BY = Pattern.compile("\\bcaused by\\b", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Resolutions that close an issue without a fix (change bugs-support-live-redesign decision 2), lower case, with a
+     * straight apostrophe; compared ignoring case and the apostrophe's form.
+     */
+    static final List<String> NON_FIX_RESOLUTIONS = List.of("cannot reproduce", "duplicate", "won't fix", "won't do",
+            "not a bug", "rejected", "incomplete");
+
+    /** The Jira issue type whose issues are also {@code support_tickets} rows; a sub-task never is. */
+    static final String SUPPORT_TYPE = "Support";
+
+    /** The longest summary prefix read as a customer; a longer one is a sentence, not a name. */
+    static final int CUSTOMER_MAX = 60;
+
+    /**
+     * Summary prefixes that name no customer (decision 3): "Support", "Support call", "Client call during …",
+     * "Customer calls in …". The one place the stop-list lives; the V392 back-fill uses the same pattern.
+     */
+    static final Pattern GENERIC_CUSTOMER = Pattern.compile("^(support( call)?|(client|customer) calls?\\b.*)$",
+            Pattern.CASE_INSENSITIVE);
+
+    /** True for an issue of type {@link #BUG_TYPE} that is not a sub-task. */
+    static boolean isBug(JsonObject fields)
+    {
+        return isType(fields, BUG_TYPE);
+    }
+
+    /** True for an issue of type {@link #SUPPORT_TYPE} that is not a sub-task. */
+    static boolean isSupport(JsonObject fields)
+    {
+        return isType(fields, SUPPORT_TYPE);
+    }
+
+    private static boolean isType(JsonObject fields, String name)
+    {
+        JsonObject type = fields.getJsonObject("issuetype", new JsonObject());
+
+        boolean subtask = type.getValue("subtask") instanceof Boolean b && b;
+
+        return !subtask && name.equalsIgnoreCase(type.getString("name", "").strip());
+    }
+
+    /**
+     * True when an issue was closed without a fix: its Jira status is {@link #ABORTED}, or its resolution is one of
+     * {@link #NON_FIX_RESOLUTIONS}, in any case. A null status or resolution says nothing.
+     */
+    static boolean nonFix(String statusName, String resolution)
+    {
+        if (statusName != null && ABORTED.equalsIgnoreCase(statusName.strip()))
+        {
+            return true;
+        }
+
+        if (resolution == null)
+        {
+            return false;
+        }
+
+        String name = resolution.strip().replace('’', '\'').toLowerCase(Locale.ROOT);
+
+        return NON_FIX_RESOLUTIONS.contains(name);
+    }
+
+    /** Jira's resolution name, trimmed ("Done", "Duplicate"), or null when the issue has none. */
+    static String resolution(JsonObject fields)
+    {
+        JsonObject resolution = fields.getValue("resolution") instanceof JsonObject o ? o : null;
+
+        String name = resolution == null ? null : resolution.getString("name");
+
+        return name == null || name.isBlank() ? null : name.strip();
+    }
+
+    /**
+     * True when {@code username}'s own changelog entry moved the issue from unassigned to themselves: an assignee item
+     * with an empty {@code from} and {@code to = username}, authored by {@code username}. A move from another person,
+     * or one made by someone else, is no pick.
+     */
+    static boolean selfPicked(JsonObject hit, String username)
+    {
+        if (username == null)
+        {
+            return false;
+        }
+
+        for (Object h : histories(hit))
+        {
+            JsonObject history = (JsonObject) h;
+
+            JsonObject author = history.getJsonObject("author");
+
+            if (author == null || !username.equals(author.getString("name")))
+            {
+                continue;
+            }
+
+            for (Object i : history.getJsonArray("items", new JsonArray()))
+            {
+                JsonObject item = (JsonObject) i;
+
+                String from = item.getString("from");
+
+                if ("assignee".equalsIgnoreCase(item.getString("field")) && (from == null || from.isBlank())
+                        && username.equals(item.getString("to")))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The customer of a support ticket: the summary before its first {@code |}, trimmed. Null without a pipe, or when
+     * that text is blank, longer than {@link #CUSTOMER_MAX} characters, or a generic label ({@link #GENERIC_CUSTOMER}).
+     */
+    static String customer(String summary)
+    {
+        if (summary == null)
+        {
+            return null;
+        }
+
+        int pipe = summary.indexOf('|');
+
+        if (pipe < 0)
+        {
+            return null;
+        }
+
+        String prefix = summary.substring(0, pipe).strip();
+
+        if (prefix.isEmpty() || prefix.length() > CUSTOMER_MAX || GENERIC_CUSTOMER.matcher(prefix).matches())
+        {
+            return null;
+        }
+
+        return prefix;
+    }
+
+    /** The bug severity of a Jira priority: Blocker, Critical, Highest and High are High; Low, Lowest, Minor and Trivial Low; else Medium. */
+    static String severity(JsonObject priority)
+    {
+        String name = priority == null ? "" : priority.getString("name", "").strip().toLowerCase(Locale.ROOT);
+
+        return switch (name)
+        {
+            case "blocker", "critical", "highest", "high" -> "High";
+            case "low", "lowest", "minor", "trivial" -> "Low";
+            default -> "Medium";
+        };
+    }
+
+    /** A summary that names Production first: "PROD | ..." or "PROD: ...", any case, spaces allowed around PROD. */
+    static final Pattern PROD_PREFIX = Pattern.compile("^\\s*prod\\s*[|:]", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Production when one of the issue's labels is {@link #PROD_LABEL} in any case, or its summary starts with
+     * {@link #PROD_PREFIX} (an escaped bug), else Staging.
+     */
+    static String environment(JsonObject fields)
+    {
+        if (fields.getValue("summary") instanceof String summary && PROD_PREFIX.matcher(summary).find())
+        {
+            return "Production";
+        }
+
+        JsonArray labels = fields.getValue("labels") instanceof JsonArray a ? a : new JsonArray();
+
+        for (Object label : labels)
+        {
+            if (label instanceof String text && PROD_LABEL.equalsIgnoreCase(text.strip()))
+            {
+                return "Production";
+            }
+        }
+
+        return "Staging";
+    }
+
+    /**
+     * How many times the changelog reopens the issue, by the Jira hygiene "Reopened" rule: a move into Reopened, or out
+     * of Done or Resolved into anything but Done, Resolved or Aborted.
+     */
+    static int reopenCount(JsonObject hit)
+    {
+        int count = 0;
+
+        for (Object h : histories(hit))
+        {
+            for (Object i : ((JsonObject) h).getJsonArray("items", new JsonArray()))
+            {
+                JsonObject item = (JsonObject) i;
+
+                if (!"status".equalsIgnoreCase(item.getString("field")))
+                {
+                    continue;
+                }
+
+                String from = item.getString("fromString", "").strip();
+
+                String to = item.getString("toString", "").strip();
+
+                boolean leftClosed = CLOSED_STATUSES.stream().anyMatch(from::equalsIgnoreCase)
+                        && CLOSED_STATUSES.stream().noneMatch(to::equalsIgnoreCase) && !ABORTED.equalsIgnoreCase(to);
+
+                if (!from.equalsIgnoreCase(to) && (REOPENED_STATUS.equalsIgnoreCase(to) || leftClosed))
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    /**
+     * The key of the issue this one "is caused by", from its issue links, or null: an inward link whose type reads
+     * "is caused by" (Jira's Cause type), or an outward one whose type reads so. The first such link wins.
+     */
+    static String causedByKey(JsonObject fields)
+    {
+        JsonArray links = fields.getValue("issuelinks") instanceof JsonArray a ? a : new JsonArray();
+
+        for (Object l : links)
+        {
+            if (!(l instanceof JsonObject link))
+            {
+                continue;
+            }
+
+            JsonObject type = link.getJsonObject("type", new JsonObject());
+
+            for (String side : List.of("inward", "outward"))
+            {
+                JsonObject other = link.getValue(side + "Issue") instanceof JsonObject o ? o : null;
+
+                String phrase = type.getString(side, "");
+
+                if (other != null && other.getString("key") != null && CAUSED_BY.matcher(phrase).find())
+                {
+                    return other.getString("key");
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** True when the changelog shows {@code username} assigning the issue to themselves. */
+    static boolean selfAssigned(JsonObject hit, String username)
+    {
+        if (username == null)
+        {
+            return false;
+        }
+
+        for (Object h : histories(hit))
+        {
+            JsonObject history = (JsonObject) h;
+
+            JsonObject author = history.getJsonObject("author");
+
+            if (author == null || !username.equals(author.getString("name")))
+            {
+                continue;
+            }
+
+            for (Object i : history.getJsonArray("items", new JsonArray()))
+            {
+                JsonObject item = (JsonObject) i;
+
+                if ("assignee".equalsIgnoreCase(item.getString("field")) && username.equals(item.getString("to")))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The {@code bugs} record of a Bug issue (see {@link #isBug}), or null without a created date. People travel as Jira
+     * usernames, resolved at read time by {@code bugs_current} (V390) like the issue's assignee. Done is Resolved, To
+     * Do Open, anything else In Progress. A Done bug is {@code fixed} unless it was closed without a fix
+     * ({@link #nonFix}: Aborted, Duplicate, ...); only a fixed bug has a fixer, its assignee, and it is
+     * {@code self_picked} when that fixer moved it from unassigned to themselves ({@link #selfPicked}). The
+     * resolution is Jira's, kept once the bug is Done. The code owner comes only from an "is caused by" link (the
+     * linked issue's assignee); with none it stays unattributed.
+     */
+    static JsonObject bug(JsonObject hit, String baseUrl)
+    {
+        JsonObject fields = hit.getJsonObject("fields", new JsonObject());
+
+        String key = hit.getString("key");
+
+        String reported = date(fields.getString("created"));
+
+        if (reported == null)
+        {
+            return null;
+        }
+
+        String issueStatus = status(fields.getJsonObject("status"));
+
+        boolean done = "Done".equals(issueStatus);
+
+        String resolution = done ? resolution(fields) : null;
+
+        boolean fixed = done && !nonFix(statusName(fields.getJsonObject("status")), resolution);
+
+        OffsetDateTime resolvedAt = done ? resolvedTime(hit) : null;
+
+        String resolved = resolvedAt == null ? (done ? reported : null) : resolvedAt.toLocalDate().toString();
+
+        if (resolved != null && resolved.compareTo(reported) < 0)
+        {
+            resolved = reported;
+        }
+
+        JsonObject assignee = fields.getJsonObject("assignee");
+
+        String assigneeName = assignee == null ? null : assignee.getString("name");
+
+        JsonObject reporter = fields.getJsonObject("reporter", fields.getJsonObject("creator"));
+
+        String causedBy = causedByKey(fields);
+
+        return new JsonObject()
+                .put("external_id", key)
+                .put("key", key)
+                .put("title", fields.getString("summary", key))
+                .put("severity", severity(fields.getJsonObject("priority")))
+                .put("status", done ? "Resolved" : "To Do".equals(issueStatus) ? "Open" : "In Progress")
+                .put("environment", environment(fields))
+                .put("caused_by_key", causedBy)
+                .put("origin_ref", causedBy == null ? null : "Caused by " + causedBy)
+                .put("attribution_method", causedBy == null ? null : "caused_by_link")
+                .put("found_by", reporter == null ? null : reporter.getString("displayName", reporter.getString("name")))
+                .put("assignee_account_id", assigneeName)
+                .put("fixed_by_account_id", fixed ? assigneeName : null)
+                .put("self_assigned", selfAssigned(hit, assigneeName))
+                .put("reopen_count", reopenCount(hit))
+                .put("reported_on", reported)
+                .put("resolved_on", resolved)
+                .put("html_url", baseUrl + "/browse/" + key)
+                .put("resolution", resolution)
+                .put("fixed", fixed)
+                .put("self_picked", fixed && selfPicked(hit, assigneeName));
+    }
+
+    // ------------------------------------------------------------------ support tickets
+
+    /**
+     * The {@code support_tickets} record of a Support issue (see {@link #isSupport}), or null without a created date
+     * (decision 1, 2, 3 and 5; the V392 back-fill applies the same rules to stored issues).
+     * <ul>
+     *   <li>customer from the summary prefix ({@link #customer}); priority as bug severity ({@link #severity})</li>
+     *   <li>Resolved once Done or Aborted (any done-category status), else Open, so a Waiting ticket is Open</li>
+     *   <li>opened on its creation day in Asia/Kolkata; resolved on its resolution day, never before it opened</li>
+     *   <li>the assignee as {@code person_account_id}, resolved at read time ({@code support_tickets_with_people})</li>
+     *   <li>how taken ({@link #howTaken}): "Assigned by" whoever gave it to its assignee; "Requested by" its Reporter
+     *   when the assignee took or created it for themselves on someone else's request; "Self-picked" when they took it
+     *   from unassigned, or created and reported it themselves. Null while unassigned.</li>
+     *   <li>hours: Jira's logged time, null when none (read time falls back to the work intervals)</li>
+     *   <li>{@code sprint_planned}: see {@link #sprintPlanned}; {@code sprint} is the issue's current sprint record
+     *   ({@link #sprintRecord}), or null</li>
+     * </ul>
+     * CSAT stays empty: no support desk gives it.
+     */
+    static JsonObject supportTicket(JsonObject hit, String baseUrl, JsonObject sprint)
+    {
+        JsonObject fields = hit.getJsonObject("fields", new JsonObject());
+
+        String key = hit.getString("key");
+
+        OffsetDateTime createdAt = time(fields.getString("created"));
+
+        if (createdAt == null)
+        {
+            return null;
+        }
+
+        String opened = createdAt.atZoneSameInstant(IST).toLocalDate().toString();
+
+        boolean done = "Done".equals(status(fields.getJsonObject("status")));
+
+        String resolved = null;
+
+        if (done)
+        {
+            OffsetDateTime resolvedAt = resolvedTime(hit);
+
+            resolved = resolvedAt == null ? opened : resolvedAt.toLocalDate().toString();
+
+            if (resolved.compareTo(opened) < 0)
+            {
+                resolved = opened;
+            }
+        }
+
+        JsonObject assignee = fields.getJsonObject("assignee");
+
+        String assigneeName = assignee == null ? null : assignee.getString("name");
+
+        JsonObject how = howTaken(hit, assigneeName);
+
+        Double spent = hours(fields.getValue("timespent"));
+
+        String summary = fields.getString("summary", key);
+
+        return new JsonObject()
+                .put("external_id", key)
+                .put("key", key)
+                .put("title", summary)
+                .put("customer", customer(summary))
+                .put("priority", severity(fields.getJsonObject("priority")))
+                .put("how_taken", how.getString("text"))
+                .put("hours", spent == null || spent == 0.0 ? null : spent)
+                .put("status", done ? "Resolved" : "Open")
+                .put("opened_on", opened)
+                .put("resolved_on", resolved)
+                .put("person_account_id", assigneeName)
+                .put("assigned_by", how.getString("by"))
+                .put("html_url", baseUrl + "/browse/" + key)
+                .put("self_picked", how.getBoolean("selfPicked", false))
+                .put("sprint_planned", sprintPlanned(hit, assigneeName, sprint));
+    }
+
+    /** {@link #supportTicket(JsonObject, String, JsonObject)} of an issue in no sprint. */
+    static JsonObject supportTicket(JsonObject hit, String baseUrl)
+    {
+        return supportTicket(hit, baseUrl, null);
+    }
+
+    /**
+     * How a support ticket came to its {@code assignee}, {@code {text, by, selfPicked}} ({@code text} is
+     * {@code how_taken}, {@code by} the Jira username of {@code assigned_by}); all empty while unassigned. The giver
+     * is {@link #taken}'s:
+     * <ul>
+     *   <li>someone else gave it: "Assigned by" them;</li>
+     *   <li>the assignee moved it from unassigned to themselves: "Self-picked";</li>
+     *   <li>otherwise the assignee gave it to themselves (created it assigned to themselves, or took it over): when its
+     *   Reporter is someone else, they logged it on that person's request, so "Requested by" the Reporter, who is
+     *   {@code by}; with the Reporter themselves (or none), "Self-picked".</li>
+     * </ul>
+     */
+    static JsonObject howTaken(JsonObject hit, String assignee)
+    {
+        JsonObject out = new JsonObject().put("selfPicked", false);
+
+        if (assignee == null)
+        {
+            return out;
+        }
+
+        JsonObject taken = taken(hit, assignee);
+
+        if (!assignee.equals(taken.getString("giver")))
+        {
+            return out.put("text", "Assigned by " + taken.getString("giverName")).put("by", taken.getString("giver"));
+        }
+
+        JsonObject reporter = hit.getJsonObject("fields", new JsonObject()).getJsonObject("reporter");
+
+        String reporterId = reporter == null ? null : reporter.getString("name");
+
+        if (!taken.getBoolean("fromUnassigned", false) && reporterId != null && !reporterId.equals(assignee))
+        {
+            return out.put("text", "Requested by " + reporter.getString("displayName", reporterId)).put("by", reporterId);
+        }
+
+        return out.put("text", "Self-picked").put("selfPicked", true);
+    }
+
+    /**
+     * Who gave the issue to {@code assignee}: {@code {giver, giverName, fromUnassigned}}. The giver is the author of the last
+     * changelog entry whose assignee item goes to {@code assignee}; with none, the issue was created assigned to them,
+     * so its creator (else reporter). An unknown author is "Jira". {@code fromUnassigned}: that changelog entry moved
+     * it from nobody. Empty for an unassigned issue.
+     */
+    static JsonObject taken(JsonObject hit, String assignee)
+    {
+        JsonObject out = new JsonObject();
+
+        if (assignee == null)
+        {
+            return out;
+        }
+
+        JsonObject lastAuthor = null;
+
+        OffsetDateTime lastAt = null;
+
+        boolean found = false;
+
+        boolean fromUnassigned = false;
+
+        for (Object h : histories(hit))
+        {
+            JsonObject history = (JsonObject) h;
+
+            OffsetDateTime at = safeTime(history.getString("created"));
+
+            for (Object i : history.getJsonArray("items", new JsonArray()))
+            {
+                JsonObject item = (JsonObject) i;
+
+                if (!"assignee".equalsIgnoreCase(item.getString("field")) || !assignee.equals(item.getString("to")))
+                {
+                    continue;
+                }
+
+                if (!found || lastAt == null || (at != null && !at.isBefore(lastAt)))
+                {
+                    found = true;
+
+                    lastAt = at;
+
+                    lastAuthor = history.getJsonObject("author");
+
+                    String from = item.getString("from");
+
+                    fromUnassigned = from == null || from.isBlank();
+                }
+            }
+        }
+
+        JsonObject fields = hit.getJsonObject("fields", new JsonObject());
+
+        JsonObject giver = found ? lastAuthor : fields.getJsonObject("creator", fields.getJsonObject("reporter"));
+
+        String giverId = giver == null ? null : giver.getString("name");
+
+        String giverName = giver == null ? "Jira" : giver.getString("displayName", giverId == null ? "Jira" : giverId);
+
+        return out.put("giver", giverId).put("giverName", giverName).put("fromUnassigned", found && fromUnassigned);
+    }
+
+    /**
+     * True when the issue was planned into its current sprint for {@code assignee} (decision 5): the sprint has a
+     * start, the issue existed before the end of the sprint's first day (Asia/Kolkata, the mid-sprint boundary of
+     * {@code EffortFormulas}), and at that moment it was in this sprint and assigned to {@code assignee}. The state at
+     * that moment is the last change before it, else the "from" side of the first change after it, else the issue's
+     * current value. False without an assignee or a dated sprint.
+     */
+    static boolean sprintPlanned(JsonObject hit, String assignee, JsonObject sprint)
+    {
+        String startsOn = sprint == null ? null : sprint.getString("starts_on");
+
+        if (assignee == null || startsOn == null)
+        {
+            return false;
+        }
+
+        OffsetDateTime plannedBy = LocalDate.parse(startsOn).plusDays(1).atStartOfDay(IST).toOffsetDateTime();
+
+        OffsetDateTime created = time(hit.getJsonObject("fields", new JsonObject()).getString("created"));
+
+        if (created == null || !created.isBefore(plannedBy))
+        {
+            return false;
+        }
+
+        String sprintKey = sprint.getString("key");
+
+        String sprintThen = valueAt(hit, "sprint_change", plannedBy, sprintKey);
+
+        String assigneeThen = valueAt(hit, "assignee_change", plannedBy, assignee);
+
+        return sprintKey != null && sprintKey.equals(sprintThen) && assignee.equals(assigneeThen);
+    }
+
+    /**
+     * The stored value ({@link #changeValue}) of a changelog field kind at {@code moment}: the "to" side of the last
+     * change before it, else the "from" side of the first change at or after it, else {@code current}. An empty side
+     * is "".
+     */
+    private static String valueAt(JsonObject hit, String kind, OffsetDateTime moment, String current)
+    {
+        OffsetDateTime beforeAt = null;
+
+        String before = null;
+
+        OffsetDateTime afterAt = null;
+
+        String after = null;
+
+        for (Object h : histories(hit))
+        {
+            JsonObject history = (JsonObject) h;
+
+            OffsetDateTime at = safeTime(history.getString("created"));
+
+            if (at == null)
+            {
+                continue;
+            }
+
+            for (Object i : history.getJsonArray("items", new JsonArray()))
+            {
+                JsonObject item = (JsonObject) i;
+
+                if (!kind.equals(kind(item.getString("field", ""))))
+                {
+                    continue;
+                }
+
+                if (at.isBefore(moment))
+                {
+                    if (beforeAt == null || !at.isBefore(beforeAt))
+                    {
+                        beforeAt = at;
+
+                        before = Objects.toString(changeValue(kind, item, "to"), "");
+                    }
+                }
+                else if (afterAt == null || at.isBefore(afterAt))
+                {
+                    afterAt = at;
+
+                    after = Objects.toString(changeValue(kind, item, "from"), "");
+                }
+            }
+        }
+
+        if (beforeAt != null)
+        {
+            return before;
+        }
+
+        return afterAt != null ? after : current;
+    }
+
+    /** {@link #time} that gives null for a value it cannot read. */
+    private static OffsetDateTime safeTime(String jira)
+    {
+        try
+        {
+            return time(jira);
+        }
+        catch (RuntimeException e)
+        {
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ sprints
 
     /**
@@ -457,12 +1124,15 @@ final class JiraMapper
 
             if (sprint != null && sprint.getValue("id") != null)
             {
+                Object board = sprint.getValue("rapidViewId", sprint.getValue("boardId", sprint.getValue("originBoardId")));
+
                 out.add(new JsonObject()
                         .put("id", String.valueOf(sprint.getValue("id")))
                         .put("name", sprint.getString("name"))
                         .put("state", sprint.getString("state"))
-                        .put("startDate", blank(sprint.getString("startDate")))
-                        .put("endDate", blank(sprint.getString("endDate"))));
+                        .put("startDate", blank(text(sprint.getValue("startDate"))))
+                        .put("endDate", blank(text(sprint.getValue("endDate"))))
+                        .put("boardId", blank(text(board))));
             }
         }
 
@@ -491,6 +1161,11 @@ final class JiraMapper
         }
 
         return sprint;
+    }
+
+    private static String text(Object value)
+    {
+        return value == null ? null : String.valueOf(value);
     }
 
     private static String blank(String value)
@@ -523,35 +1198,98 @@ final class JiraMapper
     }
 
     /**
-     * The {@code sprints} record of a parsed sprint, or null when it has no dates yet (a future sprint):
-     * the table needs a start and an end. {@code ends_on} is the Sunday on or after the last working day,
-     * as for seeded sprints. The key is {@link #sprintKey}; the number is the Jira id, the fallback label.
-     * {@code name} is the sprint's Jira name, trimmed, or null when Jira has none (change jira-sprint-names):
-     * the upsert by external id renames the row in place when the sprint is renamed in Jira.
+     * The {@code sprints} record of a parsed sprint ({@link #sprints} or {@link #boardSprint}). A sprint with
+     * both dates gets {@code starts_on}, {@code work_ends_on} (its end) and {@code ends_on}, the Sunday on or
+     * after the last working day, as for seeded sprints. A sprint without both (a future sprint teams plan
+     * issues into before setting dates, change jira-future-sprints) is kept without the three date columns, so its
+     * issues stay linked to it, a new row has them null and a stored row keeps its own: the window an Admin or
+     * Manager set for it in Pulse (the active sprint override, work migration V301) survives every sync until Jira
+     * gives the sprint dates of its own. An end before the start counts as no dates. {@code state} is Jira's state in
+     * lower case ({@code active}, {@code future}, {@code closed}), null when unknown. {@code board_id} is only
+     * written when known, so an issue's sprint field never clears the board the board read stored.
+     * The key is {@link #sprintKey}; the number is the Jira id, the fallback label. {@code name} is the
+     * sprint's Jira name, trimmed, or null when Jira has none (change jira-sprint-names): the upsert by
+     * external id renames the row in place when the sprint is renamed in Jira. Null without a numeric id.
      */
     static JsonObject sprintRecord(JsonObject sprint)
     {
-        String start = date(sprint.getString("startDate"));
+        String id = sprint.getString("id");
 
-        String end = date(sprint.getString("endDate"));
-
-        if (start == null || end == null || end.compareTo(start) < 0)
+        if (id == null || !id.strip().matches("\\d{1,9}"))
         {
             return null;
         }
 
-        String id = sprint.getString("id");
+        id = id.strip();
 
-        LocalDate workEnd = LocalDate.parse(end);
+        String start = date(sprint.getString("startDate"));
 
-        return new JsonObject()
+        String end = date(sprint.getString("endDate"));
+
+        boolean dated = start != null && end != null && end.compareTo(start) >= 0;
+
+        JsonObject record = new JsonObject()
                 .put("external_id", id)
                 .put("key", sprintKey(id))
                 .put("number", Integer.parseInt(id))
                 .put("name", sprintName(sprint.getString("name")))
-                .put("starts_on", start)
-                .put("work_ends_on", end)
-                .put("ends_on", workEnd.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).toString());
+                .put("state", sprintState(sprint.getString("state")));
+
+        if (dated)
+        {
+            record.put("starts_on", start)
+                    .put("work_ends_on", end)
+                    .put("ends_on", LocalDate.parse(end).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).toString());
+        }
+
+        String board = sprint.getString("boardId");
+
+        if (board != null && !board.isBlank())
+        {
+            record.put("board_id", board.strip());
+        }
+
+        return record;
+    }
+
+    /**
+     * One sprint of the Agile board API ({@code GET /rest/agile/1.0/board/{id}/sprint}) in the form of
+     * {@link #sprints}: {@code {id, name, state, startDate, endDate, boardId}}. The board is the sprint's
+     * {@code originBoardId}, else the board it was read from. Null without an id.
+     */
+    static JsonObject boardSprint(JsonObject value, String boardId)
+    {
+        if (value == null || value.getValue("id") == null)
+        {
+            return null;
+        }
+
+        Object origin = value.getValue("originBoardId");
+
+        return new JsonObject()
+                .put("id", String.valueOf(value.getValue("id")))
+                .put("name", value.getString("name"))
+                .put("state", value.getString("state"))
+                .put("startDate", blank(text(value.getValue("startDate"))))
+                .put("endDate", blank(text(value.getValue("endDate"))))
+                .put("boardId", origin == null ? boardId : String.valueOf(origin));
+    }
+
+    /** Jira's sprint state in lower case when it is active, future or closed; null otherwise. */
+    static String sprintState(String state)
+    {
+        if (state == null)
+        {
+            return null;
+        }
+
+        String lower = state.strip().toLowerCase(Locale.ROOT);
+
+        return switch (lower)
+        {
+            case "active", "future", "closed" -> lower;
+            default -> null;
+        };
     }
 
     /** A Jira sprint name, trimmed; null when empty. */

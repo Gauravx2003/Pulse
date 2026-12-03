@@ -344,8 +344,8 @@ task 25.4.
   `project in (…) AND updated >= "<cursor − 1 min, yyyy-MM-dd HH:mm>" ORDER BY updated ASC`. Keys are
   upper-cased and must match `[A-Z][A-Z0-9_]{0,49}`, so nothing else reaches the JQL.
 - **`fields=`** summary, issuetype, status, assignee, creator, reporter, created, updated, duedate,
-  resolutiondate, timeoriginalestimate, timeestimate, timespent, description, comment, worklog, plus
-  the confirmed story points, sprint, Dev/QA Start/End and Target end field ids.
+  resolutiondate, timeoriginalestimate, timeestimate, timespent, description, comment, worklog, priority,
+  labels, issuelinks (for `bugs`, mapping version 11), resolution (for `bugs`, mapping version 12), plus the confirmed story points, sprint, Dev/QA Start/End and Target end field ids.
 - **Cursor.** The greatest `fields.updated` seen, stored as ISO-8601 with its offset. JQL has minute
   precision, so the next run overlaps by one minute, and the upsert by (source, external_id) absorbs
   the repeats.
@@ -371,7 +371,8 @@ task 25.4.
 | `resolved_on` | `fields.resolutiondate` | the date in Jira's own offset |
 | `sprint_id` | sprint field | `$ref` to the issue's last dated sprint; null when it has none (see sprints) |
 | `carried_over` | sprint field | true when the issue lists more than one sprint |
-| `reopened`, `was_stale` | | false (not derived from Jira yet) |
+| `reopened` | changelog | true when a `status` item moves into Reopened, or out of Done or Resolved into anything but Done, Resolved or Aborted (the Jira hygiene "Reopened" rule; mapping version 11). Feeds the reopen rate and "Bugs fixed without reopening" |
+| `was_stale` | | false (not derived from Jira yet) |
 | `html_url` | | `<baseUrl>/browse/<key>` |
 | `description` | `fields.description` | the v2 plain text / wiki markup string as is (V293); not a string → null; no ADF parsing |
 
@@ -389,6 +390,79 @@ task 25.4.
   "Sprint 12 (J140)". Keys never change with the name, so saved period choices and snapshots keep
   working.
 - A sprint without both dates (a future sprint) is not stored, and an issue in it gets no `sprint_id`.
+
+**`bugs`** (`source = 'jira'`, `external_id` = issue key; mapping version 11, V390; version 12, V392)
+
+Every issue whose `issuetype.name` is Bug, and is not a sub-task (`issuetype.subtask`), is also a `bugs` row, written
+after its `issues` row. It stays in `issues`, so it still counts as sprint work. A sub-task with a "bug" label is no bug,
+and neither is another type such as Defect.
+
+| Pulse column | Jira | Rule |
+|---|---|---|
+| `key`, `title`, `html_url` | `key`, `fields.summary` | as for `issues` |
+| `severity` | `fields.priority.name` | Blocker, Critical, Highest, High → High; Low, Lowest, Minor, Trivial → Low; anything else or none → Medium |
+| `environment` | `fields.labels` | Production when a label is `prod` in any case (an escaped bug), else Staging |
+| `status` | status category | `done` → Resolved, `new` → Open, else In Progress |
+| `reported_on`, `resolved_on` | `fields.created`, resolution | resolved as `issues.resolved_on`; never before `reported_on` |
+| `assignee_account_id` | `fields.assignee.name` | who is fixing it now |
+| `resolution` | `fields.resolution.name` | Jira's resolution ("Done", "Duplicate", …) once the bug is Done; null while open (mapping version 12) |
+| `fixed` | status, resolution | true for a Done bug closed with a fix: not in status Aborted, and the resolution is none of Cannot Reproduce, Duplicate, Won't Fix, Won't Do, Not a Bug, Rejected, Incomplete (any case, either apostrophe). A bug closed without a fix is Resolved but nobody's resolved bug (mapping version 12) |
+| `fixed_by_account_id` | `fields.assignee.name` | the assignee of a fixed bug; null while open and for a bug closed without a fix |
+| `caused_by_key`, `origin_ref`, `attribution_method` | `fields.issuelinks` | the first link whose inward (or outward) phrase reads "is caused by": the other issue's key, "Caused by `<key>`", `caused_by_link`. No such link: all null |
+| `self_assigned` | changelog | an `assignee` item that sets the current assignee, made by that same user (kept for V390 rows) |
+| `self_picked` | changelog | a fixed bug whose fixer's own changelog entry moved it **from unassigned** to themselves: picked from the pool. A bug a lead assigned, or one taken over from another person, is not self-picked (mapping version 12) |
+| `reopen_count` | changelog | the moves the `reopened` rule above counts |
+| `found_by` | `fields.reporter` (else `creator`) | the display name |
+
+- **People are resolved at read time** (V390 view `bugs_with_people`, read by `bugs_current`), as for issues: the
+  assignee and fixer through `external_accounts`, and the **code owner** as the person the "caused by" issue is
+  assigned to. With no link the bug is nobody's: Pulse never guesses an owner. Linking an account later counts it
+  from the next read.
+- **Proactive is self-picked** (V392). `bugs_current.proactive` (and its new `self_picked`) is a Pick up in Pulse when
+  there is one, else the bug's `self_picked`; it no longer depends on whose code the bug is in. A resolved one shows
+  up in Effort as a pending **Proactive fix** (1.5 points, rule `pts.proactivefix`), with the detection key a fix
+  resolved in Pulse uses, so it never counts twice. `bugs_current.fixed` is the bug's `fixed`, or a bug marked
+  resolved in Pulse by the person who had it; `fixed_by_id` is null unless the bug was fixed.
+- **Pulse's decisions survive syncs.** Take it, Pick up, disputes and their Keep / Remove live in `bug_work` and
+  `bug_disputes` by bug id, which the upsert never changes. A bug whose Jira issue is no longer a Bug leaves
+  `bugs_current`.
+- **Bugs traced to nobody's code** (no link) still show (V391 adds `bugs_current.assigned`: someone has the bug,
+  in Pulse or in Jira). The Team tab counts them in its Open bugs KPI and lists those the team is fixing and those
+  nobody has; "Open bugs you could pick up" offers those nobody has. A bug assigned in Jira to a user no person is
+  linked to (another team) is in neither list. Picking up an untraced bug is not proactive.
+- **Back-fill.** V390 writes the bug rows of the Bug issues already synced from the stored changelog. A priority or
+  label set at creation left no changelog item, so those rows read Medium and Staging until the full read that
+  mapping version 11 starts writes Jira's own values. V392 then sets `resolution` (the last change of the
+  resolution field), `fixed` and `self_picked` on those rows with the rules above, from the stored issues and
+  `issue_events`, and clears the fixer of a bug that was not fixed. Seeded bugs get `fixed` = resolved with a fixer
+  and `self_picked` = `proactive`, so the demo keeps its meaning.
+
+**`support_tickets`** (`source = 'jira'`, `external_id` = issue key; mapping version 12, V392)
+
+Every issue whose `issuetype.name` is Support, and is not a sub-task, is also a `support_tickets` row, written after
+its `issues` row (and after the batch's `bugs`). It stays in `issues`, so workload, Team utilization and the stale
+checks still see it; a Support issue in a Waiting status is never Stale, like any waiting issue.
+
+| Pulse column | Jira | Rule |
+|---|---|---|
+| `key`, `title`, `html_url` | `key`, `fields.summary` | as for `issues` |
+| `customer` | `fields.summary` | the text before the first `\|`, trimmed. Null without a pipe, when that text is blank or longer than 60 characters, or when it is a generic label: `^(support( call)?\|(client\|customer) calls?\b.*)$`, any case (`JiraMapper.GENERIC_CUSTOMER`). `ACME \| POC \| Agent crash` → ACME; `Support call \| Datastore restore` → none |
+| `priority` | `fields.priority.name` | as bug severity: High, Medium or Low |
+| `status` | status category | `done` (Done, Aborted) → Resolved; anything else, Waiting included → Open |
+| `opened_on` | `fields.created` | its date in Asia/Kolkata |
+| `resolved_on` | resolution | as `issues.resolved_on`, only once Resolved; never before `opened_on` |
+| `person_account_id` | `fields.assignee.name` | the Jira username, resolved to a person at read time (view `support_tickets_with_people`, read by `support_tickets_current`); null leaves the ticket in the queue |
+| `how_taken`, `assigned_by`, `self_picked` | changelog, `fields.creator` | the last `assignee` item that gave the ticket to its assignee names who gave it; with none, the ticket was created assigned to them, so its creator (else reporter) did. `how_taken` is "Assigned by <display name>" with the giver's username in `assigned_by`, also when the giver is the assignee. `self_picked` is always false: the customer team tells a developer, who creates or takes the ticket, so a Jira ticket is never picked from a pool (V393 rewrote the rows V392 had marked self-picked). All empty while unassigned |
+| `hours` | `fields.timespent` | seconds ÷ 3600; null when nothing is logged. Read time then uses the person's weighted work-interval hours on the issue, the same as Effort and Team utilization |
+| `sprint_planned` | sprint field, changelog | true when the ticket is in a dated sprint, existed before the end of that sprint's first day (Asia/Kolkata), and at that moment was in the sprint and assigned to its current assignee. The state then is the last sprint or assignee change before it, else the "from" side of the first change after it, else the current value. A resolved ticket that is self-picked or not sprint-planned earns an Extra support ticket item |
+| `csat`, `resolution_note` | | empty: no support desk gives them; the UI reads CSAT as `— / 5` |
+
+- **Pulse's decisions survive syncs.** Take ticket and Resolve live in `ticket_work` by ticket id, which the upsert
+  never changes. A ticket whose Jira issue is no longer of type Support leaves `support_tickets_current`.
+- **Back-fill.** V392 writes a ticket for each Support issue already synced, with the rules above, from the stored
+  issues, `issue_events` (`created`, `assignee_change`, `sprint_change`, the priority field) and `spent_hours`. It
+  never overwrites a row the connector already wrote (`ON CONFLICT DO NOTHING`). Mapping version 12 makes the next
+  sync a full read, which rewrites every bug and ticket with the connector's own values.
 
 **`issue_events`** (`source = 'jira'`, `external_id` = `<key>|<event id>`)
 
@@ -529,8 +603,8 @@ shape. The four points above, and what the review added:
   - `carried_over` is set in the issue's newest sprint, where the seed sets it in the sprint the
     issue left: the old sprint loses the issue's committed points and the new one counts it as
     carried.
-  - `reopened` and `was_stale` are always false, so the reopen rate and the closed sprint's stale
-    count are 0 for Jira rows.
+  - `was_stale` is always false, so the closed sprint's stale count is 0 for Jira rows. (`reopened` is
+    read from the changelog since mapping version 11.)
   - `started_on` is the first status change of any kind; the seed's is the first move to In
     Progress. Close for most workflows; noted, no task.
 

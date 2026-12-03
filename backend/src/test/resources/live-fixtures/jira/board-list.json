@@ -1,0 +1,14 @@
+{
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 1,
+  "isLast": true,
+  "values": [
+    {
+      "id": 1,
+      "self": "http://jira.example.local:8080/rest/agile/1.0/board/1",
+      "name": "PROJ board",
+      "type": "scrum"
+    }
+  ]
+}

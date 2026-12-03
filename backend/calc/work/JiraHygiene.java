@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -39,6 +40,7 @@ import java.util.TreeSet;
  * issue (the high-water mark): a pull-in followed by a move back within that date is a re-plan, not a push. Days
  * pushed count from the mark to the new date. A push is late when it was made after the mark had passed, unless
  * the mark was already in the past when it was entered. Ignored pushes (typo, burst) never raise the mark.
+ * Every push is an {@code end_push} violation, commented or not; late and silent are its detail.
  *
  * <p>Input {@code data}, every key optional:
  * <pre>{@code
@@ -124,6 +126,12 @@ public final class JiraHygiene
 
     public static final int TYPO_MAX_DAYS = 370;
 
+    /**
+     * Start/End Time (Dev) filled this soon after the status move counts as filled with it: Jira saves a transition
+     * screen's fields as their own changelog entries, a moment after the status (Missing Start/End Time).
+     */
+    public static final Duration FIELD_GRACE = Duration.ofMinutes(15);
+
     /** A Blocked/Waiting move needs a comment by anyone within this distance. */
     public static final Duration COMMENT_REACH = Duration.ofHours(24);
 
@@ -195,7 +203,7 @@ public final class JiraHygiene
 
     // ------------------------------------------------------------------ end-date slippage
 
-    /** The issue's slippage summary; adds an {@code end_push} row for every late or silent push. Null with no End. */
+    /** The issue's slippage summary; adds an {@code end_push} row for every push. Null with no End. */
     private static JsonObject slippage(Context ctx, JsonObject issue, List<JsonObject> events, JsonArray violations)
     {
         List<JsonObject> changes = fieldChanges(ctx, events, ctx.devEndId, DEV_END_NAME);
@@ -336,10 +344,9 @@ public final class JiraHygiene
                 markEnteredAt = at;
             }
 
-            if (isLate || isSilent)
-            {
-                violation(ctx, violations, END_PUSH, issue, change, at, detail, reason);
-            }
+            // every push is a violation in itself, with or without a comment; late, silent and the comment are
+            // its detail, and a manager marks a justified one legit
+            violation(ctx, violations, END_PUSH, issue, change, at, detail, reason);
         }
 
         if (original == null)
@@ -432,13 +439,12 @@ public final class JiraHygiene
 
             JsonObject detail = new JsonObject().put("from", from).put("to", to);
 
-            if (is(to, IN_PROGRESS) && empty(valueAt(starts, at, issue.getValue("devStart"))))
+            if (is(to, IN_PROGRESS) && missing(starts, at, issue.getValue("devStart")))
             {
                 missingStart(ctx, issue, move, at, starts, detail, reason, violations);
             }
 
-            if ((is(to, IN_QA) || is(to, DONE)) && !is(from, ABORTED)
-                    && empty(valueAt(ends, at, issue.getValue("devEnd"))))
+            if ((is(to, IN_QA) || is(to, DONE)) && !is(from, ABORTED) && missing(ends, at, issue.getValue("devEnd")))
             {
                 violation(ctx, violations, END_MISSING, issue, move, at, detail, reason);
             }
@@ -464,6 +470,19 @@ public final class JiraHygiene
                 violation(ctx, violations, BLOCKED_NO_COMMENT, issue, move, at, detail, reason);
             }
         }
+    }
+
+    /**
+     * Whether a Start/End Time (Dev) is missing for a status move at {@code at}: empty at the move and still empty
+     * {@link #FIELD_GRACE} after it (filled on the transition screen, or right after), and empty on the issue now
+     * ({@code current}, and the last value of its changelog). A field filled since never leaves the move flagged,
+     * so the next refresh drops a row raised before it was filled.
+     */
+    private static boolean missing(List<JsonObject> changes, Instant at, Object current)
+    {
+        return empty(valueAt(changes, at.plus(FIELD_GRACE), current))
+                && empty(current)
+                && empty(valueAt(changes, FAR_FUTURE, current));
     }
 
     /**
@@ -562,8 +581,9 @@ public final class JiraHygiene
 
     /**
      * Runs of consecutive working days on which a person holds at least {@code wipLimit} non-sub-task issues In
-     * Progress. A stay starts at a move into In Progress and ends at the issue's next status move, or today; a stay
-     * entered by a burst move does not count. Each day of a stay counts for the assignee of that day.
+     * Progress, the same issues every day, within one calendar month ({@link WipRun}). A stay starts at a move into
+     * In Progress and ends at the issue's next status move, or today; a stay entered by a burst move does not count.
+     * Each day of a stay counts for the assignee of that day.
      */
     private static void wip(Context ctx, JsonArray violations)
     {
@@ -638,13 +658,9 @@ public final class JiraHygiene
 
             Set<LocalDate> holidays = WorkingDays.holidays(ctx.holidays, calendar.getString("location"));
 
-            LocalDate first = null;
+            WipRun run = null;
 
             LocalDate lastDay = null;
-
-            int peak = 0;
-
-            Set<String> keys = new TreeSet<>();
 
             for (Map.Entry<LocalDate, Set<String>> d : entry.getValue().entrySet())
             {
@@ -655,57 +671,81 @@ public final class JiraHygiene
 
                 boolean over = d.getValue().size() >= limit;
 
-                boolean consecutive = lastDay != null && nextWorkingDay(lastDay, holidays, calendar).equals(d.getKey());
-
-                if (first != null && (!over || !consecutive))
+                if (run != null && (!over || !run.continuedBy(d.getKey(), d.getValue(), lastDay, holidays, calendar)))
                 {
-                    wipRow(ctx, violations, person, first, lastDay, peak, keys);
+                    wipRow(ctx, violations, person, run);
 
-                    first = null;
+                    run = null;
                 }
 
                 if (over)
                 {
-                    if (first == null)
+                    if (run == null)
                     {
-                        first = d.getKey();
-
-                        peak = 0;
-
-                        keys = new TreeSet<>();
+                        run = new WipRun(d.getKey(), d.getValue());
                     }
 
-                    peak = Math.max(peak, d.getValue().size());
-
-                    keys.addAll(d.getValue());
+                    run.last = d.getKey();
                 }
 
                 lastDay = d.getKey();
             }
 
-            if (first != null)
+            if (run != null)
             {
-                wipRow(ctx, violations, person, first, lastDay, peak, keys);
+                wipRow(ctx, violations, person, run);
             }
         }
     }
 
-    private static void wipRow(Context ctx, JsonArray violations, String person, LocalDate first, LocalDate last,
-                               int peak, Set<String> keys)
+    /**
+     * One WIP row: consecutive over-the-limit working days holding the exact same issues In Progress, inside one
+     * calendar month. A day with another set of issues, a day under the limit or a new month starts another row, so
+     * a long history never folds into one row and every row's keys are what was held on its days (its peak).
+     */
+    static final class WipRun
+    {
+        final LocalDate first;
+
+        LocalDate last;
+
+        final Set<String> keys;
+
+        WipRun(LocalDate first, Set<String> keys)
+        {
+            this.first = first;
+
+            this.last = first;
+
+            this.keys = new TreeSet<>(keys);
+        }
+
+        /** Whether {@code day}, holding {@code held}, extends the run. */
+        boolean continuedBy(LocalDate day, Set<String> held, LocalDate previous, Set<LocalDate> holidays,
+                            JsonObject calendar)
+        {
+            return previous != null && previous.equals(last)
+                    && nextWorkingDay(last, holidays, calendar).equals(day)
+                    && YearMonth.from(day).equals(YearMonth.from(first))
+                    && keys.equals(held);
+        }
+    }
+
+    private static void wipRow(Context ctx, JsonArray violations, String person, WipRun run)
     {
         violations.add(new JsonObject()
                 .put("rule", WIP_EXCESS)
-                .put("occurrenceKey", WIP_EXCESS + ":" + person + ":" + first)
+                .put("occurrenceKey", WIP_EXCESS + ":" + person + ":" + run.first)
                 .putNull("issueId")
                 .put("personId", person)
                 .putNull("actorAccountId")
-                .put("occurredAt", iso(first.atStartOfDay(ZONE).toInstant()))
-                .put("day", first.toString())
+                .put("occurredAt", iso(run.first.atStartOfDay(ZONE).toInstant()))
+                .put("day", run.first.toString())
                 .put("detail", new JsonObject()
-                        .put("firstDay", first.toString())
-                        .put("lastDay", last.toString())
-                        .put("peak", peak)
-                        .put("keys", new JsonArray(new ArrayList<>(keys))))
+                        .put("firstDay", run.first.toString())
+                        .put("lastDay", run.last.toString())
+                        .put("peak", run.keys.size())
+                        .put("keys", new JsonArray(new ArrayList<>(run.keys))))
                 .putNull("ignoredReason"));
     }
 

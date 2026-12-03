@@ -83,7 +83,7 @@ test.describe('Users', () => {
     }
 
     await expect(modal.getByLabel(/password/i)).toHaveCount(0);
-    await expect(modal).toContainText('invite email');
+    await expect(modal).toContainText('a link to set their own password');
 
     await modal.getByRole('button', { name: 'Add user' }).click();
     await expect(modal).toContainText('Enter a name.');
@@ -102,8 +102,14 @@ test.describe('Users', () => {
     await modal.getByLabel('Level').selectOption('L2');
     await modal.getByRole('button', { name: 'Add user' }).click();
 
-    await expect(toast(page, `User added · invite sent to ${email}`)).toBeVisible();
+    await expect(toast(page, 'User added · share their invite link')).toBeVisible();
     await expect(modal).toBeHidden();
+
+    // no email is sent yet: the set-password link is shown to pass on
+    const inviteDialog = page.getByRole('dialog', { name: 'Invite link for E2E Tester' });
+
+    await expect(inviteDialog.getByLabel('Set-password link')).toHaveValue(/\/set-password#token=.+/);
+    await inviteDialog.getByRole('button', { name: 'Done' }).click();
 
     const row = card(page, 'Directory').locator('tbody tr').filter({ hasText: email });
 
@@ -118,6 +124,64 @@ test.describe('Users', () => {
     await confirm.getByRole('button', { name: 'Delete user' }).click();
     await expect(toast(page, 'User deleted · E2E Tester')).toBeVisible();
     await expect(row).toHaveCount(0);
+  });
+
+  test('the invite link of a new user opens Set password, which signs them in', async ({ page, browser }) => {
+    const email = `e2e-invite-${unique()}@pulse.demo`;
+
+    await signIn(page, DEMO.admin);
+    await page.goto('/users');
+    await page.locator('.pl-hdr').getByRole('button', { name: 'Add user' }).click();
+
+    const form = page.getByRole('dialog', { name: 'Add user' });
+
+    await form.getByLabel('Full name').fill('Invite Person');
+    await form.getByLabel('Work email').fill(email);
+    await form.getByRole('button', { name: 'Add user' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Invite link for Invite Person' });
+    const first = await dialog.getByLabel('Set-password link').inputValue();
+
+    await dialog.getByRole('button', { name: 'Done' }).click();
+
+    // a new invite link replaces the first one
+    const row = card(page, 'Directory').locator('tbody tr').filter({ hasText: email });
+
+    await row.getByRole('button', { name: 'Invite link for Invite Person' }).click();
+
+    const link = await dialog.getByLabel('Set-password link').inputValue();
+
+    expect(link).not.toBe(first);
+
+    // the new user opens it in their own browser
+    const other = await browser.newContext();
+    const invited = await other.newPage();
+    const path = new URL(link).pathname + new URL(link).hash;
+
+    await invited.goto(path);
+    await expect(invited.getByRole('heading', { level: 1, name: 'Set your password' })).toBeVisible();
+    await expect(invited).toHaveURL(/\/set-password$/);
+
+    await invited.getByLabel('New password', { exact: true }).fill('Invite-pass-2026');
+    await invited.getByLabel('Confirm password').fill('Invite-pass-2027');
+    await invited.getByRole('button', { name: 'Set password and sign in' }).click();
+    await expect(invited.getByText('The passwords do not match.')).toBeVisible();
+
+    await invited.getByLabel('Confirm password').fill('Invite-pass-2026');
+    await invited.getByRole('button', { name: 'Set password and sign in' }).click();
+    await expect(invited.getByRole('status').filter({ hasText: 'Password set · signed in as Invite Person' })).toBeVisible();
+    await expect(invited).not.toHaveURL(/set-password|sign-in/);
+
+    // the replaced link no longer works
+    await invited.goto(new URL(first).pathname + new URL(first).hash);
+    await invited.getByLabel('New password', { exact: true }).fill('Another-pass-2026');
+    await invited.getByLabel('Confirm password').fill('Another-pass-2026');
+    await invited.getByRole('button', { name: 'Set password and sign in' }).click();
+    await expect(invited.locator('.pl-form')).toContainText(/link/i);
+    await other.close();
+
+    await page.reload();
+    await expect(card(page, 'Directory').locator('tbody tr').filter({ hasText: email }).locator('.pl-badge.is-ok')).toHaveText('Active');
   });
 
   test('Admin edits a user: email locked, status shown instead of password', async ({ page }) => {
@@ -152,6 +216,61 @@ test.describe('Users', () => {
 
     await expect(modal.getByLabel('Reports to')).toBeDisabled();
     await expect(modal.getByLabel('Role').locator('option')).not.toContainText(['Admin']);
+
+    // only their own department, chosen for them and locked; no department list to manage
+    const department = modal.getByLabel('Department');
+
+    await expect(department).toBeDisabled();
+    await expect(department).toHaveValue('Engineering · Platform');
+    await expect(department.locator('option:not([value=""])')).toHaveText(['Engineering · Platform']);
+    await expect(modal).toContainText('Only Admin can choose another one.');
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('.pl-hdr').getByRole('button', { name: 'Departments' })).toHaveCount(0);
+  });
+
+  test('Admin adds, renames and deletes a department, and the Add user form offers it', async ({ page }) => {
+    const name = `E2E Dept ${unique()}`;
+    const renamed = `${name} Renamed`;
+
+    await signIn(page, DEMO.admin);
+    await page.goto('/users');
+    await page.locator('.pl-hdr').getByRole('button', { name: 'Departments' }).click();
+
+    const modal = page.getByRole('dialog', { name: 'Departments' });
+    const list = modal.getByRole('list', { name: 'Departments' });
+
+    await expect(list.locator('li').filter({ hasText: 'Engineering · Platform' })).toContainText(/\d+ users/);
+    // a department people are in cannot be deleted
+    await expect(modal.getByRole('button', { name: 'Delete Engineering · Platform' })).toBeDisabled();
+
+    await modal.getByLabel('New department').fill('qa');
+    await modal.getByRole('button', { name: 'Add department' }).click();
+    await expect(modal).toContainText('A department with this name already exists.');
+
+    await modal.getByLabel('New department').fill(name);
+    await modal.getByRole('button', { name: 'Add department' }).click();
+    await expect(toast(page, `Department added · ${name}`)).toBeVisible();
+    await expect(list.locator('li').filter({ hasText: name })).toContainText('0 users');
+
+    await modal.getByRole('button', { name: `Rename ${name}` }).click();
+    await modal.getByLabel(`Rename ${name}`).fill(renamed);
+    await modal.getByRole('button', { name: 'Save' }).click();
+    await expect(toast(page, `Renamed to ${renamed}`)).toBeVisible();
+
+    await modal.getByRole('button', { name: 'Done' }).click();
+    await page.locator('.pl-hdr').getByRole('button', { name: 'Add user' }).click();
+
+    const form = page.getByRole('dialog', { name: 'Add user' });
+
+    await expect(form.getByLabel('Department')).toBeEnabled();
+    await expect(form.getByLabel('Department').locator('option')).toContainText([renamed, 'QA']);
+    await form.getByRole('button', { name: 'Cancel' }).click();
+
+    await page.locator('.pl-hdr').getByRole('button', { name: 'Departments' }).click();
+    await modal.getByRole('button', { name: `Delete ${renamed}` }).click();
+    await page.getByRole('dialog', { name: `Delete ${renamed}?` }).getByRole('button', { name: 'Delete department' }).click();
+    await expect(toast(page, `Department deleted · ${renamed}`)).toBeVisible();
+    await expect(list.locator('li').filter({ hasText: renamed })).toHaveCount(0);
   });
 
   test('Employee gets the no-access card on Users', async ({ page }) => {

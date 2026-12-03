@@ -128,6 +128,14 @@ public final class PhaseDwell
         return out;
     }
 
+    /** Whether a Jira status name is a QA status ({@link #QA_STATUSES}), ignoring case. */
+    public static boolean isQa(String name)
+    {
+        String n = lower(name);
+
+        return n != null && List.of(QA_STATUSES).contains(n);
+    }
+
     /**
      * The phase of a Jira status name (design.md decision 2), in this order, ignoring case: a name containing
      * "review" is Review; a {@link #QA_STATUSES} name is QA; a Waiting name (Waiting on any issue holding it today, or
@@ -532,6 +540,50 @@ public final class PhaseDwell
             FROM issue_work_intervals
             WHERE kind = 'qa' AND starts_at IS NOT NULL AND issue_id = ANY($1::uuid[])
             GROUP BY issue_id""";
+
+    /**
+     * The {@link #stints} of many issues at once: one query each for the transitions and the name map. Used by the
+     * Daily update compliance of Discipline ({@link DailyUpdates}) to know when each issue was In Progress.
+     *
+     * @param issueIds issue ids (uuid text)
+     * @return {@code {issueId: stints}}, one entry per id (empty without status history)
+     */
+    public static Future<JsonObject> stintsOf(CalcContext ctx, List<String> issueIds)
+    {
+        if (issueIds.isEmpty())
+        {
+            return Future.succeededFuture(new JsonObject());
+        }
+
+        UUID[] ids = issueIds.stream().map(UUID::fromString).toArray(UUID[]::new);
+
+        Future<JsonArray> events = WorkSql.rows(ctx, TRANSITIONS, Tuple.of((Object) ids));
+
+        Future<JsonArray> names = WorkSql.rows(ctx, NAME_MAP);
+
+        return Future.all(events, names).map(all ->
+        {
+            JsonObject nameMap = nameMap(names.result());
+
+            Map<String, JsonArray> byIssue = new LinkedHashMap<>();
+
+            for (Object item : events.result())
+            {
+                JsonObject event = (JsonObject) item;
+
+                byIssue.computeIfAbsent(event.getString("issueId"), k -> new JsonArray()).add(event);
+            }
+
+            JsonObject out = new JsonObject();
+
+            for (String id : issueIds)
+            {
+                out.put(id, stints(byIssue.get(id), nameMap));
+            }
+
+            return out;
+        });
+    }
 
     /**
      * {@link #dwell} of many issues at once, on the company calendar: one query each for the transitions, the name

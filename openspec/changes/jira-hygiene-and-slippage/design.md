@@ -81,7 +81,7 @@ The coding standards are those of `pulse-v2-live-connectors` design decision 0 a
   - `review_status`, one of `open`, `legit`, `flagged`; plus `review_note`, `reviewed_by`, `reviewed_at`
   - `detected` (bool), `version`, `refreshed_at`
 
-  Only late or silent pushes become `end_push` rows. Every push, including ignored ones, is still counted in `issue_slippage`, and the drawer reads the push list from `issue_events`.
+  Every push becomes an `end_push` row, with or without a comment (late and silent are its detail); a justified one is marked legit. Every push, including ignored ones, is still counted in `issue_slippage`, and the drawer reads the push list from `issue_events`.
 - **Occurrence key.**
   - For changelog-based rules it is `rule:eventExternalId`.
   - For WIP it is `wip_excess:personId:firstDay`.

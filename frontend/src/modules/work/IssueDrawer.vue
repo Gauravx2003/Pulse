@@ -1,7 +1,7 @@
 <script setup>
 // Issue drawer (reference 7.2 "Screen detail — Work items", spec work/work-items "Issue drawer" and
-// "Nudge"): status, type and SP, assignee and due date, signal badges, Original (or Planned) / Logged / Remaining,
-// the date and time checks, and the activity timeline in which bot and planning events are greyed and
+// "Nudge"): status, type and SP, assignee and due date, signal badges (each explaining itself in its tooltip),
+// Original (or Planned) / Logged / Remaining, and the activity timeline in which bot and planning events are greyed and
 // not counted. Nudge on Slack is for managers on a stale or not-started issue; the server rate-limits it.
 // The issue's source shows as a badge, and a live Jira issue links to Jira in a new tab (task 25.2). A Jira issue
 // with End Time (Dev) history shows its slippage, each push badged late, silent or ignored in the timeline, and its
@@ -16,10 +16,11 @@ import { can } from '@/shell/session.js';
 import { formatDate, formatDateTime } from '@/ui/format.js';
 import { PlAlert, PlDrawer, PlLoading, showToast } from '@/ui/index.js';
 import { detailLine, ignoredText, pushMarks, ruleLabel, stateLabel, stateTone } from './hygiene.js';
+import { activityRows } from './activity.js';
 import JiraReviewDialog from './JiraReviewDialog.vue';
 import {
+  drawerSignals,
   estimateHours,
-  flags,
   hours,
   idleText,
   isPlanned,
@@ -46,11 +47,15 @@ const loading = ref(false);
 const error = ref('');
 const nudging = ref(false);
 
+// meaningful events by default; routine field edits behind "Show all field edits (n)", same-minute repeats folded
+const showAllEdits = ref(false);
+
 watch(
   () => props.issueKey,
   (key) => {
     data.value = null;
     error.value = '';
+    showAllEdits.value = false;
 
     if (key) {
       load(key);
@@ -76,6 +81,22 @@ const issue = computed(() => data.value?.issue ?? null);
 // time spent, or the Start/End Time hours the server worked out when Jira tracks none
 const logged = computed(() => val(data.value?.loggedHours) ?? loggedHours(issue.value));
 
+// where Logged comes from (loggedSource): Jira worklogs, or the weighted Dev window when Jira has no time spent
+const LOGGED_SOURCES = {
+  jira: {
+    label: 'From Jira worklogs',
+    title: 'Time spent logged in Jira.',
+  },
+  devWindow: {
+    label: 'Dev window fallback (no worklogs)',
+    title:
+      'No time logged in Jira: estimated from Start Time (Dev) → End Time (Dev) at 2 h a working day for a Sub-task ' +
+      'or Bug, 3 h for other issues; a same-day window counts its duration (0.5–6 h) or 2 h. Nothing while To Do.',
+  },
+};
+
+const loggedSource = computed(() => LOGGED_SOURCES[data.value?.loggedSource] ?? null);
+
 // Jira's original estimate, or the planned Start → End Time (Dev) hours without one
 const withPlan = computed(() => ({ ...(issue.value ?? {}), plannedHours: data.value?.plannedHours }));
 const estimate = computed(() => estimateHours(withPlan.value));
@@ -90,61 +111,8 @@ const phases = computed(() => val(data.value?.phases) ?? null);
 const segments = computed(() => phaseSegments(phases.value));
 const phaseHours = computed(() => segments.value.reduce((sum, s) => sum + s.hours, 0));
 
-const checkRows = computed(() => {
-  const c = checks.value;
-
-  if (!data.value) {
-    return [];
-  }
-
-  const rows = [
-    {
-      label: 'Idle working days',
-      value: `${num(c.idleDays, 0)} d`,
-      ok: !c.stale,
-      text: `Stale after more than ${num(c.staleAfter, 0)} working days without assignee activity.`,
-    },
-  ];
-
-  if (val(c.loggedShare) !== null) {
-    rows.push({
-      label: 'Logged vs elapsed',
-      value: `${Math.round(val(c.loggedShare) * 100)}%`,
-      ok: !c.lowLogged,
-      text: `${hours(logged.value)} logged against ${hours(c.expectedHours)} expected at 75% of focus for ${num(
-        c.workingDaysInProgress,
-        0,
-      )} working days in progress.${c.lowLogged ? ' Low logged time.' : ''}`,
-    });
-  }
-
-  if (val(c.estimateDrift) !== null) {
-    rows.push({
-      label: 'Estimate drift',
-      value: `× ${num(c.estimateDrift, 2)}`,
-      ok: !c.estimateGrew,
-      text: c.estimateGrew ? 'The estimate grew by half or more since the issue started.' : 'The estimate is where it started.',
-    });
-  }
-
-  rows.push({
-    label: 'Longer than estimated',
-    value: c.longerThanEstimate ? 'Yes' : 'No',
-    ok: !c.longerThanEstimate,
-    text: 'In progress for more than twice the estimate in working days.',
-  });
-
-  if (val(c.daysLeft) !== null) {
-    rows.push({
-      label: 'Days of work left',
-      value: `${num(c.daysLeft)} d`,
-      ok: null,
-      text: 'Remaining hours at the focus hours of a working day.',
-    });
-  }
-
-  return rows;
-});
+// the signal badges, each explaining itself in its tooltip (they replace the former Date & time verification rows)
+const signals = computed(() => (data.value ? drawerSignals(data.value) : []));
 
 // End Time (Dev) slippage and the issue's Jira violations (change jira-hygiene-and-slippage task 6.2)
 const slippage = computed(() => val(data.value?.slippage) ?? null);
@@ -163,8 +131,12 @@ function pushBadge(push) {
   return { text: `Push ${push.pushNo}${marks ? ` · ${marks}` : ''}`, tone: push.late && push.silent ? 'danger' : marks ? 'accent' : 'ok' };
 }
 
+const activity = computed(() =>
+  activityRows(data.value?.timeline ?? [], showAllEdits.value, new Set(Object.keys(pushByEvent.value))),
+);
+
 const timeline = computed(() =>
-  (data.value?.timeline ?? []).map((e) => {
+  activity.value.rows.map((e) => {
     const push = e.externalId ? pushByEvent.value[e.externalId] : null;
 
     return {
@@ -247,7 +219,7 @@ async function sendNudge() {
     <div v-else-if="issue" class="drawer">
       <div class="row">
         <Badge :text="statusLabel(issue)" :tone="statusTone(issue.status)" :title="statusTitle(issue) || undefined" />
-        <span class="pl-caption">{{ issue.issueType }} · {{ num(issue.storyPoints) }} SP</span>
+        <span class="pl-caption">{{ issue.issueType }} </span>
         <Badge :text="source.text" :tone="source.tone" />
         <a v-if="url" class="pl-btn pl-btn-sm" :href="url" target="_blank" rel="noopener noreferrer">
           Open in Jira<span class="pl-sr-only"> (opens in a new tab)</span>
@@ -257,8 +229,8 @@ async function sendNudge() {
         Assignee {{ data.assignee?.name ?? '—' }} · Due {{ formatDate(val(issue.dueOn)) }} · Last activity
         {{ idleText(checks.idleDays) }}
       </div>
-      <div v-if="flags(data).length" class="row">
-        <Badge v-for="f in flags(data)" :key="f.text" :text="f.text" :tone="f.tone" />
+      <div v-if="signals.length" class="row">
+        <Badge v-for="f in signals" :key="f.text" :text="f.text" :tone="f.tone" :title="f.title" />
       </div>
 
       <div class="tiles">
@@ -270,7 +242,8 @@ async function sendNudge() {
         </div>
         <div class="pl-stat">
           <div class="pl-eyebrow">Logged</div>
-          <div class="pl-stat-value">{{ hours(logged) }}</div>
+          <div class="pl-stat-value" :title="loggedSource?.title">{{ hours(logged) }}</div>
+          <div v-if="loggedSource" class="source" :title="loggedSource.title">{{ loggedSource.label }}</div>
         </div>
         <div class="pl-stat">
           <div class="pl-eyebrow">Remaining</div>
@@ -298,7 +271,7 @@ async function sendNudge() {
             <div class="pl-stat-value">{{ num(slippage.daysPushed, 0) }} d</div>
           </div>
         </div>
-        <p class="pl-caption">
+        <p v-if="slippage.pushCount" class="pl-caption">
           {{ num(slippage.latePushCount, 0) }} late · {{ num(slippage.silentPushCount, 0) }} silent · {{ num(slippage.ignoredPushCount, 0) }} ignored
         </p>
       </section>
@@ -349,26 +322,22 @@ async function sendNudge() {
         </template>
       </section>
 
-      <section aria-labelledby="checks-title">
-        <h3 id="checks-title" class="pl-h3">Date &amp; time verification</h3>
-        <ul class="checks">
-          <li v-for="row in checkRows" :key="row.label">
-            <div class="row">
-              <b>{{ row.label }}</b>
-              <span class="pl-mono">{{ row.value }}</span>
-              <Badge
-                :text="row.ok === null ? 'Info' : row.ok ? 'OK' : 'Check'"
-                :tone="row.ok === null ? '' : row.ok ? 'ok' : 'accent'"
-              />
-            </div>
-            <div class="pl-caption">{{ row.text }}</div>
-          </li>
-        </ul>
-      </section>
-
       <section aria-labelledby="activity-title">
-        <h3 id="activity-title" class="pl-h3">Activity (Jira + GitHub)</h3>
-        <p v-if="!timeline.length" class="pl-caption">No activity recorded yet.</p>
+        <div class="activity-head">
+          <h3 id="activity-title" class="pl-h3">Activity (Jira + GitHub)</h3>
+          <button
+            v-if="activity.hidden"
+            type="button"
+            class="pl-btn pl-btn-sm"
+            :aria-pressed="showAllEdits"
+            @click="showAllEdits = !showAllEdits"
+          >
+            {{ showAllEdits ? 'Hide field edits' : `Show all field edits (${activity.hidden})` }}
+          </button>
+        </div>
+        <p v-if="!timeline.length" class="pl-caption">
+          {{ activity.hidden ? 'Only routine field edits so far.' : 'No activity recorded yet.' }}
+        </p>
         <ul v-else class="timeline">
           <li v-for="e in timeline" :key="e.id" :class="{ muted: !e.counted }">
             <div class="row">
@@ -492,6 +461,12 @@ async function sendNudge() {
   opacity: 1;
 }
 
+.tiles .source {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
 .tiles .pl-stat-value {
   font-size: 20px;
   line-height: 24px;
@@ -504,6 +479,14 @@ async function sendNudge() {
   padding: 0;
   display: grid;
   gap: var(--space-3);
+}
+
+.activity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .timeline .muted {

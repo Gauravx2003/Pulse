@@ -508,6 +508,90 @@ class LiveSyncRoutesTest
         assertEquals("sync_failed", tile().getString("state"));
     }
 
+    /**
+     * A stub of mapping version {@code version} whose page batches carry their greatest {@code updated} as
+     * {@code cursor}, as the Jira connector's do (V195, change jira-future-sprints).
+     */
+    private static StubLiveConnector resumable(int version)
+    {
+        return new StubLiveConnector()
+        {
+            @Override
+            public int mappingVersion()
+            {
+                return version;
+            }
+
+            @Override
+            public Future<JsonObject> fetchPages(com.pulse.platform.live.LiveContext ctx, String since,
+                                                 java.util.function.Function<JsonObject, Future<Void>> sink)
+            {
+                return super.fetchPages(ctx, since, batch ->
+                {
+                    String latest = null;
+
+                    for (Object r : batch.getJsonArray("entities").getJsonObject(0).getJsonArray("records"))
+                    {
+                        String updated = ((JsonObject) r).getString("updated");
+
+                        latest = latest == null || updated.compareTo(latest) > 0 ? updated : latest;
+                    }
+
+                    return sink.apply(batch.copy().put("cursor", latest));
+                });
+            }
+        };
+    }
+
+    @Test
+    void aFullReadThatFailsPartWayResumesFromItsLastStoredPage() throws Exception
+    {
+        connect();
+
+        syncOk();
+
+        api.exec("UPDATE sync_state SET cursor = '" + OLDER_CURSOR + "' WHERE tool = 'stub'");
+
+        mock.reset();
+
+        mock.faultAt(2, LiveMockServer.status(500));
+
+        // version 2 makes the run a full read; page 2 fails after page 1 is stored
+        assertEquals("failed", TestApi.await(service().run(resumable(2), null, "manual", false)).getString("outcome"));
+
+        JsonObject state = api.queryOne("SELECT full_cursor, full_cursor_version, mapping_version, cursor FROM sync_state WHERE tool = 'stub'");
+
+        assertEquals("2026-11-20T10:00:00Z", state.getString("full_cursor"), "the last stored page's cursor");
+        assertEquals(2, state.getInteger("full_cursor_version"));
+        assertEquals(1, state.getInteger("mapping_version"), "not recorded: the full read has not finished");
+        assertEquals(OLDER_CURSOR, state.getString("cursor"), "the cursor does not move on a failure");
+
+        mock.reset();
+
+        assertEquals("success", TestApi.await(service().run(resumable(2), null, "manual", false)).getString("outcome"));
+        assertEquals("2026-11-20T10:00:00Z", mock.requests().get(0).getJsonObject("query").getString("since"),
+                "the next full read continues from its progress, not from the start");
+
+        JsonObject done = api.queryOne("SELECT full_cursor, full_cursor_version, mapping_version FROM sync_state WHERE tool = 'stub'");
+
+        assertNull(done.getValue("full_cursor"), "cleared once the full read finished");
+        assertNull(done.getValue("full_cursor_version"));
+        assertEquals(2, done.getInteger("mapping_version"), "the resumed run completes the full read");
+    }
+
+    @Test
+    void progressOfAnotherMappingVersionIsNotResumed() throws Exception
+    {
+        connect();
+
+        api.exec("INSERT INTO sync_state (tool, cursor, status, full_cursor, full_cursor_version) VALUES ('stub', '"
+                + OLDER_CURSOR + "', 'failed', '2026-11-20T10:00:00Z', 1)");
+
+        assertEquals("success", TestApi.await(service().run(resumable(2), null, "manual", false)).getString("outcome"));
+        assertNull(mock.requests().get(0).getJsonObject("query").getString("since"), "read from the start");
+        assertNull(api.queryOne("SELECT full_cursor FROM sync_state WHERE tool = 'stub'").getValue("full_cursor"));
+    }
+
     @Test
     void anUnknownTriggerIsRefusedBeforeTheLock() throws Exception
     {

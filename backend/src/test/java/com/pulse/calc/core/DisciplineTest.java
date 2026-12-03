@@ -355,6 +355,48 @@ class DisciplineTest
         assertEquals(4.0, Discipline.metrics(in, hygieneRules(true)).getDouble("auto"));
     }
 
+    // ------------------------------------------------------------------ live: sources not connected yet
+
+    /** A live person: 20 updated weekdays (base 5), the PR review share and no discipline_inputs row. */
+    private static JsonObject live(Integer review)
+    {
+        return new JsonObject().put("days", days("2026-08-31", 20, 20)).put("stale", 0).putNull("replan").putNull("status")
+                .putNull("block").putNull("logSame").putNull("bulk").putNull("dod").put("review", review).putNull("standup");
+    }
+
+    @Test
+    void rulesWithoutAConnectedSourceAreNeutral()
+    {
+        JsonObject m = Discipline.metrics(live(null), hygieneRules(true));
+
+        // c-g have no source: no adjustment, the values are null, the score is the base
+        assertEquals(0, m.getJsonArray("adjustments").size(), m.encode());
+        assertNull(m.getValue("replan"));
+        assertNull(m.getValue("status"));
+        assertNull(m.getValue("block"));
+        assertNull(m.getValue("logSame"));
+        assertNull(m.getValue("process"));
+        assertNull(m.getValue("replanN"));
+        assertEquals(5.0, m.getDouble("auto"));
+
+        // rules a, b and i still apply: 3 stale tickets and 6 unexcused violations cost 0.5 each
+        JsonObject in = live(null).put("stale", 3).put("jira", new JsonObject().put("unexcused", 6));
+
+        assertEquals(4.0, Discipline.metrics(in, hygieneRules(true)).getDouble("auto"));
+    }
+
+    @Test
+    void ruleGAveragesOnlyTheKnownParts()
+    {
+        // the PR review share alone (TFS connected, no DoD or stand-up source): 80% is under the 85% target
+        JsonObject low = Discipline.metrics(live(80), hygieneRules(true));
+
+        assertEquals(80, low.getInteger("process"));
+        assertEquals("g", low.getJsonArray("adjustments").getJsonObject(0).getString("rule"));
+
+        assertEquals(0, Discipline.metrics(live(90), hygieneRules(true)).getJsonArray("adjustments").size());
+    }
+
     private static JsonObject sample(int all)
     {
         return new JsonObject()

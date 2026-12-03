@@ -16,15 +16,19 @@
     <PlLoading v-else-if="!page" />
     <template v-else>
       <PlCard
-        v-if="!page.scored"
+        v-if="!page.scored && !page.dataOnly"
         title="Culture values"
         empty
-        :empty-text="`No culture scores for ${periodLabel}: there is no published 360° result for this quarter.`"
+        :empty-text="`No culture scores for ${periodLabel}: there is no published 360° result and no measured data for this quarter.`"
       />
+      <PlAlert v-if="page.dataOnly" badge="Data only">
+        No 360° result for {{ periodLabel }} yet, so these scores come from Jira data alone. Values with no measured data show —. They are a
+        preview: the culture pillar, performance index and appraisal wait for the 360°.
+      </PlAlert>
       <CultureValues
-        v-else
+        v-if="page.scored || page.dataOnly"
         title="DO — our 11 values"
-        :caption="`Culture pillar ${fixed(page.pillar, 2)} · click a value to open it`"
+        :caption="page.scored ? `Culture pillar ${fixed(page.pillar, 2)} · click a value to open it` : 'From Jira data only · click a value to open it'"
         :scores="scores"
         :comparison="teamAverage"
         :weights="weights"
@@ -45,7 +49,7 @@
         @clear="clearOpen = true"
       />
       <ValueDetail
-        v-else-if="page.scored"
+        v-else-if="page.scored || page.dataOnly"
         :detail="detail"
         :weight="weights?.[index]"
         :team-average="teamAverage?.[index]"
@@ -229,7 +233,7 @@ async function loadDetail() {
   detail.value = null;
   detailError.value = '';
 
-  if (!page.value?.scored || isDiscipline.value) {
+  if (!(page.value?.scored || page.value?.dataOnly) || isDiscipline.value) {
     return;
   }
 

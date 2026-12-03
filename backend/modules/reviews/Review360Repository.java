@@ -140,19 +140,86 @@ final class Review360Repository extends ScopedRepository
 
     // ------------------------------------------------------------------ people
 
+    /** True for an account whose role holds users.all (an Admin): managers never get them as reviewers. */
+    private static final String IS_ADMIN = "EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = u.role_id AND rp.permission = 'users.all')";
+
+    /** True when the person's account currently manages someone (an open reporting line points at it). */
+    private static final String IS_MANAGER = """
+            EXISTS (SELECT 1 FROM reporting_lines r2 WHERE r2.manager_id = p.user_id AND r2.valid_to IS NULL)""";
+
     /**
-     * Subjects: {@code [{id, name, department, userId, managerId}]} where managerId is the user of their
-     * current manager (open reporting line).
+     * Subjects: {@code [{id, name, department, userId, managerId, isManager}]} where managerId is the user
+     * of their current manager (open reporting line) and isManager says they manage someone themselves.
      */
     Future<JsonArray> subjects(UUID[] personIds)
     {
         return queryList("""
                 SELECT p.id, p.name, p.department, p.user_id AS "userId",
                        (SELECT rl.manager_id FROM reporting_lines rl
-                        WHERE rl.user_id = p.user_id AND rl.valid_to IS NULL LIMIT 1) AS "managerId"
+                        WHERE rl.user_id = p.user_id AND rl.valid_to IS NULL LIMIT 1) AS "managerId",
+                       %s AS "isManager"
                 FROM people p WHERE p.id = ANY($1)
-                """,
+                """.formatted(IS_MANAGER),
                 Tuple.of((Object) personIds));
+    }
+
+    /**
+     * A manager's assign choices: their current direct reports with an active account, Admins left out,
+     * {@code [{userId, personId, name, department}]} by name (personId null without a performance profile).
+     */
+    Future<JsonArray> team(UUID managerUserId)
+    {
+        return queryList("""
+                SELECT u.id AS "userId", p.id AS "personId", u.name, coalesce(p.department, u.department) AS department
+                FROM reporting_lines rl JOIN users u ON u.id = rl.user_id LEFT JOIN people p ON p.user_id = u.id
+                WHERE rl.manager_id = $1 AND rl.valid_to IS NULL
+                  AND u.status = 'Active' AND u.deleted_at IS NULL AND NOT %s
+                ORDER BY lower(u.name)
+                """.formatted(IS_ADMIN),
+                Tuple.of(managerUserId));
+    }
+
+    /**
+     * An Admin's subject choices: everyone with a performance profile and no closed account,
+     * {@code [{id, name, department, userId, managerId, managerName, isManager}]} by name.
+     */
+    Future<JsonArray> allSubjects()
+    {
+        return queryList("""
+                SELECT p.id, p.name, p.department, p.user_id AS "userId", m.manager_id AS "managerId",
+                       mu.name AS "managerName", %s AS "isManager"
+                FROM people p
+                LEFT JOIN users u ON u.id = p.user_id
+                LEFT JOIN LATERAL (SELECT rl.manager_id FROM reporting_lines rl
+                                   WHERE rl.user_id = p.user_id AND rl.valid_to IS NULL LIMIT 1) m ON true
+                LEFT JOIN users mu ON mu.id = m.manager_id
+                WHERE p.user_id IS NULL OR (u.status <> 'Deactivated' AND u.deleted_at IS NULL)
+                ORDER BY lower(p.name)
+                """.formatted(IS_MANAGER),
+                Tuple.tuple());
+    }
+
+    /**
+     * The current line managers of everyone in the given departments (lower-cased, trimmed), one row per
+     * manager: {@code [{managerUserId, managerName, id, name, department, userId, managerId, isManager}]}
+     * where {@code id} is the manager's person (null when they have no performance profile).
+     */
+    Future<JsonArray> departmentManagers(String[] departments)
+    {
+        return queryList("""
+                SELECT DISTINCT ON (mu.id) mu.id AS "managerUserId", mu.name AS "managerName",
+                       mp.id, mp.name, mp.department, mp.user_id AS "userId",
+                       (SELECT r3.manager_id FROM reporting_lines r3
+                        WHERE r3.user_id = mu.id AND r3.valid_to IS NULL LIMIT 1) AS "managerId",
+                       true AS "isManager"
+                FROM people p
+                JOIN reporting_lines rl ON rl.user_id = p.user_id AND rl.valid_to IS NULL
+                JOIN users mu ON mu.id = rl.manager_id AND mu.status = 'Active' AND mu.deleted_at IS NULL
+                LEFT JOIN people mp ON mp.user_id = mu.id
+                WHERE lower(btrim(p.department)) = ANY($1)
+                ORDER BY mu.id
+                """,
+                Tuple.of((Object) departments));
     }
 
     /** Reviewers: {@code [{id, name, title, department, status}]}; department from the profile, else the user. */
@@ -209,6 +276,24 @@ final class Review360Repository extends ScopedRepository
                 """,
                 Tuple.of(cycleId, subjectId, UUID.fromString(reviewerKey), group, assignedBy))
                 .map(row -> row == null ? null : row.getString("id"));
+    }
+
+    /** User ids already asked to review one subject in one cycle (declined included: they can't be asked again). */
+    Future<java.util.Set<String>> reviewerUsers(UUID cycleId, UUID subjectId)
+    {
+        return queryList("""
+                SELECT k.user_id AS "userId" FROM review_requests r JOIN review_reviewer_keys k ON k.pseudonym = r.reviewer_key
+                WHERE r.cycle_id = $1 AND r.subject_id = $2
+                """,
+                Tuple.of(cycleId, subjectId))
+                .map(rows ->
+                {
+                    java.util.Set<String> ids = new java.util.HashSet<>();
+
+                    rows.forEach(r -> ids.add(((JsonObject) r).getString("userId")));
+
+                    return ids;
+                });
     }
 
     /** Requests per group for one subject in one cycle (declined excluded): {@code {group: count}}. */

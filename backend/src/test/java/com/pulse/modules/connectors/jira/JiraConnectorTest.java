@@ -215,7 +215,11 @@ class JiraConnectorTest
         {
             await(new JiraConnector(pause).fetchPages(ctx, null, batch ->
             {
-                pages.add(System.nanoTime());
+                if (!"sprints".equals(batch.getJsonArray("entities").getJsonObject(0).getString("entity"))
+                        || batch.getJsonArray("entities").size() > 1)
+                {
+                    pages.add(System.nanoTime());
+                }
 
                 return Future.succeededFuture();
             }));
@@ -223,9 +227,11 @@ class JiraConnectorTest
 
         long afterLast = (System.nanoTime() - pages.get(1)) / 1_000_000;
 
-        // the fixtures hold two pages: one pause between them, none after the last; the field catalogue is
-        // read once, after the first page (jira-hygiene-and-slippage decision 1)
-        assertEquals(List.of("/rest/api/2/search", "/rest/api/2/field", "/rest/api/2/search"),
+        // the boards' sprints first (change jira-future-sprints), then two search pages: one pause between them,
+        // none after the last; the field catalogue is read once, after the first page (jira-hygiene-and-slippage
+        // decision 1)
+        assertEquals(List.of("/rest/agile/1.0/board", "/rest/agile/1.0/board/1/sprint", "/rest/api/2/search",
+                        "/rest/api/2/field", "/rest/api/2/search"),
                 mock.requests().stream().map(r -> r.getString("path")).toList());
         assertEquals(2, pages.size());
         assertTrue((pages.get(1) - pages.get(0)) / 1_000_000 >= pause, "the second page waits for the pause");
@@ -238,7 +244,8 @@ class JiraConnectorTest
     {
         Map<String, Map<String, JsonObject>> full = sync(config(), null);
 
-        JsonObject firstSearch = mock.requests().get(0).getJsonObject("query");
+        JsonObject firstSearch = mock.requests().stream().filter(r -> "/rest/api/2/search".equals(r.getString("path")))
+                .findFirst().orElseThrow().getJsonObject("query");
 
         assertEquals("project in (\"PROJ\") ORDER BY updated ASC", firstSearch.getString("jql"), "a full read has no time bound");
         assertEquals("changelog", firstSearch.getString("expand"));
@@ -436,8 +443,9 @@ class JiraConnectorTest
         assertEquals("2026-11-23", sprint.getString("starts_on"));
         assertEquals("2026-12-04", sprint.getString("work_ends_on"));
         assertEquals("2026-12-06", sprint.getString("ends_on"), "the Sunday after the last working day");
-        assertEquals(Set.of("147", "149"), store.get("sprints").keySet(),
-                "the string and object forms of sprint 147 give one row, as do those of 149; 148 has no dates");
+        assertEquals(Set.of("145", "146", "147", "148", "149", "150", "151"), store.get("sprints").keySet(),
+                "the string and object forms of sprint 147 give one row, as do those of 149; the board adds 146 and "
+                        + "151, which no issue names, and the future sprints without dates (145, 148, 150, 151) are kept");
 
         JsonObject objectForm = store.get("issues").get("PROJ-10723");
 
@@ -447,7 +455,8 @@ class JiraConnectorTest
         JsonObject carried = store.get("issues").get("PROJ-10729");
 
         assertTrue(carried.getBoolean("carried_over"));
-        assertNull(carried.getValue("sprint_id"), "its current sprint (148) has not started");
+        assertEquals("148", carried.getJsonObject("sprint_id").getString("external_id"),
+                "its current sprint (148) has not started and has no dates, and the issue stays in it");
 
         assertNull(store.get("issues").get("PROJ-10719").getValue("assignee_account_id"), "unassigned");
 
@@ -669,7 +678,8 @@ class JiraConnectorTest
 
         sync(config().put("targetEndField", "customfield_10103"), null);
 
-        assertTrue(List.of(mock.requests().get(0).getJsonObject("query").getString("fields").split(",")).contains("customfield_10103"));
+        assertTrue(List.of(mock.requests().stream().filter(r -> "/rest/api/2/search".equals(r.getString("path"))).findFirst()
+                .orElseThrow().getJsonObject("query").getString("fields").split(",")).contains("customfield_10103"));
     }
 
     // ------------------------------------------------------------------ sprint names (change jira-sprint-names 3.1)
@@ -704,7 +714,8 @@ class JiraConnectorTest
 
         List<String> pageOne = new ArrayList<>();
 
-        try (LiveContext ctx = context(config(), SECRET))
+        // a board with no sprints answer (404, skipped), so page 1 carries the issues' own view of sprint 147
+        try (LiveContext ctx = context(config().put("boardIds", new JsonArray().add("99")), SECRET))
         {
             await(new JiraConnector().fetchPages(ctx, null, batch ->
             {
@@ -771,7 +782,69 @@ class JiraConnectorTest
     @Test
     void theMappingVersionCoversDeadlinesWaitingStatusNamesAndFieldIds()
     {
-        assertEquals(9, new JiraConnector().mappingVersion());
+        assertEquals(13, new JiraConnector().mappingVersion(),
+                "13: a support ticket taken for someone else is Requested by its Reporter");
+    }
+
+    // ------------------------------------------------------------------ future sprints (change jira-future-sprints)
+
+    @Test
+    void boardSprintsAreReadFirstAndKeepFutureSprintsWithoutDates() throws Exception
+    {
+        Map<String, Map<String, JsonObject>> store = sync(config(), null);
+
+        JsonObject board = mock.requests().get(0).getJsonObject("query");
+
+        assertEquals("/rest/agile/1.0/board", mock.requests().get(0).getString("path"), "the boards come first");
+        assertEquals("PROJ", board.getString("projectKeyOrId"));
+        assertEquals("scrum", board.getString("type"));
+        assertEquals("/rest/agile/1.0/board/1/sprint", mock.requests().get(1).getString("path"));
+        assertEquals("active,future,closed", mock.requests().get(1).getJsonObject("query").getString("state"));
+
+        JsonObject planned = store.get("sprints").get("150");
+
+        assertEquals("ObserveOps 10.0.3", planned.getString("name"));
+        assertEquals("future", planned.getString("state"));
+        assertEquals("1", planned.getString("board_id"));
+        assertFalse(planned.containsKey("starts_on") || planned.containsKey("work_ends_on") || planned.containsKey("ends_on"),
+                "no date column written, so a window set in Pulse survives the sync");
+
+        assertEquals("150", store.get("issues").get("PROJ-10720").getJsonObject("sprint_id").getString("external_id"),
+                "the issue planned into the future sprint stays linked to it");
+
+        JsonObject untouched = store.get("sprints").get("151");
+
+        assertEquals("ObserveOps 8.2.10", untouched.getString("name"), "a sprint no issue names still syncs");
+
+        JsonObject closed = store.get("sprints").get("146");
+
+        assertEquals("closed", closed.getString("state"));
+        assertEquals("2026-11-09", closed.getString("starts_on"));
+        assertEquals("2026-11-22", closed.getString("ends_on"));
+
+        assertEquals("active", store.get("sprints").get("147").getString("state"));
+    }
+
+    @Test
+    void configuredBoardsReplaceTheProjectBoards() throws Exception
+    {
+        sync(config().put("boardIds", new JsonArray().add("1").add("1").add("x")), null);
+
+        List<String> agile = mock.requests().stream().map(r -> r.getString("path")).filter(p -> p.startsWith("/rest/agile")).toList();
+
+        assertEquals(List.of("/rest/agile/1.0/board/1/sprint"), agile, "no board lookup, each board once, invalid ids dropped");
+    }
+
+    @Test
+    void aBoardJiraRefusesNeverFailsTheSync() throws Exception
+    {
+        mock.faultOn("/rest/agile/1.0/board/1/sprint", LiveMockServer.status(500));
+
+        Map<String, Map<String, JsonObject>> store = sync(config(), null);
+
+        assertEquals(15, store.get("issues").size(), "the issues still sync");
+        assertTrue(store.get("sprints").containsKey("147"), "sprints still come from the issues");
+        assertFalse(store.get("sprints").containsKey("151"), "only the board names sprint 151");
     }
 
     // ------------------------------------------------------------------ changelog field ids (jira-hygiene-and-slippage 1.1)

@@ -40,9 +40,15 @@ export function ignoredText(reason) {
   return IGNORED[reason] ?? reason;
 }
 
-/** "late, silent", "late", "silent" or "" for a push. */
+/** "late, silent", "late", "silent", or "commented" for an on-time push with a same-day comment. */
 export function pushMarks(push) {
-  return [push?.late ? 'late' : '', push?.silent ? 'silent' : ''].filter(Boolean).join(', ');
+  const marks = [push?.late ? 'late' : '', push?.silent ? 'silent' : ''].filter(Boolean);
+
+  if (!marks.length && push?.comment) {
+    marks.push('commented');
+  }
+
+  return marks.join(', ');
 }
 
 /**
@@ -74,6 +80,47 @@ export function detailLine(row) {
   }
 
   return d.from || d.to ? `${d.from ?? '—'} → ${d.to ?? '—'}` : '';
+}
+
+/**
+ * The one-line summary of a violation row: `2 Oct → 30 Nov · push 4 · late, silent` for a push (its comment goes in
+ * the row's tooltip), `peak 4 in progress` for a WIP run (its keys follow as links), the status move for the workflow rules.
+ */
+export function compactLine(row) {
+  const d = row?.detail ?? {};
+
+  if (row?.rule === 'end_push') {
+    const marks = pushMarks(d);
+
+    return [`${formatDate(d.from)} → ${formatDate(d.to)}`, `push ${d.pushNo ?? 1}`, marks].filter(Boolean).join(' · ');
+  }
+
+  if (row?.rule === 'wip_excess') {
+    return `peak ${d.peak ?? '—'} in progress`;
+  }
+
+  return detailLine(row);
+}
+
+/** How many issue keys a WIP row shows before `+N more`. */
+export const WIP_KEYS_SHOWN = 3;
+
+/** The keys a WIP row lists (the first three) and how many more it held: `{ shown: [...], more: n }`. */
+export function wipKeys(row) {
+  const keys = row?.rule === 'wip_excess' ? (row.detail?.keys ?? []) : [];
+
+  return { shown: keys.slice(0, WIP_KEYS_SHOWN), more: Math.max(0, keys.length - WIP_KEYS_SHOWN) };
+}
+
+/** The date a row shows: the day, or `2 Nov – 25 Nov` for a WIP run over several days. */
+export function rowDate(row) {
+  const d = row?.detail ?? {};
+
+  if (row?.rule === 'wip_excess' && d.firstDay && d.lastDay && d.firstDay !== d.lastDay) {
+    return `${formatDate(d.firstDay)} – ${formatDate(d.lastDay)}`;
+  }
+
+  return formatDate(row?.day);
 }
 
 export function truncate(text, max) {

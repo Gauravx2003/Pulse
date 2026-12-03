@@ -7,6 +7,7 @@
 // shows its source (Seed / Jira), a Jira row links to the issue in Jira, and a source filter appears.
 // The Open issues view (change jira-open-issue-flags, ?view=open) lists every issue of the person that is not
 // Done, in any sprint or none, with Overdue, Stale and Dormant; it does not follow the period picker.
+// An Action center row about several issues opens it with ?keys=A,B: only those issues are listed, until Show all.
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
@@ -38,6 +39,7 @@ import {
   pct,
   sourceBadge,
   statusLabel,
+  statusPillTone,
   statusTitle,
   toolUrl,
   val,
@@ -48,7 +50,6 @@ const LIVE_COLUMNS = [
   { key: 'key', label: 'Key' },
   { key: 'summary', label: 'Summary' },
   { key: 'status', label: 'Status' },
-  { key: 'sp', label: 'SP', num: true },
   { key: 'remaining', label: 'Remaining', num: true },
   { key: 'due', label: 'Due' },
   { key: 'last', label: 'Last activity' },
@@ -65,7 +66,6 @@ const HISTORY_COLUMNS = [
   { key: 'sprint', label: 'Sprint' },
   { key: 'release', label: 'Release' },
   { key: 'status', label: 'Status' },
-  { key: 'sp', label: 'SP', num: true },
   { key: 'estimate', label: 'Estimate → Logged', num: true },
   { key: 'cycle', label: 'Cycle', num: true },
   { key: 'resolved', label: 'Resolved' },
@@ -92,11 +92,20 @@ const view = computed({
     return route.query.view === 'open' ? 'open' : 'period';
   },
   set(value) {
-    router.replace({ query: { ...route.query, view: value === 'open' ? 'open' : undefined } });
+    // the issues an Action center row named belong to the open view: leaving it drops them
+    router.replace({ query: { ...route.query, view: value === 'open' ? 'open' : undefined, keys: undefined } });
   },
 });
 
 const openView = computed(() => view.value === 'open');
+
+// ?keys=A,B from an Action center row: the open view lists only these issues
+const onlyKeys = computed(() => (openView.value && typeof route.query.keys === 'string' && route.query.keys ? route.query.keys : null));
+const onlyCount = computed(() => (onlyKeys.value ? onlyKeys.value.split(',').filter(Boolean).length : 0));
+
+function showAll() {
+  router.replace({ query: { ...route.query, keys: undefined } });
+}
 
 const data = ref(null);
 const loading = ref(false);
@@ -108,9 +117,10 @@ const query = ref('');
 const drawerKey = ref(null);
 const nudging = ref(false);
 
-// an Action center item opens an issue's drawer with ?id=KEY (change jira-hygiene-and-slippage)
+// an Action center item opens an issue's drawer with ?id=KEY (change jira-hygiene-and-slippage), a notification
+// (nudge, violation review) with ?issue=KEY
 watch(
-  () => route.query.id,
+  () => route.query.id || route.query.issue,
   (key) => {
     if (typeof key === 'string' && key) {
       drawerKey.value = key;
@@ -122,9 +132,9 @@ watch(
 let request = 0;
 let typing = null;
 
-watch([personId, periodKey, view], (now, before) => {
+watch([personId, periodKey, view, onlyKeys], (now, before) => {
   // the open view does not follow the period picker
-  if (before && openView.value && now[0] === before[0] && now[2] === before[2]) {
+  if (before && openView.value && now[0] === before[0] && now[2] === before[2] && now[3] === before[3]) {
     return;
   }
 
@@ -160,6 +170,7 @@ async function load() {
         source: source.value === 'all' ? null : source.value,
         q: query.value.trim() || null,
         sort: sort.value || null,
+        keys: onlyKeys.value,
       },
     });
 
@@ -190,6 +201,40 @@ const kpis = computed(() => data.value?.kpis ?? {});
 const metrics = computed(() => data.value?.metrics ?? {});
 const release = computed(() => val(data.value?.release));
 const closedBand = computed(() => band(data.value?.utilizationBand));
+
+// a sprint that has not started (change jira-future-sprints): its utilization is the planned load, open work ÷
+// capacity in the sprint's working days (the default two weeks for a sprint without dates), nothing logged yet
+const planned = computed(() => !data.value?.live && !!data.value?.planned);
+const plannedFoot = computed(() => {
+  const load = val(data.value?.plannedLoad);
+
+  return load ? `${num(load.work)} d open work vs ${num(load.capacity, 0)} d capacity` : 'Open work vs capacity';
+});
+
+// issues of a planned sprint that count for no person (no Jira assignee, or one not linked yet), so the sprint's
+// issues all show somewhere; listed by key only for all.view (the server leaves the list empty for others)
+const unassigned = computed(() => {
+  const u = val(data.value?.unassigned);
+
+  return planned.value && u && ((u.items ?? []).length || u.open > 0) ? u : null;
+});
+
+const unassignedRows = computed(() =>
+  (unassigned.value?.items ?? []).map((i) => ({
+    key: i.key,
+    summary: i.summary,
+    status: i.status,
+    remaining: hours(i.remainingHours),
+    url: toolUrl(i),
+  })),
+);
+
+const UNASSIGNED_COLUMNS = [
+  { key: 'key', label: 'Key' },
+  { key: 'summary', label: 'Summary' },
+  { key: 'status', label: 'Status' },
+  { key: 'remaining', label: 'Remaining', num: true },
+];
 const onboarding = computed(() => !!data.value?.onboarding);
 
 const FILTERS = { open: OPEN_FILTERS, live: LIVE_FILTERS, history: HISTORY_FILTERS };
@@ -213,8 +258,8 @@ const liveRows = computed(() =>
     summary: i.summary,
     status: i.status,
     statusLabel: statusLabel(i),
+    statusTone: statusPillTone(i, statusTone),
     statusTitle: statusTitle(i),
-    sp: num(i.storyPoints),
     remaining: hours(i.remainingHours),
     due: formatDate(val(i.dueOn)),
     last: idleText(i.idleDays),
@@ -235,8 +280,8 @@ const historyRows = computed(() =>
     release: val(i.releaseKey) ?? '—',
     status: i.status,
     statusLabel: statusLabel(i),
+    statusTone: statusPillTone(i, statusTone),
     statusTitle: statusTitle(i),
-    sp: num(i.storyPoints),
     // without Jira estimates and worklogs: planned (Start → End Time (Dev)) vs actual (Start/End Time so far)
     estimate: `${hours(estimateHours(i))} → ${hours(loggedHours(i))}`,
     cycle: val(i.cycle) !== null ? `${num(i.cycle, 0)} d` : '—',
@@ -322,12 +367,12 @@ async function nudgeStale() {
   showToast(sent ? `Slack DM sent about ${sent} stale issue${sent === 1 ? '' : 's'}` : 'Nothing stale to nudge, or already nudged today');
 }
 
-// closing the drawer also drops ?id, so a reload does not open it again
+// closing the drawer also drops ?id and ?issue, so a reload does not open it again
 function closeDrawer() {
   drawerKey.value = null;
 
-  if (route.query.id) {
-    router.replace({ query: { ...route.query, id: undefined } });
+  if (route.query.id || route.query.issue) {
+    router.replace({ query: { ...route.query, id: undefined, issue: undefined } });
   }
 }
 </script>
@@ -354,6 +399,12 @@ function closeDrawer() {
     <template v-if="data">
       <!-- open issues, whatever the period -->
       <template v-if="shown === 'open'">
+        <PlAlert v-if="onlyKeys" badge="Action center">
+          Showing only the {{ onlyCount }} issue{{ onlyCount === 1 ? '' : 's' }} named in the Action center.
+          <template #action>
+            <button type="button" class="pl-btn pl-btn-sm" @click="showAll">Show all open issues</button>
+          </template>
+        </PlAlert>
         <PlCard title="Open issues" :subtitle="openSubtitle">
           <div class="controls">
             <div class="chips"><PlTabs v-model="filter" :tabs="chips" label="Filter open issues" /></div>
@@ -386,7 +437,7 @@ function closeDrawer() {
                 </a>
               </span>
             </template>
-            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
+            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="row.statusTone ?? statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
             <template #cell-signals="{ row }">
               <span class="badges">
                 <Badge v-for="f in row.flags" :key="f.text" :text="f.text" :tone="f.tone" />
@@ -468,7 +519,7 @@ function closeDrawer() {
                 </a>
               </span>
             </template>
-            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
+            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="row.statusTone ?? statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
             <template #cell-signals="{ row }">
               <span class="badges"><Badge v-for="f in row.flags" :key="f.text" :text="f.text" :tone="f.tone" /></span>
             </template>
@@ -517,10 +568,10 @@ function closeDrawer() {
           />
           <StatTile
             v-else
-            eyebrow="Utilization"
+            :eyebrow="planned ? 'Planned load' : 'Utilization'"
             :value="num(data.utilization, 0)"
             unit="%"
-            :foot="`${hours(metrics.logged)} logged`"
+            :foot="planned ? plannedFoot : `${hours(metrics.logged)} logged`"
             :badge="closedBand.label"
             :badge-tone="closedBand.tone"
           />
@@ -579,7 +630,35 @@ function closeDrawer() {
                 </a>
               </span>
             </template>
-            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
+            <template #cell-status="{ row }"><Badge :text="row.statusLabel" :tone="row.statusTone ?? statusTone(row.status)" :title="row.statusTitle || undefined" /></template>
+          </PlTable>
+        </PlCard>
+
+        <PlCard
+          v-if="unassigned"
+          title="Not counted for anyone"
+          subtitle="Issues of the sprint with no Jira assignee, or one not linked to a person yet"
+        >
+          <p class="pl-caption">
+            {{ num(unassigned.open, 0) }} open · {{ num(unassigned.storyPoints) }} SP · {{ hours(unassigned.remainingHours) }}
+            remaining. They count for a person once an Admin links the Jira account in Integrations.
+          </p>
+          <PlTable
+            v-if="unassignedRows.length"
+            :columns="UNASSIGNED_COLUMNS"
+            :rows="unassignedRows"
+            row-key="key"
+            label="Issues not counted for anyone"
+          >
+            <template #cell-key="{ row }">
+              <span class="key-cell">
+                <span class="pl-key">{{ row.key }}</span>
+                <a v-if="row.url" class="tool-link" :href="row.url" target="_blank" rel="noopener noreferrer">
+                  Open in Jira<span class="pl-sr-only"> {{ row.key }}, opens in a new tab</span>
+                </a>
+              </span>
+            </template>
+            <template #cell-status="{ row }"><Badge :text="row.status" :tone="statusTone(row.status)" /></template>
           </PlTable>
         </PlCard>
       </template>

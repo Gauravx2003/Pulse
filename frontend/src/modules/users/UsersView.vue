@@ -11,6 +11,7 @@
         />
         <RouterLink class="pl-btn" :to="{ path: '/imports', query: { type: 'users' } }">Import CSV</RouterLink>
         <button type="button" class="pl-btn" :disabled="exporting" @click="exportCsv">Export CSV</button>
+        <button v-if="options && !options.departmentLocked" type="button" class="pl-btn" @click="departmentsOpen = true">Departments</button>
         <button type="button" class="pl-btn pl-btn-primary" :disabled="!options" @click="openAdd">Add user</button>
       </template>
     </PlPageHeader>
@@ -79,6 +80,16 @@
               Edit
             </button>
             <button
+              v-if="row.canEdit && row.status === 'Invited'"
+              type="button"
+              class="pl-btn pl-btn-sm"
+              :aria-label="`Invite link for ${row.name}`"
+              :disabled="inviting === row.id"
+              @click="newInviteLink(row)"
+            >
+              Invite link
+            </button>
+            <button
               v-if="row.canDelete"
               type="button"
               class="pl-btn pl-btn-sm pl-btn-danger"
@@ -102,6 +113,10 @@
       @saved="onSaved"
     />
 
+    <InviteLinkModal :open="Boolean(invite)" :invite="invite" @close="invite = null" />
+
+    <DepartmentsModal :open="departmentsOpen" @close="departmentsOpen = false" @changed="onDepartmentsChanged" />
+
     <PlConfirm
       :open="Boolean(deleting)"
       :title="`Delete ${deleting?.name ?? 'user'}?`"
@@ -117,13 +132,16 @@
 <script setup>
 // Users (reference 11.1 "Screen detail — Users"; spec admin/users-roles). Admins (users.all) see the
 // whole organisation; managers (users.team) see the Employees who report to them. The server applies
-// every limit; the screen only shows what GET /users/items returns, with its canEdit / canDelete.
+// every limit; the screen only shows what GET /users/items returns, with its canEdit / canDelete. Admin keeps the
+// department list (Departments); a manager's form offers only their own department.
 import { computed, onMounted, ref } from 'vue';
 import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
 import { session } from '@/shell/session.js';
 import { formatDateTime } from '@/ui/format.js';
 import { PlAlert, PlCard, PlConfirm, PlKpiRow, PlPageHeader, PlTable, showToast } from '@/ui/index.js';
+import DepartmentsModal from './DepartmentsModal.vue';
+import InviteLinkModal from './InviteLinkModal.vue';
 import UserFormModal from './UserFormModal.vue';
 import { BUILT_IN_ROLES, ROLE_TONES, STATUS_TONES, initials } from './presentation.js';
 
@@ -146,6 +164,10 @@ const loadError = ref('');
 const query = ref('');
 
 const formOpen = ref(false);
+const departmentsOpen = ref(false);
+/** { name, email, link } of the invite link shown */
+const invite = ref(null);
+const inviting = ref(null);
 const editing = ref(null);
 
 const deleting = ref(null);
@@ -222,9 +244,39 @@ function openEdit(row) {
   formOpen.value = true;
 }
 
-function onSaved() {
+// a new department joins the form's choices; a rename shows in the directory's subtitles
+function onDepartmentsChanged() {
+  loadOptions();
+  load();
+}
+
+function onSaved(created) {
   formOpen.value = false;
   load();
+
+  // while no email is sent, the new user's set-password link comes back to be passed on by hand
+  if (created?.inviteLink) {
+    invite.value = { name: created.name, email: created.email, link: created.inviteLink };
+  }
+}
+
+/** A new set-password link for an Invited user (the earlier one stops working). */
+async function newInviteLink(row) {
+  inviting.value = row.id;
+
+  try {
+    const res = await api.post(`/users/items/${row.id}/invite`);
+
+    if (res?.inviteLink) {
+      invite.value = { name: row.name, email: row.email, link: res.inviteLink };
+    } else {
+      showToast(`Invite sent to ${row.email}`);
+    }
+  } catch {
+    // the API client showed the error
+  } finally {
+    inviting.value = null;
+  }
 }
 
 async function askDelete(row) {

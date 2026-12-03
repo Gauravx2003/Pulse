@@ -3,6 +3,7 @@ package com.pulse.calc.core;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -39,10 +40,27 @@ import java.util.regex.Pattern;
  * {@code "Sprint " + number}; when two sprints of the calendar share a {@code short}, both get
  * {@code " (" + key + ")"} appended, as {@code "Sprint 12 (J140)"} (change jira-sprint-names, spec
  * platform/period-calendar "Sprint names"). Its {@code label} is {@code "<short> · <range>"}, plus
- * {@code " (active)"}. A rename changes only these labels, never the key.
+ * {@code " (active)"} while it holds today, {@code " (upcoming)"} before it starts. A rename changes only these
+ * labels, never the key. Every sprint period also carries {@code active}: true only for {@link #activeSprint()},
+ * the one sprint live views (Sprint forecast, live utilization) read.
+ *
+ * <p><b>Planned sprints</b> (change jira-future-sprints). A sprint row without dates (a Jira future sprint
+ * teams plan issues into before setting dates) is a planned sprint: it never holds today, so it is never the
+ * active sprint, and {@link #sprints()} and {@link #sprintRowOn} of today leave it out. {@link #period(String)},
+ * {@link #allSprints()} (the period dropdown) and {@link #sprintOn(LocalDate)} after the dated sprints know it,
+ * with the default window of a two-week sprint: from the first Monday after both the last dated sprint and
+ * today, ten working days to the Friday, {@code to} the Sunday after. It is labelled {@code "<short> (planned)"}
+ * and carries {@code planned: true}; it is live, so its figures are computed from its issues, never frozen. A dated
+ * sprint that starts after today carries {@code planned: true} too ({@link #isPlanned}): both show the planned load
+ * of their issues in place of logged utilization.
+ *
+ * <p>When sprints of several boards overlap, the active sprint is one whose Jira {@code state} is
+ * {@code active}, else the first by start. A sprint an Admin or Manager marked active in Pulse (work migration
+ * V301) comes with its window as its dates, state {@code active} and {@code manual: true}, which its period carries.
  *
  * <p>Sprints and releases come from their tables, as rows
- * {@code {key, number, name, startsOn, workEndsOn, endsOn}} ({@code name} null or absent when none) and
+ * {@code {key, number, name, state, startsOn, workEndsOn, endsOn}} ({@code name} and {@code state} null or absent
+ * when none; the three dates null for a planned sprint) and
  * {@code {key, name, startsOn, endsOn, releaseDate, status}}. Sprints can be any length (S43 is three
  * weeks). An unknown or malformed key fails with {@link IllegalArgumentException}; the HTTP layer
  * answers it as 400 {@code invalid_parameter}.
@@ -61,13 +79,25 @@ public final class PeriodCalendar
 
     public static final String ALL = "all";
 
+    /** Days from a planned sprint's Monday to its last working day, the second Friday (ten working days). */
+    static final int PLANNED_WORK_DAYS = 11;
+
+    /** Calendar days of a planned sprint's window, Monday to the second Sunday. */
+    static final int PLANNED_DAYS = 14;
+
     private static final Pattern MONTH_KEY = Pattern.compile("m:(\\d{4}-\\d{2})");
 
     private static final Pattern QUARTER_KEY = Pattern.compile("q:(?:(\\d{4})-)?Q([1-4])");
 
     private final List<JsonObject> sprints;
 
+    /** The planned (undated) sprints, by number, each with its default window filled in and {@code planned}. */
+    private final List<JsonObject> planned;
+
     private final List<JsonObject> releases;
+
+    /** The key of the active sprint, or null. */
+    private final String activeKey;
 
     /** Each sprint's {@code short} by its key, clashes already told apart. */
     private final Map<String, String> sprintShorts;
@@ -81,10 +111,20 @@ public final class PeriodCalendar
      */
     public PeriodCalendar(JsonArray sprints, JsonArray releases, LocalDate today)
     {
-        this.sprints = sorted(sprints, "startsOn");
-        this.releases = sorted(releases, "startsOn");
-        this.sprintShorts = shorts(this.sprints);
         this.today = today;
+        this.sprints = sorted(dated(sprints, true), "startsOn");
+        this.planned = plannedWindows(dated(sprints, false), this.sprints, today);
+        this.releases = sorted(releases, "startsOn");
+
+        List<JsonObject> named = new ArrayList<>(this.sprints);
+
+        named.addAll(this.planned);
+
+        this.sprintShorts = shorts(named);
+
+        JsonObject active = sprintRowOn(today);
+
+        this.activeKey = active == null ? null : active.getString("key");
     }
 
     public LocalDate today()
@@ -107,7 +147,11 @@ public final class PeriodCalendar
 
         if (key.startsWith("s:"))
         {
-            return sprint(find(sprints, key.substring(2), "sprint"));
+            List<JsonObject> every = new ArrayList<>(sprints);
+
+            every.addAll(planned);
+
+            return sprint(find(every, key.substring(2), "sprint"));
         }
 
         if (key.startsWith("r:"))
@@ -149,10 +193,18 @@ public final class PeriodCalendar
         return row == null ? null : sprint(row);
     }
 
-    /** The sprint that contains {@code day}, or null. */
+    /**
+     * The sprint that contains {@code day}, or null: a dated sprint, else the first planned sprint whose
+     * default window contains it (the next sprint while no dated one is set up yet).
+     */
     public JsonObject sprintOn(LocalDate day)
     {
         JsonObject row = sprintRowOn(day);
+
+        if (row == null)
+        {
+            row = within(planned, day);
+        }
 
         return row == null ? null : sprint(row);
     }
@@ -183,6 +235,25 @@ public final class PeriodCalendar
         }
 
         return out;
+    }
+
+    /** The planned sprints as periods, by Jira number, highest first. */
+    public JsonArray plannedSprints()
+    {
+        JsonArray out = new JsonArray();
+
+        for (int i = planned.size() - 1; i >= 0; i--)
+        {
+            out.add(sprint(planned.get(i)));
+        }
+
+        return out;
+    }
+
+    /** The sprint period dropdown: the planned sprints first, then {@link #sprints()}, newest first. */
+    public JsonArray allSprints()
+    {
+        return plannedSprints().addAll(sprints());
     }
 
     /** Every release as a period, newest first. */
@@ -238,8 +309,32 @@ public final class PeriodCalendar
 
         String name = sprintShorts.get(row.getString("key"));
 
+        if (row.getBoolean("planned", false))
+        {
+            return period(SPRINT, "s:" + row.getString("key"), from, to, end, name + " (planned)", name, true)
+                    .put("active", false)
+                    .put("planned", true);
+        }
+
+        boolean active = row.getString("key").equals(activeKey);
+
+        // of overlapping sprints only the active one says so
+        String state = active ? " (active)" : live && from.isAfter(today) ? " (upcoming)" : "";
+
         return period(SPRINT, "s:" + row.getString("key"), from, to, end,
-                name + " · " + CalendarFormat.range(from, end) + (live ? " (active)" : ""), name, live);
+                name + " · " + CalendarFormat.range(from, end) + state, name, live)
+                .put("active", active)
+                .put("manual", row.getBoolean("manual", false))
+                .put("planned", from.isAfter(today));
+    }
+
+    /**
+     * Whether a period is a sprint that has not started: a planned sprint without dates, or a dated sprint that
+     * starts after today. Its figures are its planned load, since nothing can be logged in it yet.
+     */
+    public static boolean isPlanned(JsonObject period)
+    {
+        return period != null && SPRINT.equals(period.getString("kind")) && period.getBoolean("planned", false);
     }
 
     private JsonObject release(JsonObject row)
@@ -368,9 +463,42 @@ public final class PeriodCalendar
         return out;
     }
 
+    /**
+     * The dated sprint that contains {@code day}, or null; of several (overlapping boards) the first whose Jira
+     * state is {@code active}, else the first by start. Planned sprints are never in it.
+     */
     private JsonObject sprintRowOn(LocalDate day)
     {
+        JsonObject first = null;
+
+        JsonObject active = null;
+
         for (JsonObject row : sprints)
+        {
+            if (!day.isBefore(date(row, "startsOn")) && !day.isAfter(date(row, "endsOn")))
+            {
+                // the sprint set active in Pulse wins over one Jira started on another board
+                if (row.getBoolean("manual", false))
+                {
+                    return row;
+                }
+
+                if (active == null && "active".equals(row.getString("state")))
+                {
+                    active = row;
+                }
+
+                first = first == null ? row : first;
+            }
+        }
+
+        return active != null ? active : first;
+    }
+
+    /** The first row whose window contains {@code day}, or null. */
+    private static JsonObject within(List<JsonObject> rows, LocalDate day)
+    {
+        for (JsonObject row : rows)
         {
             if (!day.isBefore(date(row, "startsOn")) && !day.isAfter(date(row, "endsOn")))
             {
@@ -379,6 +507,70 @@ public final class PeriodCalendar
         }
 
         return null;
+    }
+
+    /** The rows that have all three dates ({@code withDates}), or those that lack one. */
+    private static JsonArray dated(JsonArray rows, boolean withDates)
+    {
+        JsonArray out = new JsonArray();
+
+        if (rows != null)
+        {
+            for (int i = 0; i < rows.size(); i++)
+            {
+                JsonObject row = rows.getJsonObject(i);
+
+                boolean has = row.getString("startsOn") != null && row.getString("workEndsOn") != null
+                        && row.getString("endsOn") != null;
+
+                if (has == withDates)
+                {
+                    out.add(row);
+                }
+            }
+        }
+
+        return out;
+    }
+
+    /**
+     * The planned sprints by number, each a copy with the default window of a two-week sprint: from the first
+     * Monday after the last dated sprint's {@code to} and after today, work ending on the second Friday,
+     * {@code to} the Sunday after it.
+     */
+    private static List<JsonObject> plannedWindows(JsonArray undated, List<JsonObject> dated, LocalDate today)
+    {
+        LocalDate base = today;
+
+        for (JsonObject row : dated)
+        {
+            LocalDate to = date(row, "endsOn");
+
+            base = to.isAfter(base) ? to : base;
+        }
+
+        LocalDate from = base.plusDays(1);
+
+        while (from.getDayOfWeek() != DayOfWeek.MONDAY)
+        {
+            from = from.plusDays(1);
+        }
+
+        List<JsonObject> out = new ArrayList<>();
+
+        for (int i = 0; i < undated.size(); i++)
+        {
+            out.add(undated.getJsonObject(i).copy()
+                    .put("startsOn", from.toString())
+                    .put("workEndsOn", from.plusDays(PLANNED_WORK_DAYS).toString())
+                    .put("endsOn", from.plusDays(PLANNED_DAYS - 1).toString())
+                    .put("planned", true));
+        }
+
+        out.sort(Comparator.comparing((JsonObject row) -> row.getValue("number") instanceof Number n ? n.longValue() : 0L)
+                .thenComparing(row -> row.getString("key")));
+
+        return out;
     }
 
     private static JsonObject find(List<JsonObject> rows, String id, String what)

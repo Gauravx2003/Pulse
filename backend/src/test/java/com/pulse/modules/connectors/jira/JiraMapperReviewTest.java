@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -32,6 +33,57 @@ class JiraMapperReviewTest
 
         assertEquals("J43", record.getString("key"));
         assertEquals(43, record.getInteger("number"), "the screens show the Jira number");
+    }
+
+    @Test
+    void aFutureSprintWithoutDatesIsKept()
+    {
+        JsonObject record = JiraMapper.sprintRecord(JiraMapper.parseSprint("com.atlassian.greenhopper.service.sprint.Sprint@5f74d0c9"
+                + "[id=150,rapidViewId=1,state=FUTURE,name=ObserveOps 10.0.3,startDate=<null>,endDate=<null>,completeDate=<null>]")
+                .put("boardId", "1"));
+
+        assertEquals("J150", record.getString("key"));
+        assertEquals("ObserveOps 10.0.3", record.getString("name"));
+        assertEquals("future", record.getString("state"), "Jira's FUTURE in lower case");
+        assertEquals("1", record.getString("board_id"));
+        assertFalse(record.containsKey("starts_on") || record.containsKey("work_ends_on") || record.containsKey("ends_on"),
+                "no date column: a new row has none and a stored row keeps the window set in Pulse");
+
+        JsonObject halfDated = JiraMapper.sprintRecord(new JsonObject().put("id", "151").put("state", "future")
+                .put("startDate", "2026-12-07T10:00:00.000+05:30"));
+
+        assertNull(halfDated.getValue("starts_on"), "a start without an end is no dates: all three or none");
+
+        JsonObject backwards = JiraMapper.sprintRecord(new JsonObject().put("id", "152")
+                .put("startDate", "2026-12-07").put("endDate", "2026-12-01"));
+
+        assertNull(backwards.getValue("starts_on"), "an end before the start is no dates");
+        assertNull(JiraMapper.sprintRecord(new JsonObject().put("id", "abc")), "a non-numeric id has no number");
+        assertFalse(JiraMapper.sprintRecord(new JsonObject().put("id", "153")).containsKey("board_id"),
+                "no board key without a board, so an issue never clears the board the board read stored");
+    }
+
+    @Test
+    void aBoardSprintMapsLikeAnIssueSprint()
+    {
+        JsonObject value = new JsonObject().put("id", 147).put("state", "active").put("name", " SprintRelease 10.0.3.1 ")
+                .put("startDate", "2026-11-23T10:00:00.000+05:30").put("endDate", "2026-12-04T19:00:00.000+05:30")
+                .put("originBoardId", 2);
+
+        JsonObject record = JiraMapper.sprintRecord(JiraMapper.boardSprint(value, "1"));
+
+        assertEquals("147", record.getString("external_id"));
+        assertEquals("SprintRelease 10.0.3.1", record.getString("name"));
+        assertEquals("active", record.getString("state"));
+        assertEquals("2", record.getString("board_id"), "the origin board, not the board it was read from");
+        assertEquals("2026-11-23", record.getString("starts_on"));
+        assertEquals("2026-12-04", record.getString("work_ends_on"));
+        assertEquals("2026-12-06", record.getString("ends_on"));
+
+        assertEquals("1", JiraMapper.boardSprint(new JsonObject().put("id", 150), "1").getString("boardId"),
+                "no origin board: the board read");
+        assertNull(JiraMapper.boardSprint(new JsonObject().put("name", "x"), "1"));
+        assertNull(JiraMapper.sprintState("weird"));
     }
 
     @Test

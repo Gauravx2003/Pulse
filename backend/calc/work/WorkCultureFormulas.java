@@ -30,11 +30,12 @@ import static com.pulse.calc.work.WorkloadFormulas.uuid;
  *   <li>Last 3 finished sprints ({@code work.sprintMetrics}): {@code commitment_met} (average commitment
  *       %), {@code issues_carried_over} and {@code logged_vs_estimate} (average estimate accuracy %);
  *       {@code median_cycle_time} (median over their done issues, {@code work.sprintCultureFacts}).</li>
- *   <li>Last 6 finished sprints: {@code bugs_fixed_without_reopening} (% of done bugs not reopened, of
- *       the done bugs, {@code work.sprintCultureFacts}) and {@code delivery_overloaded_sprints} (average commitment % in sprints over 100%
+ *   <li>Last 6 finished sprints: {@code delivery_overloaded_sprints} (average commitment % in sprints over 100%
  *       utilization, in that many sprints).</li>
- *   <li>Bugs and support ({@code work.bugStats}): {@code open_bugs_own_code} (with the high ones),
- *       {@code others_bugs_fixed_proactively} and {@code support_tickets_resolved}.</li>
+ *   <li>Bugs and support of the quarter ({@code work.bugStats}, change bugs-support-live-redesign):
+ *       {@code bugs_fixed_without_reopening} (% of the bugs they fixed never reopened, of those fixed),
+ *       {@code others_bugs_fixed_proactively} ("Self-picked bug fixes") and {@code support_tickets_resolved}.
+ *       {@code open_bugs_own_code} is never measured (note "No code attribution").</li>
  *   <li>Pull requests of the month of the quarter's last day up to today ({@code work.prStats}):
  *       {@code median_pr_size}, {@code pr_reviews_given} and {@code review_comments_standard}.</li>
  *   <li>The active sprint ({@code work.liveSprint}): {@code stale_share}.</li>
@@ -45,12 +46,16 @@ import static com.pulse.calc.work.WorkloadFormulas.uuid;
  *       {@code mood_heavy_weeks} (average mood of the weekly pulses with workload 4 or 5).</li>
  * </ul>
  *
- * <p>A parameter with no data reads as missing ({@code raw} null); a count of 0 stays 0, which the
+ * <p>A parameter with no data reads as missing ({@code raw} null), and so do every PR, bug-tracker and product-area
+ * parameter while that source holds no data at all (Jira only); a count of 0 stays 0, which the
  * no-opportunity parameters show as "0 — no opportunity".
  */
 public final class WorkCultureFormulas implements FormulaModule
 {
     public static final String CULTURE_INPUTS = "work.cultureInputs";
+
+    /** Why {@code open_bugs_own_code} is never measured (spec culture/culture-values). */
+    public static final String NO_CODE_ATTRIBUTION = "No code attribution";
 
     /** The prototype's {@code SPRINTS.slice(1, 4)} and {@code slice(1, 7)}. */
     private static final int LAST_3 = 3;
@@ -117,8 +122,8 @@ public final class WorkCultureFormulas implements FormulaModule
                     .map(k -> ctx.get(WorkloadFormulas.SPRINT_METRICS, ref.copy().put("period", k)))
                     .toList();
 
-            // cycle times and done bugs come from a formula that is never frozen, so sprints closed before
-            // these inputs existed still have them
+            // cycle times come from a formula that is never frozen, so sprints closed before these inputs
+            // existed still have them
             List<Future<Object>> facts = finished.stream()
                     .map(k -> ctx.get(WorkloadFormulas.SPRINT_CULTURE_FACTS, ref.copy().put("period", k)))
                     .toList();
@@ -138,8 +143,11 @@ public final class WorkCultureFormulas implements FormulaModule
             Future<JsonArray> extra = WorkSql.rows(ctx, "SELECT kind FROM extra_items WHERE person_id = $1 AND is_done "
                     + "AND occurred_on BETWEEN $2 AND $3", Tuple.of(person, from, to));
 
+            // which sources hold any data at all: with none (e.g. Jira connected, no PR tool or bug tracker), their
+            // parameters read as missing, not as a measured 0
             Future<JsonObject> areas = WorkSql.row(ctx, "SELECT (SELECT count(*) FROM coverage_areas) AS total, (SELECT count(DISTINCT area) "
-                    + "FROM coverage_counts WHERE person_id = $1 AND touches > 0) AS touched", Tuple.of(person));
+                    + "FROM coverage_counts WHERE person_id = $1 AND touches > 0) AS touched, "
+                    + "EXISTS (SELECT 1 FROM pull_requests) AS prs, EXISTS (SELECT 1 FROM bugs) AS bugs", Tuple.of(person));
 
             Future<JsonArray> pulses = WorkSql.rows(ctx, "SELECT mood FROM weekly_pulse WHERE person_id = $1 AND workload >= 4",
                     Tuple.of(person));
@@ -162,9 +170,15 @@ public final class WorkCultureFormulas implements FormulaModule
 
                 sprintInputs(inputs, last3, sprints, sprintFacts, utilization);
 
-                bugInputs(inputs, (JsonObject) bugs.result());
+                JsonObject a = areas.result();
 
-                prInputs(inputs, (JsonObject) prs.result());
+                boolean anyBugs = a == null || a.getBoolean("bugs", true);
+
+                boolean anyPrs = a == null || a.getBoolean("prs", true);
+
+                bugInputs(inputs, anyBugs ? (JsonObject) bugs.result() : null);
+
+                prInputs(inputs, anyPrs ? (JsonObject) prs.result() : null);
 
                 JsonObject sprint = live.result() instanceof JsonObject l ? l : null;
 
@@ -176,11 +190,11 @@ public final class WorkCultureFormulas implements FormulaModule
 
                 extraInputs(inputs, list(extra.result()), training.result() instanceof JsonObject t ? t.getInteger("mentees", 0) : 0);
 
-                JsonObject a = areas.result();
-
                 if (a != null)
                 {
-                    inputs.put("areas_worked_in", raw(a.getInteger("touched")).put("of", a.getInteger("total")));
+                    // no product areas set up: nothing to measure
+                    inputs.put("areas_worked_in", a.getInteger("total", 0) == 0 ? raw(null)
+                            : raw(a.getInteger("touched")).put("of", a.getInteger("total")));
                 }
 
                 List<Double> moods = list(pulses.result()).stream().map(p -> p.getDouble("mood")).toList();
@@ -214,12 +228,6 @@ public final class WorkCultureFormulas implements FormulaModule
 
         inputs.put("logged_vs_estimate", raw(estimates.isEmpty() ? null : Math.round(average(estimates))));
 
-        int done = facts.stream().mapToInt(f -> f.getJsonObject("doneBugs").getInteger("done")).sum();
-
-        int reopened = facts.stream().mapToInt(f -> f.getJsonObject("doneBugs").getInteger("reopened")).sum();
-
-        inputs.put("bugs_fixed_without_reopening", raw(done == 0 ? null : Math.round((1 - reopened / (double) done) * 100)).put("of", done));
-
         List<Double> overloaded = new ArrayList<>();
 
         for (int i = 0; i < last6.size(); i++)
@@ -237,17 +245,49 @@ public final class WorkCultureFormulas implements FormulaModule
         inputs.put("delivery_overloaded_sprints", raw(overloaded.isEmpty() ? null : Math.round(average(overloaded))).put("of", overloaded.size()));
     }
 
-    private static void bugInputs(JsonObject inputs, JsonObject q)
+    /**
+     * The bug parameters from {@code work.bugStats} (the quarter's fixes and tickets); all missing when {@code q}
+     * is null (no bug data at all). {@code open_bugs_own_code} is never measured: no figure depends on who wrote
+     * the code, so it is always not applicable and Outcome Ownership re-normalizes without it.
+     */
+    static void bugInputs(JsonObject inputs, JsonObject q)
     {
-        inputs.put("open_bugs_own_code", raw(q.getInteger("open")).put("high", q.getInteger("high")));
+        inputs.put("open_bugs_own_code", raw(null).put("note", NO_CODE_ATTRIBUTION));
 
-        inputs.put("others_bugs_fixed_proactively", raw(q.getInteger("proactive")));
+        if (q == null)
+        {
+            for (String key : List.of("bugs_fixed_without_reopening", "others_bugs_fixed_proactively", "support_tickets_resolved"))
+            {
+                inputs.put(key, raw(null));
+            }
 
-        inputs.put("support_tickets_resolved", raw(q.getInteger("supResolved", 0)));
+            return;
+        }
+
+        int fixed = q.getInteger("fixedQ", 0);
+
+        int clean = q.getInteger("fixedNoReopen", 0);
+
+        inputs.put("bugs_fixed_without_reopening", raw(fixed == 0 ? null : Math.round(clean * 100.0 / fixed)).put("of", fixed));
+
+        inputs.put("others_bugs_fixed_proactively", raw(q.getInteger("selfPicked")));
+
+        inputs.put("support_tickets_resolved", raw(q.getInteger("supResolvedQ", 0)));
     }
 
+    /** The PR parameters from {@code pr.person}; all missing when {@code pr} is null (no pull requests at all). */
     private static void prInputs(JsonObject inputs, JsonObject pr)
     {
+        if (pr == null)
+        {
+            for (String key : List.of("median_pr_size", "pr_reviews_given", "review_comments_standard"))
+            {
+                inputs.put(key, raw(null));
+            }
+
+            return;
+        }
+
         boolean mine = !pr.getJsonArray("mine", new JsonArray()).isEmpty();
 
         inputs.put("median_pr_size", raw(mine ? Math.round(pr.getDouble("size")) : null));

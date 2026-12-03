@@ -115,10 +115,10 @@ class LiveIntervalHoursTest
 
         JsonObject after = periodWork();
 
-        // the interval load: IV-1's 8 h and IV-2's 6 h summed, not merged (jira-derived-hours design.md decision 9)
-        double logged = before.getDouble("logged") + 8 + 6;
+        // the interval load, weighted (WorkIntervals#effort): IV-1's 2 h and IV-2's 6 h summed, not merged
+        double logged = before.getDouble("logged") + 2 + 6;
 
-        assertEquals(logged, after.getDouble("logged"), 0.001, "seed hours plus 14 interval hours, concurrent issues summed");
+        assertEquals(logged, after.getDouble("logged"), 0.001, "seed hours plus 8 interval hours: IV-1's same-day 8 h window counts the 2 h default, IV-2's 6 h its duration");
         assertEquals(logged / 8, after.getDouble("daysWorked"), 0.001);
         assertEquals((int) Math.round(logged / (after.getInteger("work") * 8.0) * 100), after.getInteger("cover"));
         assertEquals(after.getInteger("cover"), ((Number) get(WorkloadFormulas.UTILIZATION, params())).intValue(),
@@ -126,19 +126,22 @@ class LiveIntervalHoursTest
 
         JsonArray found = (JsonArray) get(EffortFormulas.DETECTED, params());
 
-        assertEquals(8.0, hoursOf(found, "IV-1"), 0.001, "IV-1's own interval hours");
+        assertEquals(2.0, hoursOf(found, "IV-1"), 0.001, "IV-1's own weighted interval hours");
         assertEquals(6.0, hoursOf(found, "IV-2"), 0.001, "IV-2's own interval hours, before the merge with IV-1");
         assertEquals(0.0, hoursOf(found, "IV-3"), 0.001, "IV-3 tracks time in Jira: Priya has no worklog on it");
 
         // the drawer's Logged and Estimate → Logged: no worklog, so the issue's own interval hours
         TestApi.Session admin = RoleMatrix.session(api, RoleMatrix.ADMIN);
 
-        assertEquals(8.0, ok(api.get("/api/v1/work/issues/IV-1", admin)).getDouble("loggedHours"), 0.001);
+        JsonObject iv1 = ok(api.get("/api/v1/work/issues/IV-1", admin));
+
+        assertEquals(2.0, iv1.getDouble("loggedHours"), 0.001);
+        assertEquals("devWindow", iv1.getString("loggedSource"), "no worklogs: the Dev window fallback");
         assertEquals(6.0, ok(api.get("/api/v1/work/issues/IV-2", admin)).getDouble("loggedHours"), 0.001,
                 "IV-2's own hours, not the day merged or summed with IV-1");
 
-        // no Jira estimate: the drawer's Planned is Start → End Time (Dev) in working hours
-        assertEquals(8.0, ok(api.get("/api/v1/work/issues/IV-1", admin)).getDouble("plannedHours"), 0.001);
+        // no Jira estimate: Start and End Time (Dev) on one day spanning more than 6 h plan the single-day default
+        assertEquals(2.0, ok(api.get("/api/v1/work/issues/IV-1", admin)).getDouble("plannedHours"), 0.001);
         assertFalse(ok(api.get("/api/v1/work/issues/IV-2", admin)).getValue("plannedHours") instanceof Number,
                 "IV-2 has no Start Time (Dev): no plan (the empty value, notApplicable)");
     }

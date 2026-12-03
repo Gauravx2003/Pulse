@@ -103,7 +103,7 @@ public final class CoreFormulas implements FormulaModule
             return new JsonObject()
                     .put("today", cal.today().toString())
                     .put("activeSprint", active == null ? null : active.getString("key"))
-                    .put("sprints", cal.sprints())
+                    .put("sprints", cal.allSprints())
                     .put("months", cal.months(PERIOD_MONTHS))
                     .put("releases", cal.releases());
         });
@@ -188,6 +188,13 @@ public final class CoreFormulas implements FormulaModule
                         }
                     }
 
+                    // a 360° never rates Discipline (its score is the Discipline score, CultureScore#score), so a
+                    // published cycle has no Discipline row: only the 10 rated values need one
+                    if (rating == null && CultureParameters.DISCIPLINE.equals(value))
+                    {
+                        rating = 0;
+                    }
+
                     if (rating == null)
                     {
                         return null;
@@ -266,8 +273,9 @@ public final class CoreFormulas implements FormulaModule
             Future<Object> culture = ctx.get("core.culture", params);
             Future<Object> okr = ctx.optional("work.okrPillar", params);
             Future<Object> training = ctx.get("core.training", new JsonObject().put("person", params.getString("person")));
+            Future<Object> quality = ctx.optional("work.qualityPillar", params);
 
-            return Future.all(seeded, culture, okr, training).map(all ->
+            return Future.all(seeded, culture, okr, training, quality).map(all ->
             {
                 if (seeded.result() == null || culture.result() == null)
                 {
@@ -279,7 +287,8 @@ public final class CoreFormulas implements FormulaModule
                 return PerformanceIndex.pillars(seeded.result(), (JsonArray) culture.result(),
                         rules.getJsonArray("vw", new JsonArray()),
                         okr.result() instanceof Number n ? n.doubleValue() : null,
-                        training.result() instanceof JsonObject t ? t : null);
+                        training.result() instanceof JsonObject t ? t : null,
+                        quality.result() instanceof JsonObject fromBugs ? fromBugs.getDouble("score") : null);
             });
         });
     }

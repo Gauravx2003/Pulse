@@ -54,6 +54,12 @@ import java.util.UUID;
  * <p>A run is also a full read when the connector's {@link LiveConnector#mappingVersion} is newer than the
  * version stored for the tool (V192): rows the tool has not changed since the cursor would otherwise keep
  * the old mapping. A successful full read records the connector's version.
+ *
+ * <p>A full read is resumable (V195, change jira-future-sprints): when the connector puts a {@code cursor} on a
+ * page batch (its records come oldest first, so every record before the cursor is stored), the cursor is saved
+ * with the mapping version after that page is ingested. A full read that fails keeps it, and the next full read
+ * of the same version reads from it instead of from the start; it then counts as the full read it continues
+ * (the version is recorded on success). Any successful run, and a cursor reset, clears it.
  */
 public final class LiveSyncService
 {
@@ -123,7 +129,11 @@ public final class LiveSyncService
                 // everything once instead of only what changed since the cursor
                 boolean remap = locked.getInteger("mappingVersion", 1) < connector.mappingVersion();
 
-                return locked(connector, config, locked.getString("cursor"), full || remap, triggeredBy, trigger, store, state)
+                // a full read that stopped part-way continues from its last stored page, when read with this mapping
+                String resume = (full || remap) && Integer.valueOf(connector.mappingVersion()).equals(locked.getInteger("fullCursorVersion"))
+                        ? locked.getString("fullCursor") : null;
+
+                return locked(connector, config, locked.getString("cursor"), full || remap, resume, triggeredBy, trigger, store, state)
                         .recover(err -> state.fail(tool, ERROR).transform(v -> Future.failedFuture(err)));
             });
         });
@@ -141,7 +151,7 @@ public final class LiveSyncService
      * {@code cursor} is the stored one: the read starts from it unless {@code full}, and the cursor
      * update is conditional on it either way.
      */
-    private Future<JsonObject> locked(LiveConnector connector, JsonObject config, String cursor, boolean full,
+    private Future<JsonObject> locked(LiveConnector connector, JsonObject config, String cursor, boolean full, String resume,
                                       UUID triggeredBy, String trigger, ConnectionStore store, SyncStateRepository state)
     {
         String tool = connector.tool();
@@ -154,9 +164,14 @@ public final class LiveSyncService
         {
             UUID id = UUID.fromString(entry.getString("id"));
 
-            String since = full ? null : cursor;
+            String since = full ? resume : cursor;
 
-            return read(connector, config, since, store, state, entities).transform(ar ->
+            if (full && resume != null)
+            {
+                log.info("Live sync of {} resumes its full read from {}", tool, resume);
+            }
+
+            return read(connector, config, since, full, store, state, entities).transform(ar ->
             {
                 JsonObject counts = counts(connector, entities);
 
@@ -171,7 +186,7 @@ public final class LiveSyncService
                     // a read from no cursor saw every record, so every stored row now has the current mapping
                     return logs.finish(id, "success", counts, summary(entities))
                             .compose(row -> state.succeed(tool, next, cursor)
-                                    .compose(v -> since == null ? state.mapped(tool, connector.mappingVersion())
+                                    .compose(v -> since == null || full ? state.mapped(tool, connector.mappingVersion())
                                             : Future.<Void>succeededFuture())
                                     .map(row));
                 }
@@ -201,7 +216,7 @@ public final class LiveSyncService
      * Decrypts the secret, builds the context and reads every page from {@code since} (null: everything);
      * closes the context afterwards.
      */
-    private Future<JsonObject> read(LiveConnector connector, JsonObject config, String since, ConnectionStore store,
+    private Future<JsonObject> read(LiveConnector connector, JsonObject config, String since, boolean full, ConnectionStore store,
                                     SyncStateRepository state, JsonObject entities)
     {
         String tool = connector.tool();
@@ -225,7 +240,7 @@ public final class LiveSyncService
 
             try
             {
-                pages = connector.fetchPages(live, since, page -> ingest(connector, page, state, entities));
+                pages = connector.fetchPages(live, since, page -> ingest(connector, page, state, entities, full));
             }
             catch (RuntimeException e)
             {
@@ -243,10 +258,11 @@ public final class LiveSyncService
 
     /**
      * Ingests one page in its own transaction, under the connector's source whatever the page says, so
-     * a live run can never write seed rows. Adds the page's counts to {@code entities}.
+     * a live run can never write seed rows. Adds the page's counts to {@code entities}. In a full read, the
+     * page's {@code cursor} (when it has one) is then saved as the read's progress.
      */
     private Future<Void> ingest(LiveConnector connector, JsonObject page, SyncStateRepository state,
-                                JsonObject entities)
+                                JsonObject entities, boolean full)
     {
         if (page == null)
         {
@@ -260,7 +276,11 @@ public final class LiveSyncService
                 {
                     add(entities, result.getJsonObject("entities", new JsonObject()));
 
-                    return state.touch(connector.tool());
+                    String progress = page.getValue("cursor") instanceof String c && !c.isBlank() ? c : null;
+
+                    return full && progress != null
+                            ? state.touch(connector.tool()).compose(v -> state.progress(connector.tool(), progress, connector.mappingVersion()))
+                            : state.touch(connector.tool());
                 });
     }
 

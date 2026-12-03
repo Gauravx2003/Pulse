@@ -1,8 +1,8 @@
 <template>
   <div class="pl-period">
-    <div v-if="kinds.length > 1" class="pl-tabs" role="group" :aria-label="`${label} type`">
+    <div v-if="shownKinds.length > 1" class="pl-tabs" role="group" :aria-label="`${label} type`">
       <button
-        v-for="k in kinds"
+        v-for="k in shownKinds"
         :key="k"
         type="button"
         class="pl-tab"
@@ -45,6 +45,18 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:modelValue']);
+
+// a kind with no periods at all (e.g. no releases when Jira versions are not used) gets no button; while the
+// periods load every kind shows, so the buttons do not jump
+const shownKinds = computed(() => {
+  if (!props.periods) {
+    return props.kinds;
+  }
+
+  const offered = props.kinds.filter((k) => (props.periods[`${k}s`] ?? []).length > 0 || k === kindOf(props.modelValue));
+
+  return offered.length ? offered : props.kinds.slice(0, 1);
+});
 
 const kind = computed(() => {
   const k = kindOf(props.modelValue);

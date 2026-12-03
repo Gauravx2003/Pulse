@@ -28,9 +28,15 @@ import java.util.UUID;
  * <ul>
  *   <li>{@code work.teamLive {people}}: the active sprint's KPIs, rebalance suggestion, heatmap and
  *       people table, plus {@code unassigned}, the sprint's live issues that count for no person
- *       ({@link TeamViews#unassigned}, in the team's open issues); null without an active sprint;</li>
+ *       ({@link TeamViews#unassigned}, in the team's open issues), and {@code staleIssues}, the open issues the
+ *       Stale issues KPI counts ({@link TeamViews#staleIssues}); null without an active sprint;</li>
  *   <li>{@code work.teamPeriod {people, period}}: a closed sprint, a month or a release: KPIs, people
- *       table, the release card and team utilization by sprint.</li>
+ *       table, the release card and team utilization by sprint. For a sprint that has not started
+ *       ({@link PeriodCalendar#isPlanned}) each person's utilization is their planned load
+ *       ({@link WorkloadFormulas#PLANNED_LOAD}), the KPIs carry {@code planned: true} and the team's planned load,
+ *       and {@code unassigned} lists the sprint's issues that count for no person;</li>
+ *   <li>{@code work.sprintUnassigned {period}}: {@link TeamViews#unassigned} of a sprint's live issues that count
+ *       for no person: no Jira assignee, or one not linked to a person yet (bots never count).</li>
  * </ul>
  */
 public final class TeamFormulas implements FormulaModule
@@ -39,6 +45,8 @@ public final class TeamFormulas implements FormulaModule
     public static final String TEAM_LIVE = "work.teamLive";
 
     public static final String TEAM_PERIOD = "work.teamPeriod";
+
+    public static final String SPRINT_UNASSIGNED = "work.sprintUnassigned";
 
     /**
      * Skills matrix changed (Road map, task 15.2): drops the rebalance match.
@@ -66,7 +74,8 @@ public final class TeamFormulas implements FormulaModule
 
         return List.of(
                 Formula.of(TEAM_LIVE, Set.of("people"), topics, WorkloadFormulas.safe(TeamFormulas::teamLive)),
-                Formula.of(TEAM_PERIOD, Set.of("people", "period"), topics, WorkloadFormulas.safe(TeamFormulas::teamPeriod)));
+                Formula.of(TEAM_PERIOD, Set.of("people", "period"), topics, WorkloadFormulas.safe(TeamFormulas::teamPeriod)),
+                Formula.of(SPRINT_UNASSIGNED, Set.of("period"), topics, WorkloadFormulas.safe(TeamFormulas::sprintUnassigned)));
     }
 
     // ------------------------------------------------------------------ live sprint
@@ -132,14 +141,7 @@ public final class TeamFormulas implements FormulaModule
             everything.addAll(index);
 
             // live issues of the sprint that count for no person: an unlinked or missing Jira assignee (not a bot)
-            Future<JsonArray> unassigned = WorkSql.rows(ctx, """
-                    SELECT i.key, i.summary, i.status, i.story_points AS "storyPoints", i.estimate_hours AS "estimateHours",
-                           i.spent_hours AS "spentHours", i.remaining_hours AS "remainingHours", i.html_url AS "htmlUrl"
-                    FROM issues_with_assignee i
-                    JOIN sprints s ON s.id = i.sprint_id
-                    LEFT JOIN external_accounts a ON a.tool = i.source AND a.tool_account_id = i.assignee_account_id
-                    WHERE s.key = $1 AND i.source <> 'seed' AND i.assignee_id IS NULL AND NOT coalesce(a.is_bot, false)""",
-                    Tuple.of(sprint.getString("key").substring(2)));
+            Future<Object> unassigned = ctx.get(SPRINT_UNASSIGNED, new JsonObject().put("period", sprint.getString("key")));
 
             everything.add(unassigned);
 
@@ -147,7 +149,7 @@ public final class TeamFormulas implements FormulaModule
             {
                 JsonObject rules = ctx.rules();
 
-                JsonObject loose = TeamViews.unassigned(WorkloadFormulas.list(unassigned.result()));
+                JsonObject loose = (JsonObject) unassigned.result();
 
                 List<JsonObject> rows = new ArrayList<>();
 
@@ -156,6 +158,8 @@ public final class TeamFormulas implements FormulaModule
                 Map<String, JsonObject> heatRows = new HashMap<>();
 
                 Map<String, JsonObject> extras = new HashMap<>();
+
+                List<JsonObject> staleIssues = new ArrayList<>();
 
                 for (int i = 0; i < ids.size(); i++)
                 {
@@ -172,6 +176,14 @@ public final class TeamFormulas implements FormulaModule
 
                     boolean onPlan = object(onboarding.get(i).result()) != null;
 
+                    JsonObject list = object(issues.get(i).result());
+
+                    // the table's Stale column counts only the Stale flag (Overdue has its own column); the row's
+                    // "stale" stays the wider signal list the Stale issues KPI, its drawer and the alert count
+                    int staleFlagged = (int) (list == null ? new JsonArray() : list.getJsonArray("items", new JsonArray())).stream()
+                            .filter(item -> Workload.hasFlag((JsonObject) item, "Stale"))
+                            .count();
+
                     rows.add(person.copy()
                             .put("util", metrics.getValue("util"))
                             .put("work", metrics.getValue("work"))
@@ -179,11 +191,11 @@ public final class TeamFormulas implements FormulaModule
                             .put("band", metrics.getValue("band"))
                             .put("open", metrics.getJsonArray("open", new JsonArray()).size())
                             .put("stale", metrics.getJsonArray("stale", new JsonArray()).size())
+                            .put("overdue", metrics.getJsonArray("overdue", new JsonArray()).size())
+                            .put("staleFlagged", staleFlagged)
                             .put("onboarding", onPlan));
 
                     List<JsonObject> waiting = new ArrayList<>();
-
-                    JsonObject list = object(issues.get(i).result());
 
                     for (Object item : list == null ? new JsonArray() : list.getJsonArray("items", new JsonArray()))
                     {
@@ -200,6 +212,9 @@ public final class TeamFormulas implements FormulaModule
                     }
 
                     toDo.put(id, waiting);
+
+                    staleIssues.addAll(TeamViews.staleIssues(person, metrics.getJsonArray("stale", new JsonArray()),
+                            list == null ? new JsonArray() : list.getJsonArray("items", new JsonArray())));
 
                     JsonObject row = object(heat.get(i).result());
 
@@ -236,12 +251,14 @@ public final class TeamFormulas implements FormulaModule
                             .put("title", row.getString("title"))
                             .put("level", row.getString("level"))
                             .put("open", row.getInteger("open"))
-                            .put("stale", row.getInteger("stale"))
+                            .put("stale", row.getInteger("staleFlagged"))
+                            .put("overdue", row.getInteger("overdue"))
                             .put("work", row.getValue("work"))
                             .put("capacity", row.getValue("cap"))
                             .put("utilization", row.getValue("util"))
                             .put("band", row.getValue("band"))
                             .put("onboarding", row.getBoolean("onboarding"))
+                            .put("forecast", heatRows.containsKey(id) ? heatRows.get(id).getValue("forecast") : null)
                             .mergeIn(extras.get(id)));
 
                     JsonObject cells = heatRows.get(id);
@@ -258,7 +275,8 @@ public final class TeamFormulas implements FormulaModule
                                 .put("name", row.getString("name"))
                                 .put("cells", cells.getJsonArray("cells"))
                                 .put("now", cells.getValue("now"))
-                                .put("onboarding", cells.getBoolean("onboarding")));
+                                .put("onboarding", cells.getBoolean("onboarding"))
+                                .put("forecast", cells.getValue("forecast")));
                     }
                 }
 
@@ -266,6 +284,7 @@ public final class TeamFormulas implements FormulaModule
                         .put("sprint", sprint.getString("key"))
                         .put("kpis", TeamViews.liveKpis(rows, rules, loose.getInteger("open")))
                         .put("unassigned", loose)
+                        .put("staleIssues", new JsonObject().put("items", TeamViews.byIdle(staleIssues)))
                         .put("suggestion", TeamViews.rebalance(rows, toDo, TeamViews::skillsMatch, rules))
                         .put("heatmap", new JsonObject()
                                 .put("days", days)
@@ -273,6 +292,32 @@ public final class TeamFormulas implements FormulaModule
                                 .put("rows", heatmap))
                         .put("people", table);
             });
+        });
+    }
+
+    /**
+     * {@code work.sprintUnassigned {period}}: the sprint's live issues that count for no person, as
+     * {@link TeamViews#unassigned}; an empty one for a period that is not a sprint.
+     */
+    private static Future<Object> sprintUnassigned(CalcContext ctx, JsonObject params)
+    {
+        return WorkloadFormulas.period(ctx, params).compose(period ->
+        {
+            if (!PeriodCalendar.SPRINT.equals(period.getString("kind")))
+            {
+                return Future.succeededFuture((Object) TeamViews.unassigned(List.of()));
+            }
+
+            return WorkSql.rows(ctx, """
+                    SELECT i.key, i.summary, i.status, i.status_name AS "statusName", i.waiting,
+                           i.story_points AS "storyPoints", i.estimate_hours AS "estimateHours",
+                           i.spent_hours AS "spentHours", i.remaining_hours AS "remainingHours", i.html_url AS "htmlUrl"
+                    FROM issues_with_assignee i
+                    JOIN sprints s ON s.id = i.sprint_id
+                    LEFT JOIN external_accounts a ON a.tool = i.source AND a.tool_account_id = i.assignee_account_id
+                    WHERE s.key = $1 AND i.source <> 'seed' AND i.assignee_id IS NULL AND NOT coalesce(a.is_bot, false)""",
+                    Tuple.of(period.getString("key").substring(2)))
+                    .map(rows -> (Object) TeamViews.unassigned(WorkloadFormulas.list(rows)));
         });
     }
 
@@ -296,6 +341,8 @@ public final class TeamFormulas implements FormulaModule
 
             String key = p.getString("key");
 
+            boolean planned = PeriodCalendar.isPlanned(p);
+
             LocalDate end = LocalDate.parse(p.getString("to"));
 
             List<JsonObject> members = new ArrayList<>();
@@ -318,10 +365,15 @@ public final class TeamFormulas implements FormulaModule
 
             List<Future<Object>> issues = new ArrayList<>();
 
-            // the daily heatmap of a closed sprint or a month (a release spans too many days to read)
-            boolean daily = !PeriodCalendar.RELEASE.equals(p.getString("kind"));
+            // the daily heatmap of a closed sprint or a month (a release spans too many days to read; a planned
+            // sprint has no logged day yet)
+            boolean daily = !PeriodCalendar.RELEASE.equals(p.getString("kind")) && !planned;
+
+            List<Future<Object>> loads = new ArrayList<>();
 
             List<Future<JsonArray>> facts = new ArrayList<>();
+
+            List<Future<JsonObject>> dayIssues = new ArrayList<>();
 
             for (JsonObject member : members)
             {
@@ -330,12 +382,21 @@ public final class TeamFormulas implements FormulaModule
                 facts.add(daily ? WorkloadFormulas.dayFacts(ctx, UUID.fromString(member.getString("id")), p)
                         : Future.succeededFuture(new JsonArray()));
 
+                dayIssues.add(daily ? periodDayIssues(ctx, UUID.fromString(member.getString("id")), p)
+                        : Future.succeededFuture(new JsonObject()));
+
                 metrics.add(ctx.get(WorkloadFormulas.SPRINT_METRICS, withPeriod));
 
                 utils.add(ctx.get(WorkloadFormulas.UTILIZATION, withPeriod));
 
                 issues.add(ctx.get(WorkViewFormulas.PERIOD_ISSUES, withPeriod));
+
+                loads.add(planned ? ctx.get(WorkloadFormulas.PLANNED_LOAD, withPeriod) : Future.succeededFuture(null));
             }
+
+            Future<Object> unassigned = planned
+                    ? ctx.get(SPRINT_UNASSIGNED, new JsonObject().put("period", key))
+                    : Future.succeededFuture(null);
 
             List<JsonObject> sprints = WorkViewFormulas.sprintsOf(p, calendar.result().sprints(), releases.result()).reversed();
 
@@ -353,9 +414,15 @@ public final class TeamFormulas implements FormulaModule
 
             everything.addAll(facts);
 
+            everything.addAll(dayIssues);
+
             everything.add(chart);
 
             everything.add(release);
+
+            everything.addAll(loads);
+
+            everything.add(unassigned);
 
             return Future.all(everything).map(done ->
             {
@@ -377,6 +444,8 @@ public final class TeamFormulas implements FormulaModule
 
                     Double util = number(utils.get(i).result());
 
+                    JsonObject load = object(loads.get(i).result());
+
                     String joinedOn = member.getString("joinedOn");
 
                     boolean newJoiner = joinedOn != null
@@ -388,7 +457,7 @@ public final class TeamFormulas implements FormulaModule
                             .put("com", m == null ? null : m.getValue("com"))
                             .put("dsp", m == null ? null : m.getValue("dsp"))
                             .put("commit", m == null ? null : m.getValue("commit"))
-                            .put("unit", m == null ? SprintMetrics.POINTS : m.getString("unit", SprintMetrics.POINTS))
+                            .put("unit", unitOf(m))
                             .put("comSp", m == null ? null : m.getValue("comSp"))
                             .put("dspSp", m == null ? null : m.getValue("dspSp"))
                             .put("issuesCommitted", m == null ? null : m.getValue("issues"))
@@ -399,16 +468,35 @@ public final class TeamFormulas implements FormulaModule
                             .put("logged", m == null ? null : m.getValue("logged"))
                             .put("work", m == null ? null : m.getValue("work"))
                             .put("util", util == null ? 0.0 : util)
-                            .put("newJoiner", newJoiner));
+                            .put("newJoiner", newJoiner)
+                            .put("open", load == null ? null : load.getJsonArray("open", new JsonArray()).size())
+                            .put("planWork", load == null ? null : load.getValue("work"))
+                            .put("cap", load == null ? null : load.getValue("cap")));
                 }
 
                 JsonObject kpis = TeamViews.closedKpis(rows, rules);
 
+                JsonObject loose = object(unassigned.result());
+
+                if (planned)
+                {
+                    kpis.mergeIn(TeamViews.plannedKpis(rows, rules, loose == null ? 0 : loose.getInteger("open", 0)));
+                }
+
                 JsonArray table = new JsonArray();
+
+                Map<String, Integer> index = new HashMap<>();
+
+                for (int i = 0; i < members.size(); i++)
+                {
+                    index.put(members.get(i).getString("id"), i);
+                }
 
                 for (JsonObject row : TeamViews.byUtilization(rows))
                 {
                     int util = (int) Math.round(row.getDouble("util"));
+
+                    int at = index.get(row.getString("id"));
 
                     table.add(new JsonObject()
                             .put("id", row.getString("id"))
@@ -428,6 +516,23 @@ public final class TeamFormulas implements FormulaModule
                             .put("utilization", util)
                             .put("band", Workload.band(util, rules))
                             .put("newJoiner", row.getBoolean("newJoiner")));
+
+                    if (!planned)
+                    {
+                        // the calculation behind Utilization: the figures shown, today's, and the issues behind them
+                        table.getJsonObject(table.size() - 1).put("breakdown", TeamViews.periodBreakdown(
+                                new JsonObject().put("logged", row.getValue("logged")).put("work", row.getValue("work"))
+                                        .put("cover", util),
+                                facts.get(at).result(), dayIssues.get(at).result(), ctx.today(), rules));
+                    }
+
+                    if (planned)
+                    {
+                        table.getJsonObject(table.size() - 1)
+                                .put("open", row.getValue("open"))
+                                .put("work", row.getValue("planWork"))
+                                .put("capacity", row.getValue("cap"));
+                    }
                 }
 
                 JsonArray heatRows = new JsonArray();
@@ -436,17 +541,12 @@ public final class TeamFormulas implements FormulaModule
 
                 if (daily)
                 {
-                    Map<String, Integer> index = new HashMap<>();
-
-                    for (int i = 0; i < members.size(); i++)
-                    {
-                        index.put(members.get(i).getString("id"), i);
-                    }
-
                     for (JsonObject row : TeamViews.byUtilization(rows))
                     {
-                        JsonArray cells = TeamViews.periodHeatmapRow(facts.get(index.get(row.getString("id"))).result(),
-                                ctx.today(), rules);
+                        int at = index.get(row.getString("id"));
+
+                        JsonArray cells = TeamViews.withDayBreakdown(TeamViews.periodHeatmapRow(facts.get(at).result(), ctx.today(), rules),
+                                facts.get(at).result(), dayIssues.get(at).result(), rules);
 
                         if (heatDays.isEmpty())
                         {
@@ -458,6 +558,8 @@ public final class TeamFormulas implements FormulaModule
                                 .put("name", row.getString("name"))
                                 .put("cells", cells)
                                 .put("now", (int) Math.round(row.getDouble("util")))
+                                // Avg: the mean of the working-day cells shown, not the period utilization (People table)
+                                .put("avg", TeamViews.heatmapAverage(cells))
                                 .put("onboarding", false));
                     }
                 }
@@ -477,6 +579,8 @@ public final class TeamFormulas implements FormulaModule
 
                 return (Object) new JsonObject()
                         .put("kpis", kpis)
+                        .put("planned", planned)
+                        .put("unassigned", planned ? loose : null)
                         .put("people", table)
                         .put("release", card)
                         .put("sprints", chart.result())
@@ -498,7 +602,7 @@ public final class TeamFormulas implements FormulaModule
 
         for (JsonObject sprint : sprints)
         {
-            boolean live = sprint.getBoolean("live", false);
+            boolean live = sprint.getBoolean("active", false);
 
             for (JsonObject member : members)
             {
@@ -520,7 +624,7 @@ public final class TeamFormulas implements FormulaModule
 
             for (JsonObject sprint : sprints)
             {
-                boolean live = sprint.getBoolean("live", false);
+                boolean live = sprint.getBoolean("active", false);
 
                 List<Double> liveUtils = new ArrayList<>();
 
@@ -566,6 +670,22 @@ public final class TeamFormulas implements FormulaModule
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * The issues behind each day of a closed sprint or a month up to yesterday ({@link WorkloadFormulas#dayIssues}),
+     * for the heatmap breakdown; none for a period that starts today or later.
+     */
+    private static Future<JsonObject> periodDayIssues(CalcContext ctx, UUID person, JsonObject period)
+    {
+        LocalDate from = LocalDate.parse(period.getString("from"));
+
+        LocalDate to = LocalDate.parse(period.getString("to"));
+
+        LocalDate last = to.isBefore(ctx.today()) ? to : ctx.today();
+
+        return last.isBefore(from) ? Future.succeededFuture(new JsonObject())
+                : WorkloadFormulas.days(ctx, person).compose(days -> WorkloadFormulas.dayIssues(ctx, person, from, last, days));
+    }
 
     /**
      * {@code people}: comma-separated person ids, none for an empty team; duplicates are dropped.
@@ -643,5 +763,26 @@ public final class TeamFormulas implements FormulaModule
     private static Double number(Object value)
     {
         return value instanceof Number n ? n.doubleValue() : null;
+    }
+
+    /**
+     * The unit of a person's sprint metrics: theirs, or, for a period frozen before the metrics carried one, story
+     * points only when some were committed (no story points committed reads in issues, as {@link SprintMetrics} does).
+     */
+    static String unitOf(JsonObject m)
+    {
+        if (m == null)
+        {
+            return SprintMetrics.ISSUES;
+        }
+
+        String unit = m.getString("unit");
+
+        if (unit != null)
+        {
+            return unit;
+        }
+
+        return m.getValue("com") instanceof Number n && n.doubleValue() > 0 ? SprintMetrics.POINTS : SprintMetrics.ISSUES;
     }
 }

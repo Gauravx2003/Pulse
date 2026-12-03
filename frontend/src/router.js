@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import ScreenFallback from './shell/ScreenFallback.vue';
+import SetPasswordView from './shell/SetPasswordView.vue';
 import SignInView from './shell/SignInView.vue';
 import { loadSession, session } from './shell/session.js';
 
@@ -29,6 +30,9 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/sign-in', name: 'sign-in', component: SignInView, meta: { public: true, bare: true } },
+    // the invite (and reset) link: /set-password#token=…, open to anyone holding the link
+    { path: '/set-password', name: 'set-password', component: SetPasswordView, meta: { public: true, bare: true } },
+    { path: '/reset-password', name: 'reset-password', component: SetPasswordView, meta: { public: true, bare: true } },
     { path: '/', name: 'home', component: ScreenFallback },
     ...modules.flatMap((m) => m.routes.map((r) => ({ ...r, meta: { ...r.meta, module: m.id } }))),
     // screen-map screens no module serves yet, and unknown addresses (src/shell/ScreenFallback.vue)

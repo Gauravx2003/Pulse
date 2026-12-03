@@ -17,7 +17,8 @@ import io.vertx.sqlclient.Tuple;
 public final class SyncStateRepository extends BaseRepository
 {
     private static final String COLUMNS = "tool, cursor, last_run_at AS \"lastRunAt\", status, "
-            + "last_error_code AS \"lastErrorCode\", mapping_version AS \"mappingVersion\"";
+            + "last_error_code AS \"lastErrorCode\", mapping_version AS \"mappingVersion\", "
+            + "full_cursor AS \"fullCursor\", full_cursor_version AS \"fullCursorVersion\"";
 
     public SyncStateRepository(SqlExecutor sql)
     {
@@ -56,7 +57,18 @@ public final class SyncStateRepository extends BaseRepository
     {
         return execute("UPDATE sync_state SET status = 'succeeded', "
                 + "cursor = CASE WHEN cursor IS NOT DISTINCT FROM $3 THEN COALESCE($2, cursor) ELSE cursor END, "
-                + "last_error_code = NULL WHERE tool = $1", Tuple.of(tool, cursor, from)).mapEmpty();
+                + "last_error_code = NULL, full_cursor = NULL, full_cursor_version = NULL WHERE tool = $1",
+                Tuple.of(tool, cursor, from)).mapEmpty();
+    }
+
+    /**
+     * Saves how far a full read got (V195): the cursor of its last stored page and the mapping version it reads
+     * with, so the next full read of that version resumes there. Only while this run holds the lock.
+     */
+    public Future<Void> progress(String tool, String cursor, int version)
+    {
+        return execute("UPDATE sync_state SET full_cursor = $2, full_cursor_version = $3 WHERE tool = $1 AND status = 'running'",
+                Tuple.of(tool, cursor, version)).mapEmpty();
     }
 
     /**
@@ -75,7 +87,8 @@ public final class SyncStateRepository extends BaseRepository
      */
     public Future<Boolean> resetCursor(String tool)
     {
-        return execute("UPDATE sync_state SET cursor = NULL WHERE tool = $1 AND cursor IS NOT NULL", Tuple.of(tool))
+        return execute("UPDATE sync_state SET cursor = NULL, full_cursor = NULL, full_cursor_version = NULL "
+                + "WHERE tool = $1 AND (cursor IS NOT NULL OR full_cursor IS NOT NULL)", Tuple.of(tool))
                 .map(n -> n > 0);
     }
 

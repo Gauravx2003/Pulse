@@ -197,8 +197,10 @@ class LinkThenReadTest
 
                 assertShown(live.getValue("util"), overview.getValue("utilization"), who + " utilization on Overview");
                 assertShown(live.getValue("util"), row.getValue("utilization"), who + " utilization on Team utilization");
-                assertEquals(stale, overview.getInteger("stale"), who + " stale on Overview");
-                assertEquals(stale, row.getInteger("stale"), who + " stale on Team utilization");
+                assertEquals(flaggedCount(items.getJsonArray("items"), "Stale"), overview.getInteger("stale"),
+                        who + " No update > N days on Overview counts only the Stale flag");
+                assertEquals(flaggedCount(items.getJsonArray("items"), "Stale"), row.getInteger("stale"),
+                        who + " Stale column on Team utilization counts only the Stale flag");
                 assertEquals(new TreeSet<>(live.getJsonArray("stale").getList()), staleKeys(items.getJsonArray("items")),
                         who + " stale issues on Work items");
                 assertEquals(Oracle.display(discipline.getDouble("score"), 1), Oracle.display((Number) row.getValue("discipline"), 1),
@@ -293,6 +295,18 @@ class LinkThenReadTest
     }
 
     /** The keys of the listed issues flagged Stale, Overdue or Not started (as FullOracleTest). */
+    private static int flaggedCount(JsonArray items, String label)
+    {
+        int out = 0;
+
+        for (Object o : items)
+        {
+            out += flagged((JsonObject) o, label) ? 1 : 0;
+        }
+
+        return out;
+    }
+
     private static Set<Object> staleKeys(JsonArray items)
     {
         Set<Object> out = new TreeSet<>();

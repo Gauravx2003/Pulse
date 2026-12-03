@@ -1,0 +1,51 @@
+{
+  "maxResults": 50,
+  "startAt": 0,
+  "isLast": true,
+  "values": [
+    {
+      "id": 146,
+      "self": "http://jira.example.local:8080/rest/agile/1.0/sprint/146",
+      "state": "closed",
+      "name": "SprintRelease 10.0.2",
+      "startDate": "2026-11-09T10:00:00.000+05:30",
+      "endDate": "2026-11-20T19:00:00.000+05:30",
+      "completeDate": "2026-11-20T19:30:00.000+05:30",
+      "originBoardId": 1,
+      "goal": ""
+    },
+    {
+      "id": 147,
+      "self": "http://jira.example.local:8080/rest/agile/1.0/sprint/147",
+      "state": "active",
+      "name": "SprintRelease 10.0.3.1",
+      "startDate": "2026-11-23T10:00:00.000+05:30",
+      "endDate": "2026-12-04T19:00:00.000+05:30",
+      "originBoardId": 1,
+      "goal": "SprintRelease 10.0.3.1"
+    },
+    {
+      "id": 148,
+      "self": "http://jira.example.local:8080/rest/agile/1.0/sprint/148",
+      "state": "future",
+      "name": "SprintRelease 10.0.4",
+      "originBoardId": 1,
+      "goal": "SprintRelease 10.0.4"
+    },
+    {
+      "id": 150,
+      "self": "http://jira.example.local:8080/rest/agile/1.0/sprint/150",
+      "state": "future",
+      "name": "ObserveOps 10.0.3",
+      "originBoardId": 1,
+      "goal": "ObserveOps 10.0.3"
+    },
+    {
+      "id": 151,
+      "self": "http://jira.example.local:8080/rest/agile/1.0/sprint/151",
+      "state": "future",
+      "name": "ObserveOps 8.2.10",
+      "originBoardId": 1
+    }
+  ]
+}

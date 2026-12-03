@@ -168,8 +168,10 @@ final class ActionCenterInsights
     }
 
     /**
-     * {@code {sprint: {key, name, from, end}, people: [...], total: {focusDays, suggestedPoints}}}; new
-     * joiners have no suggestion and are left out of the team's points.
+     * {@code {sprint: {key, name, from, end}, people: [...], unit, total: {focusDays, focusHours, suggestedPoints,
+     * suggestedIssues}}}; new joiners have no suggestion and are left out of the team's points and issues. {@code unit}
+     * is {@code SP} while anyone in the team finished story points in the last sprints, else {@code hours}: a Jira
+     * without story points plans by focus hours and the issues they hold, never by an empty SP count.
      */
     Future<JsonObject> capacity(JsonObject user)
     {
@@ -189,7 +191,13 @@ final class ActionCenterInsights
 
                 double focus = 0;
 
+                double hours = 0;
+
                 long points = 0;
+
+                long issues = 0;
+
+                boolean storyPoints = false;
 
                 for (int i = 0; i < people.size(); i++)
                 {
@@ -202,9 +210,18 @@ final class ActionCenterInsights
 
                     focus += row.getDouble("focusDays");
 
+                    hours += row.getDouble("focusHours", 0.0);
+
+                    storyPoints |= row.getDouble("velocity", 0.0) > 0;
+
                     if (row.getValue("suggestedPoints") instanceof Number n)
                     {
                         points += n.longValue();
+                    }
+
+                    if (row.getValue("suggestedIssues") instanceof Number n)
+                    {
+                        issues += n.longValue();
                     }
 
                     out.add(row.copy().put("id", p.getString("id")).put("name", p.getString("name")));
@@ -213,9 +230,12 @@ final class ActionCenterInsights
                 return new JsonObject()
                         .put("sprint", sprint.result())
                         .put("people", out)
+                        .put("unit", storyPoints ? "SP" : "hours")
                         .put("total", new JsonObject()
                                 .put("focusDays", Math.round(focus * 10) / 10.0)
-                                .put("suggestedPoints", points));
+                                .put("focusHours", Math.round(hours * 10) / 10.0)
+                                .put("suggestedPoints", points)
+                                .put("suggestedIssues", issues));
             });
         });
     }

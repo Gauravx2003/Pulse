@@ -5,8 +5,7 @@ import { DEMO, expectNoHorizontalScroll, signIn } from './helpers.js';
  * Task 2.2 (change jira-sprint-names): the screens show a sprint's name where they name a sprint, as the
  * server labels it (the Jira name, else "Sprint N"). The seed has no named sprint, so the API answers are
  * stubbed as for a live sprint with a long Jira name: the active sprint S43 is renamed in the period list,
- * on Work items rows (`sprintName`), on the release cards (`sprintNames`) and on the Action Center forecast
- * (`sprintName`). Keys stay as they are. At phone width the period control stays within the page.
+ * on Work items rows (`sprintName`) and on the release cards (`sprintNames`). Keys stay as they are. At phone width the period control stays within the page.
  */
 const LONG = 'Atlas 2.4.1 — Collector platform hardening and trap pipeline rework';
 
@@ -92,13 +91,8 @@ test('Priya sees the long name in the period control, the release card and Work 
   await expectNoHorizontalScroll(page);
 });
 
-test('Rahul sees the long name on the team release card and the Action Center forecast', async ({ page }) => {
+test('Rahul sees the long name on the team release card', async ({ page }) => {
   await signIn(page, DEMO.manager);
-  await page.goto('/actions');
-
-  await expect(card(page, `${LONG} forecast`)).toBeVisible();
-  await expectNoHorizontalScroll(page);
-
   await page.goto('/team-utilization');
   await choose(page, 'Release', 'r:8.3');
 

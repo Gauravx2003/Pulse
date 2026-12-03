@@ -130,7 +130,9 @@ public final class SprintMetrics
             }
         }
 
-        boolean byIssues = committed == 0 && !issues.isEmpty();
+        // no story points committed: count issues, also when there are none, so a person with no issues in the period
+        // reads "0 issues", not an empty story-point commitment
+        boolean byIssues = committed == 0;
 
         double com = byIssues ? issues.size() : committed;
 

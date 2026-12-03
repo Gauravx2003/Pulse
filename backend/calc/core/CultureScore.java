@@ -62,13 +62,13 @@ public final class CultureScore
      * {@code PRM}: one scored parameter for the detail payload.
      *
      * @param def    a definition from {@link CultureParameters}
-     * @param input  for a measured parameter: {@code {raw, of?, high?}} ({@code of}: the "of N" count,
-     *               {@code high}: high-severity bugs); null means no data
+     * @param input  for a measured parameter: {@code {raw, of?, high?, note?}} ({@code of}: the "of N" count,
+     *               {@code high}: high-severity bugs, {@code note}: why it is not measured); null means no data
      * @param signal for a {@code signal} parameter: the {@code culture_signals} row
      *               {@code {raw, display, sourceLabel, isSimulated}}; null means no data
      * @param rules  {@code staleDays} and {@code officeDays} fill the {@code how} text
      * @return {@code {key, name, source, how, raw, display, bands, higherIsBetter, weight, unit, score,
-     *         notApplicable, sourceLabel, isSimulated}}; {@code score} is null when not applicable
+     *         notApplicable, note, sourceLabel, isSimulated}}; {@code score} is null when not applicable
      */
     public static JsonObject parameter(JsonObject def, JsonObject input, JsonObject signal, JsonObject rules)
     {
@@ -81,6 +81,8 @@ public final class CultureScore
         boolean zeroNoOpportunity = def.getBoolean("zeroIsNoOpportunity");
 
         boolean na = raw == null || zeroNoOpportunity && raw == 0;
+
+        String note = !isSignal && input != null ? input.getString("note") : null;
 
         String display;
 
@@ -114,6 +116,7 @@ public final class CultureScore
                 .put("unit", def.getString("unit"))
                 .put("score", na ? null : bandScore(raw, def.getJsonArray("bands"), def.getBoolean("higherIsBetter")))
                 .put("notApplicable", na)
+                .put("note", note)
                 .put("sourceLabel", isSignal && signal != null && signal.getString("sourceLabel") != null
                         ? signal.getString("sourceLabel") : def.getString("source"))
                 .put("isSimulated", isSignal && signal != null && signal.getBoolean("isSimulated", true));

@@ -100,4 +100,45 @@ class CultureDetailTest
 
         assertTrue(checked >= 11 * 5, "checked " + checked);
     }
+
+    @Test
+    void aPublished360WithoutADisciplineRatingStillScoresTheQuarter() throws Exception
+    {
+        // A 360° never rates Discipline, so a published cycle writes no Discipline row (the demo seed does): the
+        // quarter still scores, from the 10 rated values and the Discipline score.
+        String person = TestApi.await(api.sql().queryList("""
+                SELECT person_id::text AS id FROM culture_ratings WHERE quarter = '2026-Q3' AND value_name = 'Discipline'
+                ORDER BY person_id LIMIT 1""")).getJsonObject(0).getString("id");
+
+        JsonObject pp = new JsonObject().put("person", person).put("period", "q:2026-Q3");
+
+        Object before = ResultGuard.unguard(TestApi.await(calc.get("core.culture", pp)));
+
+        JsonObject disciplineBefore = (JsonObject) ResultGuard.unguard(TestApi.await(calc.get("people.cultureDetail",
+                pp.copy().put("value", CultureParameters.DISCIPLINE))));
+
+        assertTrue(before instanceof JsonArray, String.valueOf(before));
+
+        api.exec("CREATE TABLE kept_discipline_test AS SELECT * FROM culture_ratings WHERE person_id = '" + person
+                + "' AND quarter = '2026-Q3' AND value_name = 'Discipline'");
+
+        try
+        {
+            api.exec("DELETE FROM culture_ratings WHERE person_id = '" + person + "' AND quarter = '2026-Q3' AND value_name = 'Discipline'");
+
+            CalcService fresh = new CalcService(api.sql(), PulseClock.of(Clock.systemUTC(), "2026-09-28", false), FormulaRegistry.discover());
+
+            assertEquals(before, ResultGuard.unguard(TestApi.await(fresh.get("core.culture", pp))));
+
+            JsonObject discipline = (JsonObject) ResultGuard.unguard(TestApi.await(fresh.get("people.cultureDetail",
+                    pp.copy().put("value", CultureParameters.DISCIPLINE))));
+
+            assertEquals(disciplineBefore.getDouble("score"), discipline.getDouble("score"), 1e-9, discipline.encode());
+        }
+        finally
+        {
+            api.exec("INSERT INTO culture_ratings SELECT * FROM kept_discipline_test");
+            api.exec("DROP TABLE kept_discipline_test");
+        }
+    }
 }

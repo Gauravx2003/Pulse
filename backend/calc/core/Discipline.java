@@ -18,6 +18,8 @@ import java.util.Set;
  *       ≥ d2 (50) → 2, else 1;</li>
  *   <li>b. stale tickets: 3 or more −0.5; any while the base is 5 −0.5;</li>
  *   <li>c. re-planning before the due date: under 50% −0.5, under 80% −0.25;</li>
+ *   <li>(c–g: a rule whose source is not connected yet arrives as null and is left out, a neutral 0; rule g averages
+ *       the parts that are known);</li>
  *   <li>d. status accuracy under 90% −0.25;</li>
  *   <li>e. time logging: under 70% same-day or 3+ bulk entries −0.25;</li>
  *   <li>f. blockers raised within a day under 70% −0.25;</li>
@@ -128,17 +130,19 @@ public final class Discipline
 
         int stale = in.getInteger("stale", 0);
 
+        // rules c-g whose source is not connected arrive as null and are left out: a neutral 0, never a penalty
         JsonArray replanN = in.getJsonArray("replan");
         JsonArray statusN = in.getJsonArray("status");
         JsonArray blockN = in.getJsonArray("block");
 
-        long replan = pct(replanN.getInteger(0), replanN.getInteger(0) + replanN.getInteger(1));
-        long status = statusN.getInteger(1) == 0 ? 100 : Num.round((1 - (double) statusN.getInteger(0) / statusN.getInteger(1)) * 100);
-        long block = pct(blockN.getInteger(0), blockN.getInteger(1));
-        long process = Num.round((in.getDouble("dod") + in.getDouble("review") + in.getDouble("standup")) / 3);
+        Long replan = replanN == null ? null : pct(replanN.getInteger(0), replanN.getInteger(0) + replanN.getInteger(1));
+        Long status = statusN == null ? null
+                : statusN.getInteger(1) == 0 ? 100L : Num.round((1 - (double) statusN.getInteger(0) / statusN.getInteger(1)) * 100);
+        Long block = blockN == null ? null : pct(blockN.getInteger(0), blockN.getInteger(1));
+        Long process = process(in);
 
-        int logSame = in.getInteger("logSame");
-        int bulk = in.getInteger("bulk");
+        Integer logSame = in.getInteger("logSame");
+        Integer bulk = in.getInteger("bulk");
 
         int base = compliance >= rules.getDouble("d5", 95d) ? 5
                 : compliance >= rules.getDouble("d4", 85d) ? 4
@@ -156,31 +160,31 @@ public final class Discipline
             adj.add(adjustment("b", "Stale tickets", stale + " stale (5 needs none)", -0.5));
         }
 
-        if (replan < REPLAN_LOW)
+        if (replan != null && replan < REPLAN_LOW)
         {
             adj.add(adjustment("c", "Re-planning", replan + "% proactive", -0.5));
         }
-        else if (replan < REPLAN_TARGET)
+        else if (replan != null && replan < REPLAN_TARGET)
         {
             adj.add(adjustment("c", "Re-planning", replan + "% proactive", -0.25));
         }
 
-        if (status < STATUS_TARGET)
+        if (status != null && status < STATUS_TARGET)
         {
             adj.add(adjustment("d", "Status accuracy", status + "%", -0.25));
         }
 
-        if (logSame < LOG_SAME_TARGET || bulk >= BULK_LIMIT)
+        if (logSame != null && bulk != null && (logSame < LOG_SAME_TARGET || bulk >= BULK_LIMIT))
         {
             adj.add(adjustment("e", "Time logging", logSame + "% same-day, " + bulk + " bulk entries", -0.25));
         }
 
-        if (block < BLOCK_TARGET)
+        if (block != null && block < BLOCK_TARGET)
         {
             adj.add(adjustment("f", "Early blockers", block + "% within 1 day", -0.25));
         }
 
-        if (process < PROCESS_TARGET)
+        if (process != null && process < PROCESS_TARGET)
         {
             adj.add(adjustment("g", "Process adherence", process + "%", -0.25));
         }
@@ -247,13 +251,13 @@ public final class Discipline
                 .put("enoughData", enoughData)
                 .put("stale", stale)
                 .put("replan", replan)
-                .put("replanN", replanN.copy())
+                .put("replanN", replanN == null ? null : replanN.copy())
                 .put("status", status)
-                .put("statusN", statusN.copy())
+                .put("statusN", statusN == null ? null : statusN.copy())
                 .put("logSame", logSame)
                 .put("bulk", bulk)
                 .put("block", block)
-                .put("blockN", blockN.copy())
+                .put("blockN", blockN == null ? null : blockN.copy())
                 .put("process", process)
                 .put("attendance", att == null ? null : att.copy())
                 .put("base", base)
@@ -267,6 +271,31 @@ public final class Discipline
         }
 
         return out;
+    }
+
+    /**
+     * Rule g, process adherence: the average of the definition of done, PR review and stand-up shares that are known
+     * (a part whose source is not connected is left out), rounded; null when none is.
+     */
+    private static Long process(JsonObject in)
+    {
+        double sum = 0;
+
+        int n = 0;
+
+        for (String part : new String[] {"dod", "review", "standup"})
+        {
+            Number v = in.getNumber(part);
+
+            if (v != null)
+            {
+                sum += v.doubleValue();
+
+                n++;
+            }
+        }
+
+        return n == 0 ? null : Num.round(sum / n);
     }
 
     /**

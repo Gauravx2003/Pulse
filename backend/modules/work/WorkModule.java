@@ -37,6 +37,8 @@ public class WorkModule implements PulseModule
 
         events.addAll(HygieneService.AUDIT_EVENTS);
 
+        events.addAll(ActiveSprintService.AUDIT_EVENTS);
+
         return events;
     }
 

@@ -45,7 +45,7 @@ A push SHALL be late when it was made after the promised End Time (Dev) had pass
 
 #### Scenario: Push with a reason
 - **WHEN** Person A moves the End Time (Dev) of PROJ-12 later on 8 Mar, before the deadline, and comments on PROJ-12 the same day
-- **THEN** the push counts, is neither late nor silent, and the comment is shown as its reason
+- **THEN** the push counts, is neither late nor silent, is still an End date pushed violation, and the comment is shown as its reason
 
 ### Requirement: Ignored changes
 The system SHALL ignore a push of between 360 and 370 days as a typo correction. It SHALL also ignore every change that belongs to a bulk-update burst: one person changing the status or End Time (Dev) of at least the burst issue count (default 3) of distinct issues within the burst window (default 60 seconds). Ignored items SHALL be shown, marked with the reason, and SHALL count toward nothing.
@@ -70,14 +70,22 @@ The system SHALL raise a Missing Start Time violation when an issue moves into I
 - **THEN** a Missing Start Time violation is raised for the move
 
 ### Requirement: Missing End Time
-The system SHALL raise a Missing End Time violation when an issue moves into In QA or Done, from a status other than Aborted, without an End Time (Dev).
+The system SHALL raise a Missing End Time violation when an issue moves into In QA or Done, from a status other than Aborted, without an End Time (Dev), and the field is still empty 15 minutes after the move and on the issue now.
 
 #### Scenario: Done without End
-- **WHEN** PROJ-8 moves from In Review to Done with no End Time (Dev) at that moment
+- **WHEN** PROJ-8 moves from In Review to Done with no End Time (Dev) at that moment, and it is never filled
 - **THEN** a Missing End Time violation is raised
 
+#### Scenario: End saved with the transition
+- **WHEN** PROJ-8 moves to Done at 12:07:40.363 and the transition screen's End Time (Dev) is saved at 12:07:40.658
+- **THEN** no Missing End Time violation is raised
+
+#### Scenario: End filled later
+- **WHEN** PROJ-8 moves to Done with no End Time (Dev) and the field is filled two days later
+- **THEN** no Missing End Time violation is raised, and an open one raised before the field was filled is removed by the next recompute
+
 ### Requirement: Field value at a move
-A field's value at a move SHALL be its last changelog value at or before the move. If no change came before the move, it SHALL be the value set when the issue was created.
+A field's value at a move SHALL be its last changelog value at or before the move. If no change came before the move, it SHALL be the value set when the issue was created. For Missing Start Time and Missing End Time, a value set within 15 minutes after the move counts as set at the move (Jira saves a transition screen's fields as their own changelog entries, a moment after the status), and a field set on the issue now never leaves the move flagged.
 
 #### Scenario: Set at creation
 - **WHEN** PROJ-9 was created with a Start Time (Dev) and the changelog never changed it
@@ -167,5 +175,5 @@ The system SHALL recompute slippage and violations after each Jira sync and at l
 - **THEN** the next hourly recompute raises the Missing Start Time violation
 
 #### Scenario: Field filled after the violation
-- **WHEN** a Missing Start Time violation is open and Start Time (Dev) is later set before the move it refers to is re-read
+- **WHEN** a Missing Start Time or Missing End Time violation is open and Start Time (Dev) or End Time (Dev) is later set before the move it refers to is re-read
 - **THEN** after the next recompute the violation is removed, unless it was reviewed

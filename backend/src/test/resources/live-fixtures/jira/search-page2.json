@@ -866,7 +866,7 @@
         "customfield_10701": "2026-11-26T14:00:00.000+0530",
         "customfield_10305": null,
         "customfield_10108": [
-          "com.atlassian.greenhopper.service.sprint.Sprint@5f74d0c9[id=147,rapidViewId=1,state=FUTURE,name=ObserveOps 10.0.3,startDate=<null>,endDate=<null>,completeDate=<null>,activatedDate=<null>,sequence=147,goal=ObserveOps 10.0.3,autoStartStop=false,synced=false]"
+          "com.atlassian.greenhopper.service.sprint.Sprint@5f74d0c9[id=150,rapidViewId=1,state=FUTURE,name=ObserveOps 10.0.3,startDate=<null>,endDate=<null>,completeDate=<null>,activatedDate=<null>,sequence=150,goal=ObserveOps 10.0.3,autoStartStop=false,synced=false]"
         ],
         "customfield_10306": null,
         "customfield_10900": null,
@@ -1064,7 +1064,7 @@
                 "fieldtype": "custom",
                 "from": null,
                 "fromString": null,
-                "to": "147",
+                "to": "150",
                 "toString": "ObserveOps 10.0.3"
               }
             ]

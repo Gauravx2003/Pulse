@@ -124,19 +124,34 @@ public final class ActionCenter
     }
 
     /**
+     * {@link #capacity(LocalDate, LocalDate, Predicate, Set, JsonArray, JsonArray, int, double, double, double, boolean)}
+     * without an issue velocity (no issue estimate).
+     */
+    public static JsonObject capacity(LocalDate from, LocalDate end, Predicate<LocalDate> company, Set<LocalDate> leave,
+                                      JsonArray visits, JsonArray training, int mentees, double velocity, double focus,
+                                      boolean newJoiner)
+    {
+        return capacity(from, end, company, leave, visits, training, mentees, velocity, 0, focus, newJoiner);
+    }
+
+    /**
      * One person's next-sprint capacity (prototype {@code capRow}): working days less leave and planned
-     * visits, less training and mentoring hours as days of focus, times velocity.
+     * visits, less training and mentoring hours as days of focus, times velocity. For a team without story points
+     * it also gives the focus hours (focus days × focus hours a day) and the issues they hold
+     * ({@code suggestedIssues}: focus days × done issues per working day).
      *
      * @param company      the company working days (weekends and holidays off)
      * @param leave        the person's full leave days
      * @param visits       the person's visits {@code [{from, to}]}
      * @param training     {@code [{hoursPerWeek, end}]} of the person's active training plans
      * @param mentees      active mentees the person mentors
-     * @param newJoiner    a new joiner gets no SP suggestion
+     * @param velocity      done story points per working day
+     * @param issueVelocity done issues per working day
+     * @param newJoiner     a new joiner gets no SP or issue suggestion
      */
     public static JsonObject capacity(LocalDate from, LocalDate end, Predicate<LocalDate> company, Set<LocalDate> leave,
-                                      JsonArray visits, JsonArray training, int mentees, double velocity, double focus,
-                                      boolean newJoiner)
+                                      JsonArray visits, JsonArray training, int mentees, double velocity, double issueVelocity,
+                                      double focus, boolean newJoiner)
     {
         int working = 0;
 
@@ -208,6 +223,9 @@ public final class ActionCenter
                 .put("focusDays", Math.round(focusDays * 10) / 10.0)
                 .put("velocity", Math.round(velocity * 100) / 100.0)
                 .put("suggestedPoints", newJoiner ? null : (Object) Math.round(focusDays * velocity))
+                .put("focusHours", Math.round(focusDays * focus * 10) / 10.0)
+                .put("issueVelocity", Math.round(issueVelocity * 100) / 100.0)
+                .put("suggestedIssues", newJoiner ? null : (Object) Math.round(focusDays * issueVelocity))
                 .put("newJoiner", newJoiner);
     }
 

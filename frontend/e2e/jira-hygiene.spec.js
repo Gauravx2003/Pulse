@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sql } from './db.js';
 import { DEMO, distinctIp, expectNoHorizontalScroll, signIn } from './helpers.js';
 
 /**
@@ -103,13 +104,31 @@ test('a manager marks a push legit with a note and keeps a violation flagged wit
   await expect(jira).toBeVisible();
   await expect(jira).toContainText('2 unexcused');
 
-  // filter chips with their counts
+  // rule chips on the left, the state filter on the right, with their counts
   await expect(jira.getByRole('button', { name: /^All rules/ })).toContainText('4');
   await expect(jira.getByRole('button', { name: /^End date pushed/ })).toContainText('3');
-  await expect(jira.getByRole('button', { name: /^Ignored/ })).toContainText('1');
+
+  const states = jira.getByRole('tablist', { name: 'Filter by state' });
+
+  await expect(states.getByRole('tab', { name: /^Unexcused/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(states.getByRole('tab', { name: /^Unexcused/ })).toContainText('2');
+  await expect(states.getByRole('tab', { name: /^Ignored/ })).toContainText('1');
 
   const rows = jira.getByRole('list', { name: 'Jira violations' }).locator(':scope > li');
 
+  // actionable by default: the open ones, no ignored or legit row
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'PROJ-103' })).toHaveCount(0);
+
+  // one line a row: rule, key and date | summary | state and the actions on the right
+  for (const box of await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) {
+    expect(box).toBeLessThan(56);
+  }
+
+  await expect(rows.filter({ hasText: 'PROJ-101' }).getByRole('button', { name: /Mark legit · End date pushed PROJ-101/ })).toHaveText('✓ Legit');
+  await expect(rows.filter({ hasText: 'PROJ-101' }).getByRole('button', { name: /Keep flagged/ })).toHaveText('⚑ Flag');
+
+  await states.getByRole('tab', { name: /^All/ }).click();
   await expect(rows).toHaveCount(4);
   await expect(rows.filter({ hasText: 'PROJ-101' })).toContainText('21 Sep → 28 Sep · push 1 · late, silent');
   await expect(rows.filter({ hasText: 'PROJ-103' })).toContainText('Ignored · typo correction');
@@ -156,9 +175,36 @@ test('an employee sees their own Jira violations without review buttons (6.1)', 
 
   const jira = card(page, 'Jira violations');
 
-  await expect(jira.getByRole('list', { name: 'Jira violations' }).locator(':scope > li')).toHaveCount(4);
+  const rows = jira.getByRole('list', { name: 'Jira violations' }).locator(':scope > li');
+
+  await expect(rows).toHaveCount(2);
+  await jira.getByRole('tablist', { name: 'Filter by state' }).getByRole('tab', { name: /^All/ }).click();
+  await expect(rows).toHaveCount(4);
   await expect(jira.getByRole('button', { name: 'Mark legit' })).toHaveCount(0);
   await expect(jira.getByRole('button', { name: 'Keep flagged' })).toHaveCount(0);
+});
+
+test('a WIP row shows its date range and issue keys, and a key opens its drawer', async ({ page }) => {
+  const wip = {
+    id: 'w1', rule: 'wip_excess', label: 'WIP over the limit', day: '2026-09-14', occurredAt: '2026-09-13T18:30:00Z',
+    detail: { firstDay: '2026-09-14', lastDay: '2026-09-25', peak: 3, keys: ['PLAT-2217', 'PLAT-2247', 'PLAT-2271', 'PROJ-114', 'PROJ-115'] },
+    reviewStatus: 'open', version: 1, state: 'open',
+  };
+
+  await page.route(/\/api\/v1\/work\/people\/[^/]+\/jira-violations/, (route) => route.fulfill({ json: section(false, [wip]) }));
+
+  await signIn(page, DEMO.employee);
+  await page.goto('/overview');
+
+  const row = card(page, 'Jira violations').getByRole('list', { name: 'Jira violations' }).locator(':scope > li');
+
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('14 Sep – 25 Sep');
+  await expect(row).toContainText('peak 3 in progress · PLAT-2217, PLAT-2247, PLAT-2271 +2 more');
+  await expect(row).not.toContainText('PROJ-114');
+
+  await row.getByRole('button', { name: 'Open PLAT-2217' }).click();
+  await expect(page.getByRole('dialog')).toContainText('SNMP trap parser');
 });
 
 test('the Jira violations card is hidden for a person with no Jira data (6.1)', async ({ page }) => {
@@ -214,6 +260,7 @@ test('the drawer of the pushed-twice issue shows original, current, 2 pushes and
   await expect(slip).toContainText('24 Mar');
   await expect(slip.locator('.pl-stat').nth(2)).toContainText('2');
   await expect(slip.locator('.pl-stat').nth(3)).toContainText('14 d');
+  await expect(slip).toContainText('0 late · 0 silent · 0 ignored');
 
   const timeline = drawer.locator('.timeline > li');
 
@@ -221,6 +268,44 @@ test('the drawer of the pushed-twice issue shows original, current, 2 pushes and
   await expect(timeline.filter({ hasText: 'Push 2' })).toContainText('Reason: “Review comments”');
 
   await expectNoHorizontalScroll(page);
+});
+
+test('a drawer with no pushes hides the late/silent/ignored line; signal badges explain themselves', async ({ page }) => {
+  await page.route(/\/api\/v1\/work\/issues\/PROJ-121$/, (route) =>
+    route.fulfill({
+      json: {
+        issue: { id: 'i121', key: 'PROJ-121', summary: 'Never pushed', issueType: 'Story', status: 'In Progress', storyPoints: 2, source: 'jira' },
+        assignee: { id: 'p1', name: 'Person B' },
+        flags: [['danger', 'Overdue'], ['accent', 'Stale']],
+        checks: { idleDays: 4, staleAfter: 2, stale: true, workingDaysInProgress: 6, longerThanEstimate: true },
+        remainingHours: 4,
+        loggedHours: 2,
+        nudge: { enabled: true, channel: 'slack', nudgeable: false, count: 0 },
+        slippage: {
+          originalDevEnd: '2026-03-10T17:30:00Z', currentDevEnd: '2026-03-10T17:30:00Z', pushCount: 0, daysPushed: 0,
+          latePushCount: 0, silentPushCount: 0, ignoredPushCount: 0, pushes: [],
+        },
+        violations: [],
+        timeline: [],
+      },
+    }),
+  );
+
+  await signIn(page, DEMO.manager);
+  await page.goto('/work-items?id=PROJ-121');
+
+  const drawer = page.getByRole('dialog').filter({ hasText: 'Never pushed' });
+  const slip = drawer.locator('section').filter({ has: page.getByRole('heading', { name: 'End Time (Dev) slippage' }) });
+
+  await expect(slip.locator('.pl-stat').nth(2)).toContainText('0');
+  await expect(slip).not.toContainText('late ·');
+
+  const badge = (text) => drawer.locator('.pl-badge').filter({ hasText: new RegExp(`^${text}$`) });
+
+  await expect(badge('Stale')).toHaveAttribute('title', 'No assignee activity for 4 working days, more than the 2 allowed.');
+  await expect(badge('Overdue')).toHaveAttribute('title', /End Time \(Dev\)/);
+  await expect(badge('Longer than estimated')).toHaveAttribute('title', /6 working days, more than twice its estimate/);
+  await expect(drawer).not.toContainText('Date & time verification');
 });
 
 // ------------------------------------------------------------------ 6.3 Action center
@@ -348,4 +433,29 @@ test('Open on a push item shows the issue drawer on the Action center; a review 
 
   await expect(pushItem).toHaveCount(0);
   await expect(page).toHaveURL(/\/actions$/);
+});
+
+test('the employee is told in the bell how a manager reviewed their item, and the notification opens the issue', async ({ page }) => {
+  // the notification the review endpoint stores for the person (JiraViolationReviewTest checks it is sent)
+  const text = 'Rahul Nair kept \u201cEnd date pushed\u201d on PLAT-2217 flagged \u00b7 please add the reason in Jira';
+
+  sql(`DELETE FROM notifications WHERE kind = 'work.violation_reviewed' AND user_id = (SELECT id FROM users WHERE email = 'priya@pulse.demo')`);
+  sql(`INSERT INTO notifications (user_id, kind, text, link) SELECT id, 'work.violation_reviewed', '${text}', '/work-items?issue=PLAT-2217'
+       FROM users WHERE email = 'priya@pulse.demo'`);
+
+  await signIn(page, DEMO.employee);
+
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+
+  const notice = page.getByRole('dialog', { name: 'Notifications' }).getByRole('button', { name: new RegExp(text.slice(0, 40)) });
+
+  await expect(notice).toContainText('work item');
+  await notice.click();
+
+  await expect(page).toHaveURL(/\/work-items\?issue=PLAT-2217/);
+  await expect(page.getByRole('dialog')).toContainText('SNMP trap parser');
+
+  // closing the drawer drops ?issue, so a reload does not open it again
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/issue=/);
 });

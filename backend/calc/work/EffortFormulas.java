@@ -375,6 +375,7 @@ public final class EffortFormulas implements FormulaModule
                     FROM issue_events_with_actor e JOIN issues_with_assignee i ON i.id = e.issue_id
                     JOIN sprints s ON s.key = e.to_value
                     WHERE i.assignee_id = $1 AND e.kind = 'sprint_change' AND NOT e.is_bot
+                      AND i.issue_type IS DISTINCT FROM 'Support'
                       AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date > s.starts_on
                       AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
 
@@ -386,6 +387,8 @@ public final class EffortFormulas implements FormulaModule
                     FROM issue_events_with_actor e JOIN issues_with_assignee i ON i.id = e.issue_id
                     LEFT JOIN sprints s ON s.id = i.sprint_id
                     WHERE e.kind = 'assignee_change' AND e.to_person = $1::text AND NOT e.is_bot
+                      AND i.issue_type IS DISTINCT FROM 'Support'
+                      AND NOT (i.issue_type = 'Bug' AND coalesce(e.from_value, '') = '' AND e.actor_id = $1)
                       AND (s.starts_on IS NULL OR (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date > s.starts_on)
                       AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
 
@@ -411,16 +414,14 @@ public final class EffortFormulas implements FormulaModule
                     WHERE r.reviewer_id = $1 AND p.author_id IS DISTINCT FROM $1
                       AND (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
 
-            Future<JsonArray> support = WorkSql.rows(ctx, """
-                    SELECT key, title, customer, how_taken AS "howTaken", hours, status, opened_on AS "openedOn", csat
-                    FROM support_tickets_current
-                    WHERE person_id = $1 AND status = 'Resolved' AND opened_on BETWEEN $2 AND $3""", range);
+            // the person's tickets with the same hours Bugs & support and utilization show (work.supportTickets)
+            Future<Object> support = ctx.get(WorkloadFormulas.SUPPORT_TICKETS, new JsonObject().put("person", person.toString()));
 
+            // a self-picked bug this person fixed, resolved in the period
             Future<JsonArray> proactive = WorkSql.rows(ctx, """
-                    SELECT b.key, b.title, b.status, b.origin_ref AS "originRef", b.reported_on AS "reportedOn",
-                           b.resolved_on AS "resolvedOn", o.name AS owner
-                    FROM bugs_current b LEFT JOIN people o ON o.id = b.origin_person_id
-                    WHERE b.fixed_by_id = $1 AND b.origin_person_id IS DISTINCT FROM $1 AND b.proactive
+                    SELECT b.key, b.title, b.status, b.reported_on AS "reportedOn", b.resolved_on AS "resolvedOn"
+                    FROM bugs_current b
+                    WHERE b.fixed_by_id = $1 AND b.fixed AND b.self_picked
                       AND b.status = 'Resolved' AND b.resolved_on BETWEEN $2 AND $3""", range);
 
             Future<JsonArray> incidents = WorkSql.rows(ctx, """
@@ -490,14 +491,17 @@ public final class EffortFormulas implements FormulaModule
                             found.add(Effort.reviews(reviews.result().size(), SprintMetrics.median(hours), day, 0));
                         }
 
-                        for (JsonObject r : list(support.result()))
+                        for (JsonObject r : list((JsonArray) support.result()))
                         {
-                            found.add(Effort.support(r));
+                            if (extraTicket(r, from, to))
+                            {
+                                found.add(Effort.support(r));
+                            }
                         }
 
                         for (JsonObject r : list(proactive.result()))
                         {
-                            found.add(Effort.proactiveFix(r, r.getString("owner", "someone else"), 0));
+                            found.add(Effort.proactiveFix(r, 0));
                         }
 
                         for (JsonObject r : list(incidents.result()))
@@ -569,12 +573,15 @@ public final class EffortFormulas implements FormulaModule
                 WHERE person_id = $1 AND work_date BETWEEN $2 AND $3 GROUP BY issue_id, work_date""", range);
 
         Future<JsonArray> intervals = WorkSql.rows(ctx, """
-                SELECT iv.issue_id::text AS "issueId", iv.starts_at AS "startsAt", iv.ends_at AS "endsAt"
+                SELECT iv.issue_id::text AS "issueId", iv.starts_at AS "startsAt", iv.ends_at AS "endsAt", iv.end_source AS "endSource",
+                       i.issue_type AS "issueType", i.status, i.status_name AS "statusName", i.waiting
                 FROM issue_work_intervals_with_person iv
+                LEFT JOIN issues i ON i.id = iv.issue_id
                 WHERE iv.person_id = $1 AND iv.starts_at IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = iv.issue_id)
                   AND iv.starts_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
-                  AND (iv.ends_at IS NULL OR iv.ends_at > ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata'))""", range);
+                  AND (iv.ends_at IS NULL OR iv.ends_at > ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata'))""", range)
+                .compose(rows -> WorkloadFormulas.withActive(ctx, rows));
 
         Future<WorkloadFormulas.Days> days = WorkloadFormulas.days(ctx, person);
 
@@ -595,7 +602,7 @@ public final class EffortFormulas implements FormulaModule
                 byIssue.computeIfAbsent(iv.getString("issueId"), k -> new JsonArray()).add(iv);
             }
 
-            byIssue.forEach((issue, rows) -> hours.put(issue, WorkIntervals.hours(rows, from, to, days.result().person(),
+            byIssue.forEach((issue, rows) -> hours.put(issue, WorkIntervals.issueEffort(rows, from, to, days.result().person(),
                     ctx.rules(), ctx.today(), ctx.now())));
 
             return Effort.fallbackUnplanned(list(issues.result()), hours, from, to);
@@ -625,6 +632,35 @@ public final class EffortFormulas implements FormulaModule
         }
 
         return name.strip().split("\\s+")[0];
+    }
+
+    /**
+     * An extra support ticket (spec work/effort-extra-mile): resolved in the period, and self-picked or not
+     * planned in the person's sprint at its start. A seeded ticket without a resolution date counts on the day
+     * it was opened.
+     */
+    static boolean extraTicket(JsonObject ticket, LocalDate from, LocalDate to)
+    {
+        if (!"Resolved".equals(ticket.getString("status")))
+        {
+            return false;
+        }
+
+        String on = ticket.getString("resolvedOn") != null ? ticket.getString("resolvedOn") : ticket.getString("openedOn");
+
+        if (on == null)
+        {
+            return false;
+        }
+
+        LocalDate day = LocalDate.parse(on.substring(0, 10));
+
+        if (day.isBefore(from) || day.isAfter(to))
+        {
+            return false;
+        }
+
+        return ticket.getBoolean("selfPicked", false) || !ticket.getBoolean("sprintPlanned", false);
     }
 
     /** The ids of the item issues without any worklog. */

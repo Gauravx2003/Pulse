@@ -1,7 +1,60 @@
 <template>
   <PlAlert v-if="error" badge="Error" tone="danger">{{ error }}</PlAlert>
   <PlCard v-else-if="!detail" title="Calculation" loading />
-  <PlCard v-else-if="!d" :title="detail.value" empty empty-text="No 360° rating for this value in this quarter." />
+  <PlCard v-else-if="!d" :title="detail.value" empty empty-text="No 360° rating and no measured data for this value in this quarter." />
+  <template v-else-if="dataOnly">
+    <PlCard :title="`How ${detail.value} is calculated`" :subtitle="`Weight ${weight ?? '—'}% · from Jira data only, no 360° yet`">
+      <div class="cv-formula" role="group" aria-label="Score formula">
+        <div>
+          <span class="pl-eyebrow">Data signals</span>
+          <b>{{ fixed(parts.dataScore, 2) }}</b>
+          <span class="pl-caption">100% for now</span>
+        </div>
+        <span class="cv-op" aria-hidden="true">=</span>
+        <div class="cv-result">
+          <span class="pl-eyebrow">Data-only score</span>
+          <b>{{ fixed(d.score, 2) }}</b>
+          <span class="pl-caption">preview</span>
+        </div>
+      </div>
+      <p class="pl-caption cv-note">
+        No 360° rating this quarter, so the score is the data signals alone. Once a 360° is published it becomes the main part of the score
+        and the data signals keep their share set in Rules &amp; thresholds. A data-only score is not used in the performance index or appraisal.
+      </p>
+      <h3 class="pl-h3 cv-h3">Data signals — {{ fixed(parts.dataScore, 2) }}</h3>
+      <PlTable :columns="PARAM_COLUMNS" :rows="paramRows" row-key="key" label="Data parameters" empty-text="No data parameters.">
+        <template #cell-name="{ row }">
+          <b>{{ row.name }}</b>
+          <div class="pl-caption">{{ row.how }}</div>
+        </template>
+        <template #cell-source="{ row }">
+          <span class="pl-caption">{{ row.sourceLabel ?? row.source }}</span>
+          <Badge v-if="row.isSimulated" text="Reported input" tone="info" />
+        </template>
+        <template #cell-score="{ row }">
+          <span v-if="row.score == null" class="pl-caption">{{ row.notApplicable ? `${row.note ?? 'No data'} · left out` : 'Left out' }}</span>
+          <Badge v-else :text="`${row.score} / 5`" :tone="scoreTone(row.score, detail.tones?.score)" />
+        </template>
+      </PlTable>
+      <p class="pl-caption">
+        Each parameter is turned into 1–5 with its bands, then averaged by weight. Parameters with no data this period (for example pull
+        requests, kudos or pulse, which are not connected yet) are left out and the other weights re-normalised.
+      </p>
+    </PlCard>
+    <PlCard title="Evidence log" subtitle="Kudos and confirmed extra-mile work for this value">
+      <template #actions>
+        <button type="button" class="pl-btn pl-btn-sm" @click="emit('kudos')">Give kudos</button>
+      </template>
+      <PlEmpty v-if="!detail.evidence?.length" text="No examples logged for this value yet." />
+      <div v-for="(e, i) in detail.evidence" :key="i" class="cv-evidence">
+        <div class="cv-row">
+          <b>{{ e.kind === 'kudos' ? `Kudos · ${e.by}` : `Extra-mile · ${e.source ?? ''}` }}</b>
+          <span class="pl-caption">{{ formatDate(e.at) }}</span>
+        </div>
+        <p>{{ e.text }}</p>
+      </div>
+    </PlCard>
+  </template>
   <template v-else>
     <PlCard :title="`How ${detail.value} is calculated`" :subtitle="`Weight ${weight ?? '—'}% · reproduce the score from the numbers below`">
       <div class="cv-formula" role="group" aria-label="Score formula">
@@ -51,7 +104,7 @@
             <Badge v-if="row.isSimulated" text="Reported input" tone="info" />
           </template>
           <template #cell-score="{ row }">
-            <span v-if="row.score == null" class="pl-caption">{{ row.notApplicable ? 'Not applicable · left out' : 'Left out' }}</span>
+            <span v-if="row.score == null" class="pl-caption">{{ row.notApplicable ? `${row.note ?? 'Not applicable'} · left out` : 'Left out' }}</span>
             <Badge v-else :text="`${row.score} / 5`" :tone="scoreTone(row.score, detail.tones?.score)" />
           </template>
         </PlTable>
@@ -138,6 +191,8 @@ const PARAM_COLUMNS = [
 
 const d = computed(() => props.detail?.detail ?? null);
 const parts = computed(() => d.value?.parts ?? {});
+// no 360° rating this quarter: the value scored from its data parameters alone (CultureService#dataOnlyDetail)
+const dataOnly = computed(() => !!parts.value.dataOnly);
 
 const raterRows = computed(() =>
   (d.value?.raterGroups ?? []).map((g) => ({ group: g.group, weight: g.weight == null ? '—' : `${g.weight}%`, average: fixed(g.average) })),

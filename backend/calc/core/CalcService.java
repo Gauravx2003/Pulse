@@ -696,9 +696,13 @@ public final class CalcService
 
         if (c == null || !today.equals(calendarDay))
         {
-            // name comes from work migration V296; read through to_jsonb so a schema without the work
-            // module (a test that loads only other modules) still builds the calendar, with no names
-            c = sql.queryList("SELECT s.key, s.number, to_jsonb(s) ->> 'name' AS name, s.starts_on AS \"startsOn\", "
+            // name and state come from work migrations V296 and V289, the active sprint set in Pulse from V301 (it
+            // reads as Jira's state active); read through to_jsonb so a schema without the work module (a test that
+            // loads only other modules) still builds the calendar, with none of them
+            c = sql.queryList("SELECT s.key, s.number, to_jsonb(s) ->> 'name' AS name, "
+                            + "CASE WHEN (to_jsonb(s) ->> 'is_manual_active')::boolean THEN 'active' ELSE to_jsonb(s) ->> 'state' END AS state, "
+                            + "coalesce((to_jsonb(s) ->> 'is_manual_active')::boolean, false) AS manual, "
+                            + "s.starts_on AS \"startsOn\", "
                             + "s.work_ends_on AS \"workEndsOn\", s.ends_on AS \"endsOn\" FROM sprints s ORDER BY s.starts_on")
                     .compose(sprints -> sql.queryList("SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", "
                                     + "release_date AS \"releaseDate\", status FROM releases ORDER BY starts_on")

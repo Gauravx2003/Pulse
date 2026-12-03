@@ -149,8 +149,11 @@ class JiraHygieneTest
         assertFalse(push.getBoolean("late"));
         assertTrue(push.getBoolean("fromPastWhenEntered"));
 
-        // with a comment that day it is neither late nor silent: no row
-        assertTrue(rows(detect(), JiraHygiene.END_PUSH).isEmpty());
+        // with a comment that day it is neither late nor silent, and still a violation
+        JsonObject row = only(rows(detect(), JiraHygiene.END_PUSH));
+
+        assertFalse(row.getJsonObject("detail").getBoolean("late"), "a push is a violation, commented or not");
+        assertFalse(row.getJsonObject("detail").getBoolean("silent"));
     }
 
     /** A date that was still ahead when entered and then passed makes the next push late, as before. */
@@ -222,7 +225,7 @@ class JiraHygieneTest
     }
 
     @Test
-    void pushWithAReasonCountsButRaisesNothing()
+    void pushWithAReasonIsStillAViolation()
     {
         issue("i12", "PROJ-12", A);
 
@@ -242,7 +245,11 @@ class JiraHygieneTest
         assertFalse(push.getBoolean("late"));
         assertFalse(push.getBoolean("silent"));
         assertEquals("Waiting on the API team", push.getString("comment"), "the comment is the reason");
-        assertTrue(rows(out, JiraHygiene.END_PUSH).isEmpty(), "neither late nor silent: no row");
+        JsonObject row = only(rows(out, JiraHygiene.END_PUSH));
+
+        assertEquals("Waiting on the API team", row.getJsonObject("detail").getString("comment"),
+                "an on-time push with a comment is still a violation; its comment shows as the reason");
+        assertNull(row.getString("ignoredReason"), "it counts");
     }
 
     @Test
@@ -451,6 +458,74 @@ class JiraHygieneTest
     }
 
     @Test
+    void anEndSavedWithTheTransitionRaisesNothing()
+    {
+        // Jira saves the transition screen's End Time (Dev) as its own changelog entry, a moment after the status
+        issue("i8", "PROJ-8", A);
+
+        status("i8", "2026-03-06T12:07:40.363", "In Progress", "Done", "person.a");
+        end("i8", "2026-03-06T12:07:40.658", null, "06/Mar/26 12:07 PM", "person.a");
+
+        assertTrue(rows(detect(), JiraHygiene.END_MISSING).isEmpty());
+    }
+
+    @Test
+    void anEndFilledWithinFifteenMinutesRaisesNothingEvenIfClearedLater()
+    {
+        issue("i8", "PROJ-8", A);
+
+        status("i8", "2026-03-06T10:00", "In Progress", "In QA", "person.a");
+        end("i8", "2026-03-06T10:14:59", null, "06/Mar/26 10:00 AM", "person.a");
+        end("i8", "2026-03-09T10:00", "06/Mar/26 10:00 AM", null, "person.b");
+
+        assertTrue(rows(detect(), JiraHygiene.END_MISSING).isEmpty(), "filled within the grace of the move");
+    }
+
+    @Test
+    void anEndFilledAfterTheGraceAndClearedAgainIsRaised()
+    {
+        issue("i8", "PROJ-8", A);
+
+        status("i8", "2026-03-06T10:00", "In Progress", "Done", "person.a");
+        end("i8", "2026-03-06T10:16", null, "06/Mar/26 10:00 AM", "person.a");
+        end("i8", "2026-03-09T10:00", "06/Mar/26 10:00 AM", null, "person.b");
+
+        JsonObject row = only(rows(detect(), JiraHygiene.END_MISSING));
+
+        assertEquals(A, row.getString("personId"));
+        assertEquals("2026-03-06", row.getString("day"));
+    }
+
+    @Test
+    void anEndFilledLaterRemovesTheViolation()
+    {
+        // filled two days after the move, in the changelog only, or only on the issue (its Dev interval)
+        issue("i8", "PROJ-8", A);
+
+        status("i8", "2026-03-06T10:00", "In Progress", "Done", "person.a");
+        end("i8", "2026-03-09T10:00", null, "06/Mar/26 10:00 AM", "person.a");
+
+        issue("i9", "PROJ-9", A, null, "2026-03-06T10:00+05:30");
+
+        status("i9", "2026-03-06T10:00", "In Progress", "Done", "person.a");
+        end("i9", "2026-03-06T09:00", "05/Mar/26 06:00 PM", null, "person.a");
+
+        assertTrue(rows(detect(), JiraHygiene.END_MISSING).isEmpty());
+    }
+
+    @Test
+    void aStartSavedWithTheTransitionRaisesNothing()
+    {
+        issue("i7", "PROJ-7", A);
+
+        status("i7", "2026-03-09T12:07:39.825", "To Do", "In Progress", "person.a");
+        start("i7", "2026-03-09T12:07:40.060", null, "09/Mar/26 12:02 PM", "person.a");
+
+        assertTrue(rows(detect(LocalDate.parse("2026-03-09"), "12:10"), JiraHygiene.START_MISSING).isEmpty(), "during the grace");
+        assertTrue(rows(detect(), JiraHygiene.START_MISSING).isEmpty(), "after it");
+    }
+
+    @Test
     void fromAbortedOrWithAnEndRaisesNoMissingEnd()
     {
         issue("i8", "PROJ-8", A);
@@ -654,6 +729,110 @@ class JiraHygieneTest
                 .getJsonObject("detail");
 
         assertEquals("2026-03-10", detail.getString("lastDay"), "nothing after today");
+    }
+
+    @Test
+    void aChangedIssueSetStartsANewRowWithOnlyItsOwnKeys()
+    {
+        // PROJ-111..113 Monday to Wednesday (9-11 Mar); PROJ-113 moves on Wednesday evening and PROJ-114 comes in on
+        // Thursday, so Thursday and Friday hold another set
+        for (int n = 1; n <= 3; n++)
+        {
+            issue("w" + n, "PROJ-11" + n, C);
+
+            status("w" + n, "2026-03-09T09:0" + n, "To Do", "In Progress", "person.c");
+        }
+
+        status("w3", "2026-03-11T18:00", "In Progress", "In QA", "person.c");
+        issue("w4", "PROJ-114", C);
+        status("w4", "2026-03-12T09:00", "To Do", "In Progress", "person.c");
+
+        status("w1", "2026-03-13T18:00", "In Progress", "In QA", "person.c");
+
+        List<JsonObject> out = rows(detect(LocalDate.parse("2026-03-16"), "17:00"), JiraHygiene.WIP_EXCESS);
+
+        assertEquals(2, out.size(), out.toString());
+
+        JsonObject first = detail(out, "2026-03-09");
+
+        assertEquals("2026-03-11", first.getString("lastDay"));
+        assertEquals(3, first.getInteger("peak"));
+        assertEquals(new JsonArray().add("PROJ-111").add("PROJ-112").add("PROJ-113"), first.getJsonArray("keys"));
+
+        JsonObject second = detail(out, "2026-03-12");
+
+        assertEquals("2026-03-13", second.getString("lastDay"));
+        assertEquals(new JsonArray().add("PROJ-111").add("PROJ-112").add("PROJ-114"), second.getJsonArray("keys"));
+    }
+
+    @Test
+    void theKeysAreAlwaysThoseOfTheRowsDaysNeverTheWholeHistory()
+    {
+        // 3 issues held all along, a fourth for one day in the middle: three rows, none listing more than its peak
+        for (int n = 1; n <= 3; n++)
+        {
+            issue("w" + n, "PROJ-11" + n, C);
+
+            status("w" + n, "2026-03-09T09:0" + n, "To Do", "In Progress", "person.c");
+        }
+
+        issue("w4", "PROJ-114", C);
+        status("w4", "2026-03-10T09:00", "To Do", "In Progress", "person.c");
+        status("w4", "2026-03-10T18:00", "In Progress", "In QA", "person.c");
+
+        List<JsonObject> out = rows(detect(LocalDate.parse("2026-03-11"), "17:00"), JiraHygiene.WIP_EXCESS);
+
+        assertEquals(3, out.size(), out.toString());
+
+        for (JsonObject row : out)
+        {
+            JsonObject d = row.getJsonObject("detail");
+
+            assertEquals(d.getInteger("peak"), d.getJsonArray("keys").size(), d.encode());
+        }
+
+        assertEquals(4, detail(out, "2026-03-10").getInteger("peak"));
+    }
+
+    @Test
+    void aDipUnderTheLimitEndsARowEvenForTheSameIssues()
+    {
+        for (int n = 1; n <= 3; n++)
+        {
+            issue("w" + n, "PROJ-11" + n, C);
+
+            status("w" + n, "2026-03-09T09:0" + n, "To Do", "In Progress", "person.c");
+        }
+
+        // PROJ-113 out on Tuesday only
+        status("w3", "2026-03-09T19:00", "In Progress", "In QA", "person.c");
+        status("w3", "2026-03-11T09:00", "In QA", "In Progress", "person.c");
+
+        assertEquals(2, rows(detect(LocalDate.parse("2026-03-11"), "17:00"), JiraHygiene.WIP_EXCESS).size());
+    }
+
+    @Test
+    void aStreakIsSplitAtTheMonthSoOldHistoryNeverFoldsIntoOneRow()
+    {
+        // the same 3 issues from Thursday 26 Feb to Tuesday 3 Mar
+        for (int n = 1; n <= 3; n++)
+        {
+            issue("w" + n, "PROJ-11" + n, C);
+
+            status("w" + n, "2026-02-26T09:0" + n, "To Do", "In Progress", "person.c");
+        }
+
+        List<JsonObject> out = rows(detect(LocalDate.parse("2026-03-03"), "17:00"), JiraHygiene.WIP_EXCESS);
+
+        assertEquals(2, out.size(), out.toString());
+        assertEquals("2026-02-27", detail(out, "2026-02-26").getString("lastDay"));
+        assertEquals("2026-03-03", detail(out, "2026-03-02").getString("lastDay"));
+    }
+
+    private static JsonObject detail(List<JsonObject> rows, String firstDay)
+    {
+        return rows.stream().map(r -> r.getJsonObject("detail")).filter(d -> firstDay.equals(d.getString("firstDay")))
+                .findFirst().orElseThrow(() -> new AssertionError("no row from " + firstDay + ": " + rows));
     }
 
     // ------------------------------------------------------------------ attribution

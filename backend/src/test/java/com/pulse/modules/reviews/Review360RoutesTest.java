@@ -1,5 +1,6 @@
 package com.pulse.modules.reviews;
 
+import com.pulse.calc.core.ResultGuard;
 import com.pulse.platform.auth.SessionHandler;
 import com.pulse.testsupport.RoleMatrix;
 import com.pulse.testsupport.TestApi;
@@ -19,6 +20,7 @@ import java.util.Map;
 import static com.pulse.testsupport.TestApi.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Spec culture/review-360 (task 20.3, the parts that do not need calc/people), with the demo seed. */
@@ -103,6 +105,20 @@ class Review360RoutesTest
         assertEquals(200, res.statusCode(), res.bodyAsString());
 
         return res.bodyAsJsonObject();
+    }
+
+    private static JsonObject assignWith(TestApi.Session session, JsonObject body) throws Exception
+    {
+        HttpResponse<Buffer> res = api.post("/api/v1/reviews/360/cycles/" + cycleId + "/assignments", session, body);
+
+        assertEquals(200, res.statusCode(), res.bodyAsString());
+
+        return res.bodyAsJsonObject();
+    }
+
+    private static boolean has(JsonArray rows, String field, String value)
+    {
+        return rows.stream().anyMatch(r -> value.equals(((JsonObject) r).getString(field)));
     }
 
     private static String groupOf(JsonObject result, String reviewerName)
@@ -198,7 +214,7 @@ class Review360RoutesTest
     {
         TestApi.Session rahul = RoleMatrix.session(api, RoleMatrix.MANAGER);
 
-        JsonObject first = assign(rahul, priyaPerson, "arjun@pulse.demo", "sana@pulse.demo");
+        JsonObject first = assign(rahul, priyaPerson, "arjun@pulse.demo");
 
         assertEquals("self", groupOf(first, "Priya Shah"));
 
@@ -206,8 +222,11 @@ class Review360RoutesTest
 
         assertEquals("internal", groupOf(first, "Arjun Mehta"));
 
-        // Spec "Group derivation": a reviewer from another department is cross-department.
-        assertEquals("cross", groupOf(first, "Sana Mirza"));
+        // Spec "Group derivation": a reviewer from another department is cross-department (an Admin picks
+        // across departments; a manager picks within their team).
+        JsonObject cross = assign(RoleMatrix.session(api, RoleMatrix.ADMIN), priyaPerson, "sana@pulse.demo");
+
+        assertEquals("cross", groupOf(cross, "Sana Mirza"));
 
         JsonObject again = assign(rahul, priyaPerson, "arjun@pulse.demo");
 
@@ -224,6 +243,148 @@ class Review360RoutesTest
         assertTrue(result.getJsonArray("skipped").encode().contains("You can't assign yourself"), result.encodePrettily());
 
         assertTrue(api.count("SELECT count(*) FROM audit_log WHERE action = 'review360.reviewer.assign' AND outcome = 'refused'") >= 1);
+    }
+
+    @Test
+    void aManagerChoosesFromTheirOwnTeamOnlyAndAnAdminFromEveryDepartment() throws Exception
+    {
+        JsonObject mine = api.get("/api/v1/reviews/360/assign-options", RoleMatrix.session(api, RoleMatrix.MANAGER)).bodyAsJsonObject();
+
+        assertEquals("manager", mine.getString("mode"));
+
+        assertTrue(has(mine.getJsonArray("subjects"), "id", priyaPerson), mine.encodePrettily());
+
+        assertTrue(has(mine.getJsonArray("reviewers"), "name", "Arjun Mehta"), mine.encodePrettily());
+
+        // Not on Rahul's team: another department, and the Admin.
+        assertFalse(has(mine.getJsonArray("reviewers"), "name", "Sana Mirza"), mine.encodePrettily());
+
+        assertFalse(has(mine.getJsonArray("reviewers"), "id", userOf("hr@pulse.demo")), mine.encodePrettily());
+
+        assertEquals(0, mine.getJsonArray("departments").size());
+
+        JsonObject all = api.get("/api/v1/reviews/360/assign-options", RoleMatrix.session(api, RoleMatrix.ADMIN)).bodyAsJsonObject();
+
+        assertEquals("admin", all.getString("mode"));
+
+        assertTrue(all.getJsonArray("departments").contains("Platform"), all.encodePrettily());
+
+        assertTrue(has(all.getJsonArray("subjects"), "id", priyaPerson), all.encodePrettily());
+
+        assertTrue(has(all.getJsonArray("reviewers"), "name", "Sana Mirza"), all.encodePrettily());
+
+        assertFalse(has(all.getJsonArray("reviewers"), "id", userOf("hr@pulse.demo")), "the Admin is not their own option");
+    }
+
+    @Test
+    void aManagerIsAlwaysTheManagerReviewerAndCannotPickOutsideTheTeam() throws Exception
+    {
+        JsonObject result = assignWith(RoleMatrix.session(api, RoleMatrix.MANAGER), new JsonObject()
+                .put("subjectIds", JsonArray.of(nehaPerson))
+                .put("reviewerIds", JsonArray.of(userOf("sara@pulse.demo"), userOf("sana@pulse.demo"), userOf("hr@pulse.demo")))
+                .put("includeSelf", false).put("includeManager", false));
+
+        // Rahul is Neha's manager review even with includeManager false (another test may have added it first).
+        assertEquals(1, api.count("SELECT count(*) FROM review_requests r JOIN review_reviewer_keys k ON k.pseudonym = r.reviewer_key "
+                + "JOIN users u ON u.id = k.user_id WHERE r.cycle_id = '" + cycleId + "' AND r.subject_id = '" + nehaPerson
+                + "' AND u.email = 'rahul@pulse.demo' AND r.rater_group = 'manager'"));
+
+        assertEquals("internal", groupOf(result, "Sara Khan"), result.encodePrettily());
+
+        assertNull(groupOf(result, "Sana Mirza"));
+
+        assertNull(groupOf(result, "Anita Desai"));
+
+        assertTrue(result.getJsonArray("skipped").encode().contains("Sana Mirza isn't in your team"), result.encodePrettily());
+
+        assertTrue(result.getJsonArray("skipped").encode().contains("Anita Desai isn't in your team"), result.encodePrettily());
+
+    }
+
+    @Test
+    void theWholeTeamAsReviewersAsksNoSelfReviewUnlessTicked() throws Exception
+    {
+        String kiran = personOf("kiran@pulse.demo");
+
+        JsonObject result = assignWith(RoleMatrix.session(api, RoleMatrix.MANAGER), new JsonObject()
+                .put("subjectIds", JsonArray.of(kiran))
+                .put("reviewerIds", JsonArray.of(userOf("kiran@pulse.demo"), userOf("dev@pulse.demo")))
+                .put("includeSelf", false));
+
+        assertNull(groupOf(result, "Kiran Rao"), result.encodePrettily());
+
+        assertEquals("internal", groupOf(result, "Dev Patel"));
+
+        assertEquals(0, api.count("SELECT count(*) FROM review_requests WHERE cycle_id = '" + cycleId + "' AND subject_id = '" + kiran
+                + "' AND rater_group = 'self'"));
+
+        JsonObject ticked = assignWith(RoleMatrix.session(api, RoleMatrix.MANAGER), new JsonObject()
+                .put("subjectIds", JsonArray.of(kiran)).put("includeSelf", true));
+
+        assertEquals("self", groupOf(ticked, "Kiran Rao"), ticked.encodePrettily());
+    }
+
+    @Test
+    void anAdminReviewsManagersOnlyAndOnce() throws Exception
+    {
+        // Profiles for Rahul (Platform's manager) and Meera (reports to the Admin, manages nobody).
+        api.exec("INSERT INTO people (user_id, name, title, department, level, joined_on, ctc, source, external_id) "
+                + "SELECT id, name, title, 'Platform', 'L5', '2022-01-01', 40, 'test', 'rahul-360' FROM users WHERE email = 'rahul@pulse.demo'");
+
+        api.exec("INSERT INTO people (user_id, name, title, department, level, joined_on, ctc, source, external_id) "
+                + "SELECT id, name, title, 'Product', 'L4', '2022-01-01', 30, 'test', 'meera-360' FROM users WHERE email = 'meera@pulse.demo'");
+
+        String rahul = personOf("rahul@pulse.demo");
+
+        String meera = personOf("meera@pulse.demo");
+
+        try
+        {
+            // Meera reports to the Admin but manages nobody: no review from the Admin, and not Rahul's to assign.
+            JsonObject employee = assignWith(RoleMatrix.session(api, RoleMatrix.ADMIN), new JsonObject()
+                    .put("subjectIds", JsonArray.of(meera)).put("includeSelf", false).put("includeManager", true));
+
+            assertNull(groupOf(employee, "Anita Desai"), employee.encodePrettily());
+
+            assertTrue(employee.getJsonArray("skipped").encode().contains("Admins review managers only"), employee.encodePrettily());
+
+            HttpResponse<Buffer> outside = api.post("/api/v1/reviews/360/cycles/" + cycleId + "/assignments",
+                    RoleMatrix.session(api, RoleMatrix.MANAGER), new JsonObject().put("subjectIds", JsonArray.of(meera)));
+
+            assertEquals(403, outside.statusCode(), "Meera is not Rahul's to assign");
+
+            assertTrue(api.get("/api/v1/reviews/360/assign-options", RoleMatrix.session(api, RoleMatrix.ADMIN)).bodyAsJsonObject()
+                    .getJsonArray("departments").contains("Product"));
+
+            JsonObject body = new JsonObject().put("subjectIds", JsonArray.of(priyaPerson)).put("includeSelf", false)
+                    .put("includeManager", false).put("reviewManagers", true);
+
+            JsonObject first = assignWith(RoleMatrix.session(api, RoleMatrix.ADMIN), body);
+
+            // Rahul reports to the Admin: her review of him is the manager review; Priya gets none from her.
+            assertTrue(first.getJsonArray("assigned").stream().anyMatch(a -> rahul.equals(((JsonObject) a).getString("subjectId"))
+                    && "Anita Desai".equals(((JsonObject) a).getString("reviewerName"))
+                    && "manager".equals(((JsonObject) a).getString("group"))), first.encodePrettily());
+
+            assertFalse(first.getJsonArray("assigned").stream().anyMatch(a -> priyaPerson.equals(((JsonObject) a).getString("subjectId"))
+                    && "Anita Desai".equals(((JsonObject) a).getString("reviewerName"))), first.encodePrettily());
+
+            // The rest of the department later, Rahul picked with them and his manager asked: no second review.
+            JsonObject again = assignWith(RoleMatrix.session(api, RoleMatrix.ADMIN), new JsonObject()
+                    .put("subjectIds", JsonArray.of(nehaPerson, rahul)).put("includeSelf", false).put("includeManager", true)
+                    .put("reviewManagers", true));
+
+            assertTrue(again.getJsonArray("skipped").encode().contains("You already review Rahul Nair"), again.encodePrettily());
+
+            assertEquals(1, api.count("SELECT count(*) FROM review_requests r JOIN review_reviewer_keys k ON k.pseudonym = r.reviewer_key "
+                    + "JOIN users u ON u.id = k.user_id WHERE r.cycle_id = '" + cycleId + "' AND r.subject_id = '" + rahul
+                    + "' AND u.email = 'hr@pulse.demo'"));
+        }
+        finally
+        {
+            api.exec("DELETE FROM review_requests WHERE subject_id IN ('" + rahul + "', '" + meera + "')");
+            api.exec("DELETE FROM people WHERE external_id IN ('rahul-360', 'meera-360') AND source = 'test'");
+        }
     }
 
     @Test
@@ -471,6 +632,13 @@ class Review360RoutesTest
 
         long told = notices(RoleMatrix.EMPLOYEE, "review360.results_ready");
 
+        // a value nobody rated in the cycle reaches publish as not applicable, not a number: publish skips it
+        // instead of failing with a 500
+        String unrated = api.queryOne("SELECT k AS value FROM review_requests, jsonb_object_keys(scores) k WHERE cycle_id = '"
+                + q3 + "' ORDER BY k LIMIT 1").getString("value");
+
+        api.exec("UPDATE review_requests SET scores = scores - '" + unrated.replace("'", "''") + "' WHERE cycle_id = '" + q3 + "'");
+
         HttpResponse<Buffer> published = api.post("/api/v1/reviews/360/cycles/" + q3 + "/publish", RoleMatrix.session(api, RoleMatrix.ADMIN),
                 new JsonObject());
 
@@ -499,7 +667,7 @@ class Review360RoutesTest
 
         for (String value : weighted.fieldNames())
         {
-            if (weighted.getValue(value) == null)
+            if (weighted.getValue(value) == null || ResultGuard.isNotApplicable(weighted.getValue(value)))
             {
                 continue;
             }
@@ -515,6 +683,10 @@ class Review360RoutesTest
         }
 
         assertTrue(checked > 0, weighted.encode());
+
+        assertTrue(ResultGuard.isNotApplicable(weighted.getValue(unrated)), weighted.encode());
+        assertEquals(0, api.count("SELECT count(*) FROM culture_ratings WHERE person_id = '" + priyaPerson
+                + "' AND quarter = '2026-Q3' AND value_name = '" + unrated.replace("'", "''") + "' AND source = 'review360'"));
     }
 
     @Test

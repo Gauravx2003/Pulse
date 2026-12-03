@@ -38,12 +38,16 @@ test.describe('Overview', () => {
 
     const attention = card(page, 'Needs attention');
 
-    await expect(attention.locator('thead th')).toHaveText(['Key', 'Summary', 'Status', 'SP', 'Remaining', 'Due', 'Last activity', 'Signals']);
+    await expect(attention.locator('thead th')).toHaveText(['Key', 'Summary', 'Status', 'Remaining', 'Due', 'Last activity', 'Signals']);
     await expect(attention.locator('tbody tr').filter({ hasText: 'PLAT-2271' })).toContainText('Low logged time');
 
     await attention.locator('tbody tr').filter({ hasText: 'PLAT-2271' }).click();
 
-    await expect(drawer(page)).toContainText('Date & time verification');
+    // the signal badges explain themselves in their tooltip; the Date & time verification rows are gone
+    await expect(drawer(page).locator('.pl-badge').filter({ hasText: /^Low logged time$/ })).toHaveAttribute('title', /Jira worklogs cover/);
+    await expect(drawer(page)).not.toContainText('Date & time verification');
+    // other people's routine edits, not counted as activity, sit behind the field-edits toggle
+    await drawer(page).getByRole('button', { name: /^Show all field edits/ }).click();
     await expect(drawer(page)).toContainText('Not counted as activity');
     await expect(drawer(page).getByRole('button', { name: /^Nudge on/ })).toHaveCount(0);
 
@@ -61,7 +65,10 @@ test.describe('Overview', () => {
 
     await page.getByRole('combobox', { name: 'Period' }).selectOption('s:S42');
 
-    await expect(card(page, 'Delivery · Sprint 42')).toContainText('Median cycle time');
+    await expect(page.getByRole('heading', { level: 1, name: 'Priya Shah' })).toBeVisible();
+    // the Delivery card is gone from the Overview
+    await expect(card(page, 'Delivery · Sprint 42')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('Median cycle time');
     // a single sprint would list only itself, so the sprint breakdown is for months and releases
     await expect(card(page, 'Sprints in Sprint 42')).toHaveCount(0);
 
@@ -125,5 +132,112 @@ test.describe('Work items', () => {
     await expect(toast(page, 'Slack DM sent to Sara Khan about PLAT-2247')).toBeVisible();
     await expect(drawer(page).getByRole('button', { name: 'Nudge on Slack' })).toBeDisabled();
     await expect(drawer(page)).toContainText('You nudged this issue recently.');
+  });
+});
+
+test.describe('Period type', () => {
+  test.beforeEach(async ({ context }) => {
+    await distinctIp(context);
+  });
+
+  test('no releases (Jira versions not used): no Release button on Overview, Work items and Team utilization', async ({ page }) => {
+    await page.route(/\/api\/v1\/periods$/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+
+      await route.fulfill({ response: res, json: { ...body, releases: [] } });
+    });
+
+    await signIn(page, DEMO.manager);
+
+    for (const path of ['/overview', '/work-items', '/team-utilization']) {
+      await page.goto(path);
+
+      const kinds = page.getByRole('group', { name: 'Period type' });
+
+      await expect(kinds.getByRole('button', { name: 'Sprint' })).toBeVisible();
+      await expect(kinds.getByRole('button', { name: 'Month' })).toBeVisible();
+      await expect(kinds.getByRole('button', { name: 'Release' })).toHaveCount(0);
+    }
+  });
+});
+
+test.describe('Issue drawer activity', () => {
+  test.beforeEach(async ({ context }) => {
+    await distinctIp(context);
+  });
+
+  test('meaningful events by default; routine field edits behind a toggle, same-minute repeats folded', async ({ page }) => {
+    const ev = (id, at, kind, field, summary) => ({ id, occurredAt: at, kind, field, summary, actorName: 'Person A', isBot: false, counted: false });
+
+    await page.route(/\/api\/v1\/work\/issues\/PLAT-2217$/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+
+      body.timeline = [
+        ev('e1', '2026-09-25T10:39:30Z', 'field_change', 'Fix Version', 'Field “Fix Version” edited'),
+        ev('e2', '2026-09-25T10:39:10Z', 'field_change', 'Fix Version', 'Field “Fix Version” edited'),
+        ev('e3', '2026-09-25T09:00:00Z', 'field_change', 'labels', 'Field “labels” edited'),
+        ev('e4', '2026-09-24T09:00:00Z', 'field_change', 'End Time (Dev)', 'Field “End Time (Dev)” edited'),
+        ev('e5', '2026-09-23T09:00:00Z', 'transition', 'status', 'Status → In Progress'),
+        ev('e6', '2026-09-22T09:00:00Z', 'comment', null, 'Comment'),
+        ev('e7', '2026-09-21T09:00:00Z', 'sprint_change', 'Sprint', 'Moved to Sprint 43'),
+        ev('e8', '2026-09-20T09:00:00Z', 'assignee_change', 'assignee', 'Assigned to Person A'),
+        ev('e9', '2026-09-19T09:00:00Z', 'commit', null, 'Commit a1b2c3'),
+      ];
+
+      await route.fulfill({ response: res, json: body });
+    });
+
+    await signIn(page, DEMO.employee);
+    await page.goto('/work-items?issue=PLAT-2217');
+
+    const activity = drawer(page).locator('section[aria-labelledby="activity-title"]');
+    const rows = activity.locator('ul.timeline > li');
+    const toggle = activity.getByRole('button', { name: /field edits/ });
+
+    await expect(toggle).toHaveText('Show all field edits (4)');
+    await expect(rows).toHaveCount(5);
+
+    for (const text of ['End Time (Dev)', 'Status → In Progress', 'Comment', 'Assigned to Person A', 'Commit a1b2c3']) {
+      await expect(rows.filter({ hasText: text })).toHaveCount(1);
+    }
+
+    await expect(activity).not.toContainText('Fix Version');
+
+    await toggle.click();
+    await expect(toggle).toHaveText('Hide field edits');
+    await expect(rows).toHaveCount(8);
+    await expect(rows.filter({ hasText: 'Field “Fix Version” edited (×2)' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'labels' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'Moved to Sprint 43' })).toHaveCount(1);
+  });
+});
+
+test.describe('Overview of a period frozen before units', () => {
+  test.beforeEach(async ({ context }) => {
+    await distinctIp(context);
+  });
+
+  test('a closed sprint snapshot with no unit and nothing committed reads in issues, not "Story points 0 / 0"', async ({ page }) => {
+    await page.route(/\/api\/v1\/work\/people\/[^/]+\/overview\?period=s%3AS42|\/overview\?period=s:S42/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+
+      // what a sprint frozen by an older build holds: no unit, nothing committed
+      body.metrics = { ...body.metrics, com: 0, dsp: 0, commit: { notApplicable: true } };
+      delete body.metrics.unit;
+
+      await route.fulfill({ response: res, json: body });
+    });
+
+    await signIn(page, DEMO.employee);
+    await page.goto('/overview');
+    await page.getByRole('combobox', { name: 'Period' }).selectOption('s:S42');
+
+    // the issue layout: On-time delivery and Issues done, never the empty story-point tile
+    await expect(page.locator('main')).toContainText('On-time delivery');
+    await expect(page.locator('main')).toContainText('Issues done');
+    await expect(page.locator('main')).not.toContainText('Story points');
   });
 });

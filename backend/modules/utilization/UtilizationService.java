@@ -60,7 +60,7 @@ public final class UtilizationService
             {
                 JsonObject p = period.result();
 
-                boolean live = "sprint".equals(p.getString("kind")) && p.getBoolean("live", false);
+                boolean live = "sprint".equals(p.getString("kind")) && p.getBoolean("active", false);
 
                 StringBuilder ids = new StringBuilder();
 
@@ -108,7 +108,7 @@ public final class UtilizationService
      */
     private static JsonObject unassigned(JsonObject body, boolean everyone)
     {
-        if (!everyone && body.getValue("unassigned") instanceof JsonObject loose)
+        if (!everyone && body.getValue("unassigned") instanceof JsonObject loose && !ResultGuard.isNotApplicable(loose))
         {
             body.put("unassigned", loose.copy().put("items", new JsonArray()));
         }

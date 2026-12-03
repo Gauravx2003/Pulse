@@ -115,7 +115,13 @@ class ProgressFormulasTest
 
         for (String id : visible)
         {
-            JsonArray expected = (JsonArray) oracle.eval("achievements(person('" + id + "')).map(function(a){return a[0]+' | '+a[1]+' | '+a[2]})");
+            // Changed by design (bugs-support-live-redesign): "Proactive fixer" counts the person's self-picked fixes
+            // resolved this quarter (Q3 from 1 Jul), not their fixes of bugs in others' code.
+            JsonArray expected = (JsonArray) oracle.eval("(function(id){var n=BUGS.filter(function(b){return b.fixedBy===id"
+                    + "&&b.status==='Resolved'&&b.proactive&&b.resolved>='2026-07-01'}).length;var out=[];"
+                    + "achievements(person(id)).forEach(function(a){if(a[0]==='Proactive fixer'){if(n>0)out.push(a[0]+' | '+n"
+                    + "+' self-picked bug fix(es) | '+a[2])}else out.push(a[0]+' | '+a[1]+' | '+a[2])});"
+                    + "return out})('" + id + "')");
 
             JsonArray actual = new JsonArray();
 

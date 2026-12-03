@@ -75,12 +75,10 @@
     <ResultsPanel v-else-if="resultsFor" :results="resultsFor.results" />
   </PlModal>
 
-  <FormModal
+  <AssignReviewersModal
     :open="assignOpen"
-    title="Assign reviewers"
-    intro="Groups are derived: the subject is Self, their manager is Manager, the same department is Peers, others are Cross-department."
-    :fields="assignFields"
-    submit-label="Assign"
+    :options="assignOptions"
+    :me-id="session.me?.user?.id ?? ''"
     :save="assign"
     @close="assignOpen = false"
     @saved="afterAssign"
@@ -117,12 +115,12 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '@/api/client.js';
 import { Badge } from '@/kit/index.js';
-import { loadPeople, people } from '@/shell/person.js';
 import { refreshNotifications } from '@/shell/notifications.js';
 import { can, session } from '@/shell/session.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlConfirm, PlField, PlLoading, PlModal, PlTable, PlTabs, showToast } from '@/ui/index.js';
 import FormModal from '../training/FormModal.vue';
+import AssignReviewersModal from './AssignReviewersModal.vue';
 import ResultsPanel from './ResultsPanel.vue';
 import ReviewFormModal from './ReviewFormModal.vue';
 import { cycleTone, groupLabel, statusLabel, statusTone } from './presentation.js';
@@ -145,7 +143,7 @@ const error = ref('');
 const toGive = ref([]);
 const cycles = ref([]);
 const assignments = ref([]);
-const reviewers = ref([]);
+const assignOptions = ref({ mode: isAdmin ? 'admin' : 'manager', subjects: [], reviewers: [], departments: [] });
 const mineCycle = ref(typeof route.query.cycle === 'string' ? route.query.cycle : '');
 const mine = ref(null);
 const formFor = ref(typeof route.query.request === 'string' ? route.query.request : null);
@@ -182,19 +180,6 @@ const cycleColumns = [
 const running = computed(() => cycles.value.find((c) => c.status === 'running' && c.kind === '360') ?? null);
 
 const cycleOptions = computed(() => cycles.value.filter((c) => c.kind === '360').map((c) => ({ value: c.id, label: `${c.name} · ${c.status}` })));
-
-const assignFields = computed(() => [
-  { key: 'subjectId', label: 'Subject', type: 'select', required: true, options: (people.value ?? []).map((p) => ({ value: p.id, label: p.name })) },
-  {
-    key: 'reviewerId',
-    label: 'Reviewer',
-    type: 'select',
-    required: true,
-    options: reviewers.value.map((u) => ({ value: u.id, label: `${u.name}${u.department ? ` · ${u.department}` : ''}` })),
-  },
-  { key: 'includeSelf', label: 'Also ask the subject for a self review', type: 'checkbox' },
-  { key: 'includeManager', label: 'Also ask their manager', type: 'checkbox' },
-]);
 
 function cycleName(id) {
   return cycles.value.find((c) => c.id === id)?.name ?? '';
@@ -240,9 +225,10 @@ async function loadTeam() {
   }
 
   try {
-    const [a, r] = await Promise.all([api.get(`/reviews/360/cycles/${running.value.id}/assignments`), api.get('/reviews/360/reviewer-options')]);
+    // A manager's choices are their own team; an Admin's span every department (server-side).
+    const [a, o] = await Promise.all([api.get(`/reviews/360/cycles/${running.value.id}/assignments`), api.get('/reviews/360/assign-options')]);
     assignments.value = a.items;
-    reviewers.value = r.items;
+    assignOptions.value = o;
   } catch (e) {
     error.value = e.message;
   }
@@ -277,7 +263,6 @@ async function loadMine() {
 loadGive();
 loadCycles().then(() => {
   if (isManager) {
-    loadPeople().catch(() => {});
     loadTeam();
   }
 });
@@ -305,7 +290,7 @@ let lastAssign = null;
 async function assign(v) {
   lastAssign = await api.post(
     `/reviews/360/cycles/${running.value.id}/assignments`,
-    { subjectIds: [v.subjectId], reviewerIds: [v.reviewerId], includeSelf: !!v.includeSelf, includeManager: !!v.includeManager },
+    v,
     { quiet: true },
   );
 }
@@ -315,8 +300,13 @@ async function afterAssign() {
 
   const made = (lastAssign?.assigned ?? []).length;
   const skipped = (lastAssign?.skipped ?? []).map((s) => s.reason ?? s.message ?? '').filter(Boolean);
+  // many pairs can be skipped for the same reason: each reason once, with its count
+  const reasons = [...new Set(skipped)].map((r) => {
+    const n = skipped.filter((x) => x === r).length;
+    return n > 1 ? `${r} (${n}×)` : r;
+  });
 
-  showToast([`${made} reviewer${made === 1 ? '' : 's'} assigned · they are notified`, ...skipped].join(' · '));
+  showToast([`${made} reviewer${made === 1 ? '' : 's'} assigned · they are notified`, ...reasons].join(' · '));
   refreshNotifications();
   await loadTeam();
 }

@@ -22,6 +22,7 @@ GET /api/v1/reviews/reminders => 200 200 200 200 200 200
 GET /api/v1/reviews/360/cycles => 200 200 200 200 200 200
 POST /api/v1/reviews/360/cycles {"name":"x","quarter":"bad","dueOn":"2026-10-30"} => 400 403 403 403 403 403
 GET /api/v1/reviews/360/cycles/{id:review_cycles.name=Q3%202026%20360°%20review}/assignments => 200 200 403 403 403 403
+GET /api/v1/reviews/360/assign-options => 200 200 403 403 403 403
 POST /api/v1/reviews/360/cycles/{id:review_cycles.name=Q3%202026%20360°%20review}/assignments {"subjectIds":[]} => 200 200 403 403 403 403
 GET /api/v1/reviews/360/cycles/{id:review_cycles.name=Q3%202026%20360°%20review}/progress => 404 404 200 200 200 404
 GET /api/v1/reviews/360/cycles/{id:review_cycles.name=Q2%202026%20360°%20review}/results => 404 404 200 200 200 404

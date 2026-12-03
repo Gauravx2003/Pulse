@@ -1,11 +1,10 @@
 <script setup>
 // Action center (reference 6.1 "Screen detail — Action center", spec insight/action-center): the manager's
-// landing page. Five KPIs; Do today (every module's items, High → Medium → Low, one button each opening
-// the right screen, tab and person, plus any in-place actions an item carries; an item about one issue opens the
-// issue drawer on this page); people signals (click → Progress); the sprint forecast; next-sprint
-// capacity with a team total; skills coverage; team pulse and team wins; the Weekly digest preview. The
-// page loads in one request (GET /action_center/overview); a section that fails shows its own error.
-import { computed, onMounted, reactive, ref } from 'vue';
+// landing page. Three KPIs (Needs you, People to watch, Team pulse); Do today (every module's items, High → Medium →
+// Low, one button each opening the right screen, tab and person, plus any in-place actions an item carries; an item
+// about one issue opens the issue drawer on this page); people signals (click → Progress); skills coverage; team pulse
+// and team wins; the Weekly digest preview. The page loads in one request (GET /action_center/overview); a section that fails shows its own error.
+import { computed, onMounted, reactive, ref, watch as watchValue } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
@@ -13,7 +12,7 @@ import { heatClass } from '@/kit/tones.js';
 import { loadPeriods } from '@/shell/period.js';
 import { setPerson } from '@/shell/person.js';
 import { formatDate } from '@/ui/format.js';
-import { PlAlert, PlCard, PlKpiRow, PlPageHeader, PlTable, showToast } from '@/ui/index.js';
+import { PlAlert, PlCard, PlKpiRow, PlPageHeader, PlTable, PlTabs, showToast } from '@/ui/index.js';
 import { initials, num, val } from '../work/presentation.js';
 import WinsList from '../progress/WinsList.vue';
 import IssueDrawer from '../work/IssueDrawer.vue';
@@ -21,7 +20,7 @@ import JiraReviewDialog from '../work/JiraReviewDialog.vue';
 import DigestModal from './DigestModal.vue';
 import { openTarget } from './targets.js';
 
-const SECTIONS = ['items', 'signals', 'forecast', 'capacity', 'coverage', 'pulse', 'wins'];
+const SECTIONS = ['items', 'signals', 'coverage', 'pulse', 'wins'];
 
 const PRIORITY_TONES = { High: 'danger', Medium: 'accent', Low: '' };
 
@@ -30,26 +29,6 @@ const SIGNAL_COLUMNS = [
   { key: 'risk', label: 'Risk' },
   { key: 'signals', label: 'Signals' },
   { key: 'next', label: 'Suggested next step' },
-];
-
-const FORECAST_COLUMNS = [
-  { key: 'name', label: 'Person' },
-  { key: 'remaining', label: 'Remaining', num: true },
-  { key: 'capacity', label: 'Capacity left', num: true },
-  { key: 'pct', label: 'Fits' },
-  { key: 'carry', label: 'Likely to carry over' },
-];
-
-const CAPACITY_COLUMNS = [
-  { key: 'name', label: 'Person' },
-  { key: 'days', label: 'Days', num: true },
-  { key: 'leave', label: 'Leave', num: true },
-  { key: 'visits', label: 'Visits', num: true },
-  { key: 'trainingHours', label: 'Training h', num: true },
-  { key: 'mentoringHours', label: 'Mentoring h', num: true },
-  { key: 'focusDays', label: 'Focus days', num: true },
-  { key: 'velocity', label: 'Velocity', num: true },
-  { key: 'suggestedPoints', label: 'Suggest SP', num: true },
 ];
 
 const router = useRouter();
@@ -94,31 +73,84 @@ const items = computed(() => data.items?.items ?? []);
 const high = computed(() => items.value.filter((i) => i.priority === 'High').length);
 const unavailable = computed(() => data.items?.unavailable ?? []);
 
+// Do today: priority tabs, search, source and person filters, and pages of PAGE_SIZE, all over the loaded items
+const PAGE_SIZE = 10;
+const PRIORITIES = ['High', 'Medium', 'Low'];
+const ALL = 'all';
+
+const priority = ref(ALL);
+const search = ref('');
+const sourceFilter = ref(ALL);
+const personFilter = ref(ALL);
+const page = ref(1);
+
+/** The items that pass every filter except `skip`, so each control counts what choosing it would show. */
+function filtered(skip) {
+  const q = search.value.trim().toLowerCase();
+
+  return items.value.filter(
+    (i) =>
+      (skip === 'priority' || priority.value === ALL || i.priority === priority.value) &&
+      (skip === 'source' || sourceFilter.value === ALL || i.source === sourceFilter.value) &&
+      (skip === 'person' || personFilter.value === ALL || i.personName === personFilter.value) &&
+      (!q || `${i.text} ${i.personName ?? ''} ${i.source ?? ''}`.toLowerCase().includes(q)),
+  );
+}
+
+/** [{ key, label, count }] of the distinct values of `field`, by count then name. */
+function options(list, field) {
+  const counts = new Map();
+
+  list.forEach((i) => {
+    const v = i[field];
+
+    if (v) {
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+  });
+
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([key, count]) => ({ key, label: key, count }));
+}
+
+const priorityTabs = computed(() => {
+  const list = filtered('priority');
+
+  return [{ key: ALL, label: 'All', count: list.length }, ...PRIORITIES.map((p) => ({ key: p, label: p, count: list.filter((i) => i.priority === p).length }))];
+});
+const sourceOptions = computed(() => options(filtered('source'), 'source'));
+const personOptions = computed(() => options(filtered('person'), 'personName'));
+
+const shownItems = computed(() => filtered(null));
+const pages = computed(() => Math.max(1, Math.ceil(shownItems.value.length / PAGE_SIZE)));
+const pageItems = computed(() => shownItems.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE));
+const filtering = computed(
+  () => priority.value !== ALL || sourceFilter.value !== ALL || personFilter.value !== ALL || search.value.trim() !== '',
+);
+
+watchValue([priority, search, sourceFilter, personFilter], () => {
+  page.value = 1;
+});
+
+// an item done in place can empty the last page
+watchValue(pages, (n) => {
+  if (page.value > n) {
+    page.value = n;
+  }
+});
+
+function clearFilters() {
+  priority.value = ALL;
+  search.value = '';
+  sourceFilter.value = ALL;
+  personFilter.value = ALL;
+}
+
 const signalRows = computed(() => data.signals?.people ?? []);
 const watch = computed(() => data.signals?.watch ?? []);
 
-const forecastRows = computed(() => data.forecast?.people ?? []);
-const sprintName = computed(() => {
-  const name = data.forecast?.sprintName;
-  const key = data.forecast?.sprint;
+// nobody answered the weekly pulse: "No low scores" would claim more than it knows
+const pulseAnswered = computed(() => (data.pulse?.answered ?? 0) > 0);
 
-  if (typeof name === 'string' && name) {
-    return name;
-  }
-
-  return typeof key === 'string' ? key.replace(/^s:/, '') : 'Sprint';
-});
-
-const capacitySprint = computed(() => data.capacity?.sprint ?? null);
-const capacityRows = computed(() => {
-  const rows = (data.capacity?.people ?? []).map((r) => ({ ...r }));
-
-  if (rows.length) {
-    rows.push({ id: 'total', name: 'Team', total: true, focusDays: data.capacity.total.focusDays, suggestedPoints: data.capacity.total.suggestedPoints });
-  }
-
-  return rows;
-});
 
 const coveragePeople = computed(() => data.coverage?.people ?? []);
 const coverageColumns = computed(() => [
@@ -247,7 +279,7 @@ function meter(value) {
       </template>
     </PlPageHeader>
 
-    <PlKpiRow :columns="5" label="Action center summary">
+    <PlKpiRow :columns="3" label="Action center summary">
       <StatTile
         eyebrow="Needs you"
         :value="data.items ? items.length : '—'"
@@ -261,24 +293,11 @@ function meter(value) {
         :foot="data.signals ? firstNames(watch) || 'Nobody at high risk' : ''"
       />
       <StatTile
-        :eyebrow="`${sprintName} forecast`"
-        :value="data.forecast ? num(data.forecast.fitsPct, 0) : '—'"
-        :unit="data.forecast ? '% fits' : ''"
-        :badge="data.forecast ? (data.forecast.carry ? `${data.forecast.carry} issues likely to carry over` : 'Fits capacity') : ''"
-        :badge-tone="data.forecast?.carry ? 'accent' : 'ok'"
-      />
-      <StatTile
         eyebrow="Team pulse"
         :value="data.pulse ? num(data.pulse.mood, 1) : '—'"
         :unit="data.pulse && val(data.pulse.mood) !== null ? '/ 5' : ''"
-        :badge="data.pulse ? (lowPulse.length ? `${lowPulse.length} low this week` : 'No low scores') : ''"
-        :badge-tone="lowPulse.length ? 'danger' : 'ok'"
-      />
-      <StatTile
-        eyebrow="Next sprint capacity"
-        :value="data.capacity ? num(data.capacity.total.suggestedPoints, 0) : '—'"
-        :unit="data.capacity ? 'SP' : ''"
-        :foot="capacitySprint ? `${capacitySprint.name} · ${formatDate(capacitySprint.from)}` : ''"
+        :badge="!data.pulse ? '' : !pulseAnswered ? 'No answers yet' : lowPulse.length ? `${lowPulse.length} low this week` : 'No low scores'"
+        :badge-tone="!pulseAnswered ? '' : lowPulse.length ? 'danger' : 'ok'"
       />
     </PlKpiRow>
 
@@ -293,8 +312,30 @@ function meter(value) {
         <Badge v-if="data.items" :text="`${items.length} item${items.length === 1 ? '' : 's'}`" :tone="items.length ? 'accent' : 'ok'" />
       </template>
       <PlAlert v-if="errors.items" badge="Error" tone="danger">{{ errors.items }}</PlAlert>
+      <div v-if="items.length" class="controls">
+        <div class="chips"><PlTabs v-model="priority" :tabs="priorityTabs" label="Filter by priority" /></div>
+        <input
+          v-model="search"
+          class="pl-input is-sm search"
+          type="search"
+          placeholder="Search items or people"
+          aria-label="Search Do today"
+        />
+        <select v-model="sourceFilter" class="pl-input is-sm" aria-label="Source">
+          <option :value="ALL">All sources</option>
+          <option v-for="o in sourceOptions" :key="o.key" :value="o.key">{{ o.label }} ({{ o.count }})</option>
+        </select>
+        <select v-model="personFilter" class="pl-input is-sm" aria-label="Person">
+          <option :value="ALL">All people</option>
+          <option v-for="o in personOptions" :key="o.key" :value="o.key">{{ o.label }} ({{ o.count }})</option>
+        </select>
+      </div>
+      <p v-if="items.length && !shownItems.length" class="pl-caption no-match">
+        No items match.
+        <button type="button" class="pl-btn pl-btn-sm" @click="clearFilters">Clear filters</button>
+      </p>
       <ul class="todo">
-        <li v-for="(i, n) in items" :key="`${i.key}-${n}`" class="todo-item">
+        <li v-for="(i, n) in pageItems" :key="`${i.key}-${(page - 1) * PAGE_SIZE + n}`" class="todo-item">
           <div class="todo-body">
             <div class="todo-head">
               <Badge :text="i.priority" :tone="PRIORITY_TONES[i.priority] ?? ''" />
@@ -323,6 +364,18 @@ function meter(value) {
           </div>
         </li>
       </ul>
+      <div v-if="shownItems.length > PAGE_SIZE || filtering" class="pager">
+        <span class="pl-caption">
+          {{ shownItems.length ? `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, shownItems.length)} of ${shownItems.length}` : '0' }}
+          {{ filtering ? `· filtered from ${items.length}` : '' }}
+        </span>
+        <button v-if="filtering" type="button" class="pl-btn pl-btn-sm" @click="clearFilters">Clear filters</button>
+        <template v-if="pages > 1">
+          <button type="button" class="pl-btn pl-btn-sm" aria-label="Previous page" :disabled="page <= 1" @click="page -= 1">Previous</button>
+          <span class="pl-caption">Page {{ page }} of {{ pages }}</span>
+          <button type="button" class="pl-btn pl-btn-sm" aria-label="Next page" :disabled="page >= pages" @click="page += 1">Next</button>
+        </template>
+      </div>
       <p v-if="unavailable.length" class="pl-caption">Some sources could not be read just now: {{ unavailable.join(', ') }}.</p>
     </PlCard>
 
@@ -351,59 +404,6 @@ function meter(value) {
         <template #cell-next="{ row }">
           <span class="pl-caption">{{ row.next }}</span>
         </template>
-      </PlTable>
-    </PlCard>
-
-    <PlCard
-      :title="`${sprintName} forecast`"
-      subtitle="Open issues ordered by due date are filled into each person’s remaining focus hours; what does not fit is likely to carry over — decide now, not on the last day"
-      :loading="!data.forecast && !errors.forecast"
-    >
-      <template #actions>
-        <RouterLink class="pl-btn pl-btn-sm" to="/team-utilization">Team utilization →</RouterLink>
-      </template>
-      <PlAlert v-if="errors.forecast" badge="Error" tone="danger">{{ errors.forecast }}</PlAlert>
-      <PlTable v-if="data.forecast" :columns="FORECAST_COLUMNS" :rows="forecastRows" row-key="id" label="Sprint forecast" empty-text="No active sprint.">
-        <template #cell-remaining="{ row }">{{ num(row.remaining, 0) }} h</template>
-        <template #cell-capacity="{ row }">{{ num(row.capacity, 0) }} h</template>
-        <template #cell-pct="{ row }">
-          <span class="fit">
-            <span class="pl-meter" role="img" :aria-label="`${row.name}: ${row.pct}% fits`">
-              <span class="pl-meter-fill" :class="fill(row.tone)" :style="{ width: `${Math.min(row.pct, 100)}%` }" />
-            </span>
-            <span class="pl-mono">{{ row.pct }}%</span>
-          </span>
-        </template>
-        <template #cell-carry="{ row }">
-          <span v-if="row.carry.length" class="carry">
-            <span v-for="c in row.carry" :key="c.key"><span class="pl-mono">{{ c.key }}</span> <span class="pl-caption">{{ num(c.rem, 0) }} h</span></span>
-          </span>
-          <span v-else class="pl-caption">None</span>
-        </template>
-      </PlTable>
-    </PlCard>
-
-    <PlCard
-      :title="capacitySprint ? `Next sprint capacity · ${capacitySprint.name} (${formatDate(capacitySprint.from)} – ${formatDate(capacitySprint.end)})` : 'Next sprint capacity'"
-      subtitle="Leave from HRMS, planned customer visits, training plans and mentoring time are taken out first · velocity = done SP per working day over the last 3 sprints"
-      :loading="!data.capacity && !errors.capacity"
-    >
-      <PlAlert v-if="errors.capacity" badge="Error" tone="danger">{{ errors.capacity }}</PlAlert>
-      <PlTable v-if="data.capacity" :columns="CAPACITY_COLUMNS" :rows="capacityRows" row-key="id" label="Next sprint capacity">
-        <template #cell-name="{ row }">
-          <b v-if="row.total">{{ row.name }}</b>
-          <span v-else class="who">{{ row.name }}<Badge v-if="row.newJoiner" text="Onboarding" tone="info" /></span>
-        </template>
-        <template #cell-days="{ row }">{{ row.total ? '' : row.days }}</template>
-        <template #cell-leave="{ row }">{{ row.total ? '' : row.leave }}</template>
-        <template #cell-visits="{ row }">
-          <template v-if="!row.total"><Badge v-if="row.visits" :text="`${row.visits} d`" tone="brand" /><span v-else>0</span></template>
-        </template>
-        <template #cell-trainingHours="{ row }">{{ row.total ? '' : row.trainingHours }}</template>
-        <template #cell-mentoringHours="{ row }">{{ row.total ? '' : num(row.mentoringHours, 1) }}</template>
-        <template #cell-focusDays="{ row }"><b>{{ num(row.focusDays, 1) }}</b></template>
-        <template #cell-velocity="{ row }">{{ row.total ? '' : `${num(row.velocity, 1)} SP/d` }}</template>
-        <template #cell-suggestedPoints="{ row }"><b>{{ val(row.suggestedPoints) === null ? '—' : row.suggestedPoints }}</b></template>
       </PlTable>
     </PlCard>
 
@@ -470,6 +470,39 @@ function meter(value) {
 </template>
 
 <style scoped>
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.chips {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.search {
+  width: 220px;
+  max-width: 100%;
+}
+
+.no-match {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+
 .pl-grid.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
@@ -533,20 +566,6 @@ function meter(value) {
   padding: 0;
   display: grid;
   gap: var(--space-1);
-}
-
-.fit {
-  display: grid;
-  grid-template-columns: minmax(60px, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  min-width: 120px;
-}
-
-.carry {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
 }
 
 .cell {

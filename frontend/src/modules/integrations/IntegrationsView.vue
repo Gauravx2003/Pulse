@@ -68,6 +68,11 @@
             <input v-model="jira.ignoreBotEdits" type="checkbox" role="switch" class="pl-switch" />
             Ignore edits by bots and non-assignees when computing last activity
           </label>
+          <div class="active-sprint">
+            <span class="pl-field-label">Active sprint</span>
+            <span class="pl-caption">{{ activeSprintText }}</span>
+            <button type="button" class="pl-btn pl-btn-sm" @click="sprintDialog = true">Set active sprint</button>
+          </div>
           <p class="pl-note">
             Endpoints: <span class="pl-mono">/rest/agile/1.0/board/{id}/sprint?state=active</span> ·
             <span class="pl-mono">/sprint/{id}/issue</span> · <span class="pl-mono">/issue/{key}/changelog</span> ·
@@ -84,7 +89,7 @@
           <template #cell-time="{ value }"><span class="pl-mono">{{ value }}</span></template>
           <template #cell-message="{ value }"><span class="pl-caption">{{ value }}</span></template>
           <template #cell-outcome="{ row }">
-            <Badge :text="row.ok ? 'OK' : 'Error'" :tone="row.ok ? 'ok' : 'danger'" />
+            <Badge :text="row.outcome.text" :tone="row.outcome.tone" />
           </template>
         </PlTable>
       </PlCard>
@@ -189,6 +194,8 @@
       @close="credentialsOpen = false"
       @saved="onCredentialsSaved"
     />
+
+    <ActiveSprintDialog :open="sprintDialog" @close="sprintDialog = false" @changed="loadActiveSprint" />
   </div>
 </template>
 
@@ -207,12 +214,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api } from '@/api/client.js';
 import { reloadPeriods } from '@/shell/period.js';
 import { Badge, IntegrationTile } from '@/kit/index.js';
-import { formatDateTime, formatDateWithYear } from '@/ui/format.js';
+import { formatDate, formatDateTime, formatDateWithYear } from '@/ui/format.js';
 import { PlAlert, PlCard, PlField, PlPageHeader, PlTable, showToast } from '@/ui/index.js';
 import CredentialsModal from './CredentialsModal.vue';
 import SeededCredentialsModal from './SeededCredentialsModal.vue';
 import SettingsModal from './SettingsModal.vue';
 import UnmatchedAccountsPanel from './UnmatchedAccountsPanel.vue';
+import ActiveSprintDialog from '../work/ActiveSprintDialog.vue';
 import { ACTION_LABELS, JIRA_BOARDS, STATE_TONES, SYNC_MODE_LABELS, triggerLabel } from './presentation.js';
 
 const SYNC_COLUMNS = [
@@ -245,6 +253,13 @@ const JOB_OUTCOMES = {
   running: { text: 'Retrying', tone: 'accent' },
 };
 
+/** Badge of a sync_log row: a run still in progress is not an error. */
+const SYNC_OUTCOMES = {
+  success: { text: 'OK', tone: 'ok' },
+  running: { text: 'Running', tone: 'accent' },
+  failed: { text: 'Error', tone: 'danger' },
+};
+
 const tiles = ref([]);
 const jobs = ref([]);
 const runningJob = ref('');
@@ -253,6 +268,38 @@ const jira = ref(null);
 const syncLog = ref([]);
 const activity = ref([]);
 const loading = ref(true);
+
+// the active sprint, and whether it was set in Pulse (change jira-future-sprints): for teams that never start sprints in Jira
+const sprintDialog = ref(false);
+const activeSprint = ref(null);
+
+const activeSprintText = computed(() => {
+  const a = activeSprint.value;
+
+  if (!a) {
+    return 'Loading…';
+  }
+
+  const o = a.override && !a.override.notApplicable ? a.override : null;
+
+  if (o) {
+    return `${o.name ?? o.key}, ${formatDate(o.manualStartsOn)} – ${formatDate(o.manualEndsOn)} · set in Pulse${o.updatedBy ? ` by ${o.updatedBy}` : ''}`;
+  }
+
+  const running = a.active ? (a.sprints ?? []).find((s) => `s:${s.key}` === a.active) : null;
+
+  return running ? `${running.name ?? running.key} · from Jira` : 'None: no sprint holds today. Set the sprint the team is running.';
+});
+
+async function loadActiveSprint() {
+  try {
+    activeSprint.value = await api.get('/work/sprints');
+  } catch {
+    activeSprint.value = { sprints: [], active: null, override: null };
+  }
+}
+
+loadActiveSprint();
 const loadError = ref('');
 const busy = ref(false);
 const syncing = ref(false);
@@ -292,7 +339,7 @@ const syncRows = computed(() =>
     tool: toolName(s.tool),
     trigger: triggerLabel(s.trigger),
     message: s.message,
-    ok: s.outcome === 'success',
+    outcome: SYNC_OUTCOMES[s.outcome] ?? SYNC_OUTCOMES.failed,
   })),
 );
 
@@ -562,6 +609,13 @@ onBeforeUnmount(() => clearTimeout(pollTimer));
 }
 
 .board,
+.active-sprint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .switch-row {
   display: inline-flex;
   align-items: center;

@@ -1,8 +1,10 @@
 package com.pulse.modules.work;
 
 import com.pulse.calc.core.CalcService;
+import com.pulse.calc.core.PeriodCalendar;
 import com.pulse.calc.core.ResultGuard;
 import com.pulse.calc.work.PhaseDwell;
+import com.pulse.calc.work.TeamFormulas;
 import com.pulse.calc.work.WorkViewFormulas;
 import com.pulse.calc.work.WorkloadFormulas;
 import com.pulse.platform.http.ApiException;
@@ -17,9 +19,11 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -124,6 +128,7 @@ public class WorkService
                     .put("onboarding", onPlan(onboarding.result()))
                     .put("period", period)
                     .put("live", live)
+                    .put("planned", PeriodCalendar.isPlanned(period))
                     .put("utilizationTrend", trend.result())
                     .put("bugs", bugs.result())
                     .put("index", index.result()));
@@ -140,6 +145,17 @@ public class WorkService
     public Future<JsonObject> workItems(JsonObject user, String personId, String view, String periodKey, String filter,
                                         String source, String query, String sort)
     {
+        return workItems(user, personId, view, periodKey, filter, source, query, sort, null);
+    }
+
+    /**
+     * {@link #workItems(JsonObject, String, String, String, String, String, String, String)} limited to the issues
+     * in {@code keys} (comma-separated, at most {@link #MAX_KEYS}): the open view an Action center row opens, so
+     * the list shows only the issues the row names. Keys are allowed in the open view only.
+     */
+    public Future<JsonObject> workItems(JsonObject user, String personId, String view, String periodKey, String filter,
+                                        String source, String query, String sort, String keys)
+    {
         String shown = view == null || view.isBlank() ? "period" : view;
 
         if (!VIEWS.contains(shown))
@@ -147,9 +163,22 @@ public class WorkService
             return Future.failedFuture(ApiException.badRequest("invalid_parameter", "Unknown view '" + shown + "'.").field("view"));
         }
 
+        Set<String> only = keys(keys);
+
+        if (only != null && only.size() > MAX_KEYS)
+        {
+            return Future.failedFuture(ApiException.badRequest("invalid_parameter", "At most " + MAX_KEYS + " keys.").field("keys"));
+        }
+
+        if (only != null && !"open".equals(shown))
+        {
+            return Future.failedFuture(ApiException.badRequest("invalid_parameter", "Keys work with view=open only.")
+                    .field("keys"));
+        }
+
         if ("open".equals(shown))
         {
-            return openWorkItems(user, personId, filter, source, query, sort);
+            return openWorkItems(user, personId, filter, source, query, sort, only);
         }
 
         return visible(user, personId).compose(scope -> resolve(personId, periodKey).compose(period ->
@@ -192,11 +221,19 @@ public class WorkService
                     ? liveWorkItems(person, withPeriod, chosen, from, query, order)
                     : closedWorkItems(withPeriod, chosen, from, query, order);
 
-            return Future.all(identity, onboarding, body).map(all -> body.result()
+            boolean planned = PeriodCalendar.isPlanned(period);
+
+            Future<Object> unassigned = planned
+                    ? calc.get(TeamFormulas.SPRINT_UNASSIGNED, new JsonObject().put("period", period.getString("key")))
+                    : Future.succeededFuture(null);
+
+            return Future.all(identity, onboarding, body, unassigned).map(all -> body.result()
                     .put("person", identity.result())
                     .put("onboarding", onPlan(onboarding.result()))
                     .put("period", period)
                     .put("live", live)
+                    .put("planned", planned)
+                    .put("unassigned", unassigned(unassigned.result(), user))
                     .put("filter", chosen)
                     .put("source", from)
                     .put("sort", order));
@@ -263,6 +300,7 @@ public class WorkService
                             .put("checks", calcIssue.getValue("checks"))
                             .put("remainingHours", calcIssue.getValue("remainingHours"))
                             .put("loggedHours", calcIssue.getValue("loggedHours"))
+                            .put("loggedSource", calcIssue.getValue("loggedSource"))
                             .put("plannedHours", calcIssue.getValue("plannedHours"))
                             .put("lastActivity", calcIssue.getValue("lastActivity"))
                             .put("phases", calcIssue.getValue("phase"))
@@ -295,13 +333,19 @@ public class WorkService
 
             boolean onPlan = onPlan(onboarding.result());
 
+            // the "No update > N days" tile counts only the issues flagged Stale, not the live sprint's wider signal list
+            // (metrics.stale, which also holds Overdue and Not started issues updated recently)
+            List<JsonObject> stale = list(items).stream().filter(issue -> hasFlag(issue, "Stale")).toList();
+
+            Integer oldest = stale.stream().map(issue -> issue.getInteger("idleDays", 0)).max(Integer::compare).orElse(null);
+
             JsonObject kpis = new JsonObject()
                     .put("tasks", items.size())
                     .put("storyPoints", metrics.getValue("sp"))
                     .put("done", metrics.getJsonArray("done").size())
                     .put("open", metrics.getJsonArray("open").size())
-                    .put("stale", metrics.getJsonArray("stale").size())
-                    .put("oldest", metrics.getValue("oldest"))
+                    .put("stale", stale.size())
+                    .put("oldest", oldest)
                     .put("staleAfter", metrics.getValue("staleAfter"))
                     .put("remainingHours", metrics.getValue("rem"))
                     .put("workDays", metrics.getValue("work"))
@@ -343,10 +387,13 @@ public class WorkService
         // must not bring in its issues resolved outside it.
         Future<Object> issues = calc.get(WorkViewFormulas.PERIOD_ISSUES, withPeriod);
 
-        return Future.all(List.of(metrics, utilization, sprints, release, band, issues)).map(all -> new JsonObject()
+        Future<Object> load = calc.get(WorkloadFormulas.PLANNED_LOAD, withPeriod);
+
+        return Future.all(List.of(metrics, utilization, sprints, release, band, issues, load)).map(all -> new JsonObject()
                 .put("issueCount", ((JsonObject) issues.result()).getJsonArray("items").size())
                 .put("metrics", metrics.result())
                 .put("utilization", utilization.result())
+                .put("plannedLoad", plannedLoad(load.result()))
                 .put("utilizationBand", band.result())
                 .put("sprints", ((JsonObject) sprints.result()).getJsonArray("sprints"))
                 .put("release", ResultGuard.isNotApplicable(release.result()) ? null : release.result()));
@@ -359,8 +406,32 @@ public class WorkService
      * in any sprint or none, from {@code work.openIssues}, with the filters All, Overdue, Stale and Dormant and their
      * counts (within the source filter), search and sort as in the live list. It does not read the period.
      */
+    /** The most issue keys a work-items request may name. */
+    static final int MAX_KEYS = 100;
+
+    /** The distinct keys of a comma-separated list, or null when it names none. */
+    private static Set<String> keys(String keys)
+    {
+        if (keys == null || keys.isBlank())
+        {
+            return null;
+        }
+
+        Set<String> out = new LinkedHashSet<>();
+
+        for (String key : keys.split(","))
+        {
+            if (!key.isBlank())
+            {
+                out.add(key.strip());
+            }
+        }
+
+        return out.isEmpty() ? null : out;
+    }
+
     private Future<JsonObject> openWorkItems(JsonObject user, String personId, String filter, String source, String query,
-                                             String sort)
+                                             String sort, Set<String> only)
     {
         String chosen = filter == null || filter.isBlank() ? "all" : filter;
 
@@ -400,7 +471,10 @@ public class WorkService
             {
                 JsonObject result = (JsonObject) open.result();
 
-                List<JsonObject> every = list(result.getJsonArray("issues"));
+                List<JsonObject> listed = list(result.getJsonArray("issues"));
+
+                List<JsonObject> every = only == null ? listed
+                        : listed.stream().filter(issue -> only.contains(issue.getString("key"))).toList();
 
                 List<JsonObject> items = fromSource(every, from);
 
@@ -427,7 +501,8 @@ public class WorkService
                         .put("items", select(items, filters.get(chosen), query, order))
                         .put("filter", chosen)
                         .put("source", from)
-                        .put("sort", order);
+                        .put("sort", order)
+                        .put("keys", only == null ? null : new JsonArray(new ArrayList<Object>(only)));
             });
         });
     }
@@ -503,7 +578,9 @@ public class WorkService
 
         Future<Object> band = calc.get(WorkViewFormulas.UTILIZATION_BAND, withPeriod);
 
-        return Future.all(List.of(metrics, utilization, sprints, release, issues, band)).map(all ->
+        Future<Object> load = calc.get(WorkloadFormulas.PLANNED_LOAD, withPeriod);
+
+        return Future.all(List.of(metrics, utilization, sprints, release, issues, band, load)).map(all ->
         {
             List<JsonObject> every = list(((JsonObject) issues.result()).getJsonArray("items"));
 
@@ -523,6 +600,7 @@ public class WorkService
             return new JsonObject()
                     .put("metrics", metrics.result())
                     .put("utilization", utilization.result())
+                    .put("plannedLoad", plannedLoad(load.result()))
                     .put("utilizationBand", band.result())
                     .put("sprints", ((JsonObject) sprints.result()).getJsonArray("sprints"))
                     .put("release", ResultGuard.isNotApplicable(release.result()) ? null : release.result())
@@ -594,9 +672,42 @@ public class WorkService
         });
     }
 
+    /**
+     * The planned load of a sprint that has not started, {@code {work, capacity, remainingHours, open, focus}} (work
+     * and capacity in days), or null for any other period.
+     */
+    private static JsonObject plannedLoad(Object load)
+    {
+        if (!(load instanceof JsonObject l) || ResultGuard.isNotApplicable(l))
+        {
+            return null;
+        }
+
+        return new JsonObject()
+                .put("work", l.getValue("work"))
+                .put("capacity", l.getValue("cap"))
+                .put("remainingHours", l.getValue("rem"))
+                .put("open", l.getJsonArray("open", new JsonArray()).size())
+                .put("focus", l.getValue("focus"));
+    }
+
+    /**
+     * The issues of a planned sprint that count for no person: their totals for everyone who sees the list, their keys,
+     * summaries and links only for {@code all.view}, as on Team utilization; null for any other period.
+     */
+    private static JsonObject unassigned(Object loose, JsonObject user)
+    {
+        if (!(loose instanceof JsonObject l) || ResultGuard.isNotApplicable(l))
+        {
+            return null;
+        }
+
+        return PolicyService.permissions(user).contains("all.view") ? l : l.copy().put("items", new JsonArray());
+    }
+
     private static boolean isLiveSprint(JsonObject period)
     {
-        return "sprint".equals(period.getString("kind")) && period.getBoolean("live", false);
+        return "sprint".equals(period.getString("kind")) && period.getBoolean("active", false);
     }
 
     private static boolean hasFlag(JsonObject issue, String label)

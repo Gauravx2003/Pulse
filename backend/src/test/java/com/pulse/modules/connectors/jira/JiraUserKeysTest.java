@@ -134,6 +134,26 @@ class JiraUserKeysTest
     }
 
     @Test
+    void anEmaillessAccountAnOlderSyncRecordedUnderAResolvedKeyIsRemoved() throws Exception
+    {
+        // what syncs before mapping 8 left behind: accounts under the key, no email, no person
+        await(accounts.resolve("jira", new JsonObject().put("accountId", "JIRAUSER7001").put("displayName", "Dev Seven")));
+        await(accounts.resolve("jira", new JsonObject().put("accountId", "JIRAUSER7999").put("displayName", "Gone User")));
+        await(accounts.resolve("jira", new JsonObject().put("accountId", "JIRAUSER2101").put("email", "kept@example.com")));
+
+        sync();
+
+        Set<String> ids = new HashSet<>();
+
+        accounts.all().forEach(a -> ids.add(((JsonObject) a).getString("accountId")));
+
+        assertTrue(!ids.contains("JIRAUSER7001"), "the resolved key's email-less account is gone: " + ids);
+        assertTrue(ids.contains("dev.seven"), "its username account stays: " + ids);
+        assertTrue(ids.contains("JIRAUSER7999"), "a key Jira does not know keeps its account: " + ids);
+        assertTrue(ids.contains("JIRAUSER2101"), "an account with an email is never removed: " + ids);
+    }
+
+    @Test
     void noSecondEmaillessAccountForAResolvedKey() throws Exception
     {
         sync();

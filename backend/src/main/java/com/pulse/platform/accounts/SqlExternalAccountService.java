@@ -8,6 +8,7 @@ import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.json.JsonObject;
 
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -70,6 +71,17 @@ public final class SqlExternalAccountService implements ExternalAccountService
 
         return new ExternalAccountRepository(sql).resolve(tool, accountId, login == null ? accountId : login,
                 displayName, email);
+    }
+
+    @Override
+    public Future<Integer> forgetAliases(String tool, Collection<String> accountIds)
+    {
+        if (accountIds == null || accountIds.isEmpty())
+        {
+            return Future.succeededFuture(0);
+        }
+
+        return new ExternalAccountRepository(sql).forgetAliases(tool, accountIds.toArray(String[]::new));
     }
 
     // ------------------------------------------------------------------ Admin

@@ -113,7 +113,7 @@ class WorkloadFormulasTest
                     + "stale:m.stale.map(k).sort(),sp:m.sp,done:m.done.map(k).sort(),oldest:m.oldest}})(metrics(person('" + id + "')))");
 
             JsonObject port = without((JsonObject) get(WorkloadFormulas.LIVE_SPRINT, person(id)), "sprint", "sprintName", "openIssues", "elapsedPct",
-                    "hoursPerPoint", "focus", "staleAfter");
+                    "hoursPerPoint", "focus", "staleAfter", "staleFlags", "overdue");
 
             assertSame(id, prototype, port);
         }
@@ -162,8 +162,10 @@ class WorkloadFormulasTest
                 JsonObject port = without((JsonObject) get(WorkloadFormulas.SPRINT_METRICS, person(id).put("period", period)),
                         "reopenRate", "period", "unit", "comSp", "dspSp", "issues", "doneIssues", "withDeadline", "onTime");
 
-                assertEquals("SP", ((JsonObject) get(WorkloadFormulas.SPRINT_METRICS, person(id).put("period", period)))
-                        .getString("unit"), "the seed has story points: no issue-count fallback");
+                JsonObject metrics = (JsonObject) get(WorkloadFormulas.SPRINT_METRICS, person(id).put("period", period));
+
+                // the seed has story points: no issue-count fallback, except for a period with nothing committed
+                assertEquals(metrics.getDouble("comSp", 0.0) > 0 ? "SP" : "issues", metrics.getString("unit"), id + " " + period);
 
                 assertSame(id + " " + period, prototype, port);
             }
@@ -175,11 +177,9 @@ class WorkloadFormulasTest
     {
         for (String id : PEOPLE.keySet())
         {
-            Object prototype = oracle.eval("(function(q){return {mine:q.mine.length,open:q.open.length,high:q.high,"
-                    + "q3:q.q3.length,prod:q.prod,fixedOthers:q.fixedOthers.length,proactive:q.proactive.length,"
-                    + "sup:q.sup.length,supM:q.supM.length,supH:q.supH,csat:q.csat}})(qStats('" + id + "'))");
+            Object prototype = oracle.eval(WorkloadOracleTest.EXPECTED_BUG_STATS + "('" + id + "')");
 
-            JsonObject port = without((JsonObject) get(WorkloadFormulas.BUG_STATS, person(id).put("period", "s:S43")), "supResolved", "period");
+            JsonObject port = without((JsonObject) get(WorkloadFormulas.BUG_STATS, person(id).put("period", "s:S43")), "period");
 
             assertSame(id, prototype, port);
         }

@@ -2,9 +2,10 @@ import { setPerson } from '@/shell/person.js';
 
 /**
  * Where an item's button goes (spec insight/action-center "Do today": "one action opening the right
- * screen, tab and person"). Items and next steps carry `target: { module, tab?, personId?, id? }`; the
- * module key is the API module, mapped here to the screen's path. The person becomes the shared person
- * of the person pages; the tab and id go in the query.
+ * screen, tab and person"). Items and next steps carry `target: { module, tab?, personId?, id?, view?, keys? }`;
+ * the module key is the API module, mapped here to the screen's path. The person becomes the shared person
+ * of the person pages; the tab, id and view go in the query, and `keys` (the issues a row names) goes in it
+ * comma-separated, so the screen lists only those issues.
  */
 const PATHS = {
   overview: '/overview',
@@ -43,6 +44,14 @@ export function targetLocation(target) {
 
   if (target.id) {
     query.id = target.id;
+  }
+
+  if (target.view) {
+    query.view = target.view;
+  }
+
+  if (Array.isArray(target.keys) && target.keys.length) {
+    query.keys = target.keys.join(',');
   }
 
   return { path, query };

@@ -36,18 +36,123 @@ test('Rahul sees the live sprint: suggestion, KPIs, heatmap and people', async (
 
   const heat = page.getByRole('region', { name: 'Daily utilization' });
 
-  await expect(heat.getByRole('button', { name: /^Open .*'s sprint work$/ })).toHaveCount(8);
+  await expect(heat.getByRole('button', { name: /^Open .*'s overview$/ })).toHaveCount(8);
+  // the live sprint mixes logged days and the forecast: no Avg column
+  await expect(heat.getByText('Avg', { exact: true })).toHaveCount(0);
 
   const people = card(page, 'People');
 
-  await expect(people.locator('thead th')).toHaveText(['Person', 'Open', 'Stale', 'Work', 'Capacity', 'Utilization', 'Daily updates', 'Discipline', 'Index']);
+  await expect(people.locator('thead th')).toHaveText(['Person', 'Open', 'Stale', 'Overdue', 'Work', 'Capacity', 'Utilization', 'Daily updates', 'Discipline', 'Index']);
   await expect(people.locator('tbody tr').first()).toContainText('Priya Shah');
 
   await expectNoHorizontalScroll(page);
 
-  await people.locator('tbody tr').first().click();
+  // the person cell: Work opens the forecast breakdown instead
+  await people.locator('tbody tr').first().locator('td').first().click();
   await expect(page).toHaveURL(/\/overview$/);
   await expect(h1(page, 'Priya Shah')).toBeVisible();
+});
+
+test('a heatmap cell and Work in the People table explain their % with the issues behind it', async ({ page }) => {
+  await signIn(page, DEMO.manager);
+  await page.goto('/team-utilization');
+
+  const heat = page.getByRole('region', { name: 'Daily utilization' });
+  // a day from today on reads the live forecast
+  const forecastCell = heat.getByRole('button', { name: /^Forecast · / }).first();
+
+  await forecastCell.hover();
+  await expect(page.getByRole('tooltip')).toContainText('capacity left');
+
+  await forecastCell.click();
+
+  const drawer = page.getByRole('dialog');
+
+  await expect(drawer).toContainText('live forecast');
+  await expect(drawer.getByLabel('Calculation')).toContainText('h remaining ÷');
+  await drawer.getByRole('button', { name: /close/i }).first().click();
+
+  const people = card(page, 'People');
+
+  await people.getByRole('button', { name: /of open work for .*: show the issues/ }).first().click();
+  await expect(page.getByRole('dialog')).toContainText('Forecast ·');
+  await expect(page).toHaveURL(/\/team-utilization/);
+});
+
+test('the Stale issues KPI lists the issues it counts, and each opens the Issue drawer', async ({ page }) => {
+  await signIn(page, DEMO.manager);
+  await page.goto('/team-utilization');
+
+  const kpis = page.getByRole('group', { name: 'Team this sprint' });
+  const tile = kpis.getByRole('button', { name: /Stale issues/ });
+
+  await expect(tile).toContainText('View list');
+
+  const count = Number((await tile.locator('.pl-stat-value').innerText()).match(/^\d+/)[0]);
+
+  expect(count).toBeGreaterThan(0);
+
+  await tile.click();
+
+  const list = page.getByRole('dialog', { name: /of \d+ open/ });
+
+  await expect(list).toBeVisible();
+  await expect(list.locator('thead th')).toHaveText(['Key', 'Summary', 'Assignee', 'Status', 'Idle', 'Actions']);
+  await expect(list.locator('tbody tr')).toHaveCount(count);
+  await expect(list.locator('tbody tr').first().getByRole('button', { name: /^Nudge/ })).toBeVisible();
+
+  const key = (await list.locator('tbody tr').first().locator('.pl-key').innerText()).trim();
+
+  await list.locator('tbody tr').first().locator('td').nth(2).click();
+  await expect(list).toBeHidden();
+
+  const issue = page.getByRole('dialog').filter({ hasText: key });
+
+  await expect(issue).toBeVisible();
+  await issue.getByRole('button', { name: 'Close' }).first().click();
+
+  // closing the issue goes back to the list it was opened from
+  await expect(page.getByRole('dialog', { name: /of \d+ open/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a KPI naming people shows three at most and filters the People table on a click', async ({ page }) => {
+  await signIn(page, DEMO.manager);
+  await page.goto('/team-utilization');
+
+  const kpis = page.getByRole('group', { name: 'Team this sprint' });
+  const people = card(page, 'People');
+
+  await expect(people.locator('tbody tr')).toHaveCount(8);
+
+  for (const name of ['Overloaded', 'Under-utilized']) {
+    const tile = kpis.locator('.pl-stat').filter({ hasText: name });
+    const foot = await tile.locator('.pl-stat-foot').innerText();
+    const listed = Number((await tile.locator('.pl-stat-value').innerText()).match(/^\d+/)[0]);
+    const named = foot === 'Nobody' ? 0 : foot.replace(/\s*\+\d+ more$/, '').split(',').length;
+
+    expect(named).toBe(Math.min(listed, 3));
+
+    if (listed > 3) {
+      expect(foot).toMatch(new RegExp(`\\+${listed - 3} more$`));
+    }
+
+    if (!listed) {
+      continue;
+    }
+
+    await tile.click();
+    await expect(tile).toHaveAttribute('aria-pressed', 'true');
+    await expect(people.locator('tbody tr')).toHaveCount(listed);
+    await expect(people).toContainText(`${name.toLowerCase()} only`);
+
+    await people.getByRole('button', { name: 'Show everyone' }).click();
+    await expect(people.locator('tbody tr')).toHaveCount(8);
+    await expect(tile).toHaveAttribute('aria-pressed', 'false');
+  }
+
+  await expectNoHorizontalScroll(page);
 });
 
 test('closed periods show history, the chart by sprint and the release card', async ({ page }) => {
@@ -74,6 +179,43 @@ test('closed periods show history, the chart by sprint and the release card', as
 
   await expect(card(page, 'NMS 8.2 · release 8.2')).toContainText('team delivered');
   await expectNoHorizontalScroll(page);
+});
+
+test('a closed period explains Period utilization, and the heatmap Avg is the mean of its days', async ({ page }) => {
+  await signIn(page, DEMO.manager);
+  await page.goto('/team-utilization');
+  await period(page).selectOption('s:S42');
+
+  const people = card(page, 'People · Sprint 42');
+
+  await expect(people.locator('thead th').last()).toHaveText('Period utilization');
+
+  // Avg: the mean of the working-day cells to its left (leave, visits and days before joining carry a label, not a %)
+  const row = page
+    .getByRole('region', { name: 'Daily utilization' })
+    .locator('.pl-heat')
+    .filter({ has: page.getByRole('button', { name: /overview/ }) })
+    .first();
+  const values = (await row.locator('.pl-heat-cell').allInnerTexts())
+    .filter((t) => t.trim().endsWith('%'))
+    .map((t) => Number.parseInt(t, 10));
+
+  expect(values.length).toBeGreaterThan(0);
+  await expect(page.getByRole('region', { name: 'Daily utilization' }).getByText('Avg', { exact: true })).toBeVisible();
+  await expect(row.locator('.pl-mono.right')).toHaveText(`${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}%`);
+
+  const util = people.getByRole('button', { name: /period utilization of .*: show the calculation/ }).first();
+
+  await expect(util).toHaveAttribute('title', /working days? × 8 h/);
+  await util.click();
+
+  const drawer = page.getByRole('dialog');
+
+  await expect(drawer).toContainText('period utilization');
+  await expect(drawer.getByLabel('Calculation')).toContainText('Hours logged:');
+  await expect(drawer.getByLabel('Calculation')).toContainText(/Utilization: .* h ÷ .* h = \d+%/);
+  await expect(drawer.getByRole('table', { name: 'Issues behind the hours logged' })).toBeVisible();
+  await expect(page).toHaveURL(/\/team-utilization/);
 });
 
 test('an Employee gets the no-access card', async ({ page }) => {

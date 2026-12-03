@@ -1,5 +1,6 @@
 package com.pulse.modules.culture;
 
+import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.CultureParameters;
 import com.pulse.testsupport.RoleMatrix;
 import com.pulse.testsupport.TestApi;
@@ -186,6 +187,54 @@ class CultureRoutesTest
         HttpResponse<Buffer> bad = api.get("/api/v1/culture/people/" + priya + "?period=s:S1", as(RoleMatrix.MANAGER));
 
         assertEquals(400, bad.statusCode(), bad.bodyAsString());
+    }
+
+    @Test
+    void withoutA360ThisQuarterTheValuesAreScoredFromDataAloneAndLabelled() throws Exception
+    {
+        String priya = personOf(RoleMatrix.EMPLOYEE);
+
+        // park Priya's Q3 360° ratings in a far quarter for this test, then put them back
+        api.exec("UPDATE culture_ratings SET quarter = '1999-Q1' WHERE person_id = '" + priya + "' AND quarter = '2026-Q3'");
+        CalcService.publish(api.vertx(), CalcService.PERFORMANCE);
+
+        try
+        {
+            JsonObject page = ok(api.get("/api/v1/culture/people/" + priya + "?period=q:2026-Q3", as(RoleMatrix.MANAGER)));
+
+            assertFalse(page.getBoolean("scored"), "no 360°: not a real culture score");
+            assertTrue(page.getBoolean("dataOnly"), page.encode());
+            assertNull(page.getValue("pillar"), "a data-only preview never feeds the culture pillar");
+            assertNull(value(page, CultureParameters.MORAL_AND_ETHICS).getValue("score"), "Moral & Ethics is 360° only");
+
+            JsonObject outcome = value(page, "Outcome Ownership");
+
+            assertNotNull(outcome.getValue("score"), page.encode());
+            assertTrue(outcome.getJsonObject("parts").getBoolean("dataOnly"));
+            assertEquals(outcome.getValue("score"), outcome.getJsonObject("parts").getValue("dataScore"));
+
+            JsonObject detail = ok(api.get("/api/v1/culture/people/" + priya + "/values/Outcome%20Ownership?period=q:2026-Q3",
+                    as(RoleMatrix.MANAGER))).getJsonObject("detail");
+
+            assertTrue(detail.getJsonObject("parts").getBoolean("dataOnly"));
+            assertEquals(outcome.getValue("score"), detail.getValue("score"), "the detail reproduces the page's score");
+            assertFalse(detail.getJsonArray("parameters").isEmpty());
+            assertTrue(detail.getJsonArray("raterGroups").isEmpty());
+
+            assertNull(ok(api.get("/api/v1/culture/people/" + priya + "/values/Moral%20%26%20Ethics?period=q:2026-Q3",
+                    as(RoleMatrix.MANAGER))).getValue("detail"), "Moral & Ethics has no data-only detail");
+        }
+        finally
+        {
+            api.exec("UPDATE culture_ratings SET quarter = '2026-Q3' WHERE person_id = '" + priya + "' AND quarter = '1999-Q1'");
+            CalcService.publish(api.vertx(), CalcService.PERFORMANCE);
+        }
+
+        // with the 360° back, the real score again
+        JsonObject rated = ok(api.get("/api/v1/culture/people/" + priya + "?period=q:2026-Q3", as(RoleMatrix.MANAGER)));
+
+        assertTrue(rated.getBoolean("scored"));
+        assertFalse(rated.getBoolean("dataOnly"));
     }
 
     @Test

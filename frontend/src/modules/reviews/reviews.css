@@ -95,3 +95,49 @@
 .rv-bar span.is-low {
   background: var(--accent);
 }
+/* Assign reviewers: two checkbox lists side by side, one column on a phone */
+.rv-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.rv-pick {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  margin: 0;
+  min-width: 0;
+}
+.rv-pick-bar {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+.rv-pick-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.rv-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  cursor: pointer;
+}
+/* Admin: the departments to pick subjects from, as wrapping chips */
+.rv-departments {
+  margin-bottom: var(--space-3);
+}
+.rv-departments .rv-pick-bar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rv-chip {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+}

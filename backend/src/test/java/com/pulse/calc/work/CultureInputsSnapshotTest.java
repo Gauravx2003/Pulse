@@ -19,8 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 /**
  * {@code work.cultureInputs} after the closed sprints are frozen. A closed sprint's
  * {@code work.sprintMetrics} answers from its {@code period} snapshot, whose shape is fixed when it is
- * frozen; the culture inputs that are not in that shape ({@code median_cycle_time},
- * {@code bugs_fixed_without_reopening}) come from {@code work.sprintCultureFacts}, which is never frozen.
+ * frozen; the culture input that is not in that shape ({@code median_cycle_time}) comes from
+ * {@code work.sprintCultureFacts}, which is never frozen ({@code bugs_fixed_without_reopening} reads the
+ * quarter's bugs since change bugs-support-live-redesign).
  * Regression: a database whose sprints were frozen before those inputs existed answered
  * {@code GET /culture/people/:id} with 500 (a null {@code cycles}).
  */
@@ -31,7 +32,7 @@ class CultureInputsSnapshotTest
 
     private static final String TODAY = "2026-09-28";
 
-    private static final List<String> FROM_FACTS = List.of("median_cycle_time", "bugs_fixed_without_reopening");
+    private static final List<String> FROM_FACTS = List.of("median_cycle_time");
 
     private static TestApi api;
 

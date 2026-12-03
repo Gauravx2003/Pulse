@@ -22,12 +22,6 @@ async function open(page, who, query = '') {
 }
 
 /** Picks the option of a labelled select (a required label ends in "*") whose text contains `text`. */
-async function choose(scope, label, text) {
-  const field = scope.getByLabel(new RegExp(`^${label}\\*?$`));
-  const value = await field.locator('option', { hasText: text }).first().getAttribute('value');
-  await field.selectOption(value);
-}
-
 test.beforeEach(async ({ context }) => {
   await distinctIp(context);
 });
@@ -58,11 +52,18 @@ test.describe.serial('360° assign, notify, submit and publish', { tag: '@flow' 
 
     await page.getByRole('button', { name: 'Assign reviewers' }).click();
     const dialog = page.getByRole('dialog', { name: 'Assign reviewers' });
-    await choose(dialog, 'Subject', 'Priya Shah');
-    await choose(dialog, 'Reviewer', 'Neha Joshi');
+    await dialog.getByRole('list', { name: 'Subjects' }).getByLabel('Priya Shah').check();
+    await dialog.getByRole('list', { name: 'Reviewers' }).getByRole('checkbox', { name: 'Neha Joshi', exact: true }).check();
+    // a manager picks from their own team only, and is always the manager reviewer; no self review unless ticked
+    await expect(dialog.getByRole('list', { name: 'Reviewers' }).getByRole('checkbox', { name: 'Sana Mirza' })).toHaveCount(0);
+    await expect(dialog.getByLabel("Ask each subject's manager")).toHaveCount(0);
+    await expect(dialog.getByLabel('Ask each subject for a self review')).not.toBeChecked();
     await dialog.getByRole('button', { name: 'Assign' }).click();
 
-    await expect(page.getByText(/1 reviewer assigned/)).toBeVisible();
+    // Neha, plus Rahul as manager unless an earlier run already asked him
+    await expect(page.getByText(/[12] reviewers? assigned/)).toBeVisible();
+    expect(Number(sql(`SELECT count(*) FROM review_requests r JOIN review_cycles c ON c.id = r.cycle_id JOIN people p ON p.id = r.subject_id
+      WHERE ${Q3.replace(/name|kind/g, (m) => `c.${m}`)} AND p.name = 'Priya Shah' AND r.rater_group = 'self' AND r.created_at > now() - interval '1 minute'`))).toBe(0);
     expect(Number(sql(`SELECT count(*) FROM notifications n JOIN users u ON u.id = n.user_id WHERE u.email = '${NEHA}' AND n.kind = 'review360.assigned'`))).toBe(1);
   });
 

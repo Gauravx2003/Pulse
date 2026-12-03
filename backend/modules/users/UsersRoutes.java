@@ -23,7 +23,12 @@ import java.util.UUID;
  * DELETE /items/:id                        delete: reports move to the caller, personal data erased
  * GET    /items/:id/deletion               what a delete removes and keeps (the confirmation)
  * POST   /items/:id/invite                 send a new set-password link to an Invited user
- * GET    /options                          the Add / Edit form's roles, managers, levels, statuses
+ * GET    /options                          the Add / Edit form's roles, managers, levels, statuses, departments
+ *
+ * GET    /departments                      the department list with user counts            users.all
+ * POST   /departments                      add: {name}
+ * PUT    /departments/:id                  rename: {name, version}; moves its users to the new name
+ * DELETE /departments/:id                  delete a department nobody is in
  *
  * GET    /roles                            permission matrix, user counts, menu per role    roles.manage
  * POST   /roles                            custom role from an existing role
@@ -59,6 +64,11 @@ final class UsersRoutes
             .string("description", 200)
             .required("name", "fromRoleId");
 
+    static final BodySchema DEPARTMENT = BodySchema.object()
+            .string("name", 120)
+            .integer("version", 1, Integer.MAX_VALUE)
+            .required("name");
+
     static final BodySchema TOGGLE = BodySchema.object()
             .bool("granted")
             .required("granted");
@@ -69,6 +79,8 @@ final class UsersRoutes
 
     private final RolesService roles;
 
+    private final DepartmentsService departments;
+
     private final CalcService calc;
 
     UsersRoutes(ModuleContext ctx)
@@ -77,6 +89,7 @@ final class UsersRoutes
         this.calc = ctx.calc();
         this.users = new UsersService(ctx);
         this.roles = new RolesService(ctx);
+        this.departments = new DepartmentsService(ctx);
     }
 
     void mount(Router router)
@@ -98,6 +111,16 @@ final class UsersRoutes
         router.get("/items/:id/deletion").handler(policy.requiresAny(managers)).handler(this::deletionPreview);
 
         router.post("/items/:id/invite").handler(policy.requiresAny(managers)).handler(this::invite);
+
+        router.get("/departments").handler(policy.requires("users.all")).handler(this::departmentList);
+
+        router.post("/departments").handler(policy.requires("users.all")).handler(DEPARTMENT.handler())
+                .handler(this::createDepartment);
+
+        router.put("/departments/:id").handler(policy.requires("users.all")).handler(DEPARTMENT.handler())
+                .handler(this::renameDepartment);
+
+        router.delete("/departments/:id").handler(policy.requires("users.all")).handler(this::deleteDepartment);
 
         router.get("/roles").handler(policy.requires("roles.manage")).handler(this::matrix);
 
@@ -192,6 +215,46 @@ final class UsersRoutes
     {
         users.resendInvite(PolicyService.user(rc), Ids.path(rc, "id"), policy.request(rc))
                 .onSuccess(rc::json)
+                .onFailure(rc::fail);
+    }
+
+    // ------------------------------------------------------------------ departments
+
+    private void departmentList(RoutingContext rc)
+    {
+        departments.list().onSuccess(rc::json).onFailure(rc::fail);
+    }
+
+    private void createDepartment(RoutingContext rc)
+    {
+        departments.create(PolicyService.user(rc), BodySchema.body(rc).getString("name"))
+                .onSuccess(row ->
+                {
+                    rc.response().setStatusCode(201);
+                    rc.json(row);
+                })
+                .onFailure(rc::fail);
+    }
+
+    /** A rename moves people to the new name, which person pages and figures show: cached results are dropped. */
+    private void renameDepartment(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        departments.rename(PolicyService.user(rc), Ids.path(rc, "id"), body.getString("name"), ExpectedVersion.of(rc, body))
+                .onSuccess(row ->
+                {
+                    dropCachedResults(rc);
+
+                    rc.json(row);
+                })
+                .onFailure(rc::fail);
+    }
+
+    private void deleteDepartment(RoutingContext rc)
+    {
+        departments.delete(PolicyService.user(rc), Ids.path(rc, "id"))
+                .onSuccess(v -> rc.response().setStatusCode(204).end())
                 .onFailure(rc::fail);
     }
 

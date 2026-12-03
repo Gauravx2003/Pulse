@@ -16,6 +16,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -92,8 +93,37 @@ class UtilizationRoutesTest
             open += ((JsonObject) item).getInteger("open");
         }
 
-        assertEquals(stale, kpis.getInteger("stale"));
         assertEquals(open, kpis.getInteger("open"));
+
+        // the Stale issues KPI opens this list: one row per issue it counts, idle longest first, each with the flag
+        // that made it count and the person it belongs to
+        JsonArray items = body.getJsonObject("staleIssues").getJsonArray("items");
+
+        assertEquals(kpis.getInteger("stale"), items.size());
+
+        // the KPI counts Stale, Overdue and Not started; the people table's Stale column only the Stale flag, since
+        // Overdue has its own column
+        long flaggedStale = items.stream().filter(i -> ((JsonObject) i).getJsonArray("flags").contains("Stale")).count();
+
+        assertEquals(flaggedStale, stale);
+
+        Set<String> names = new HashSet<>();
+
+        body.getJsonArray("people").forEach(p -> names.add(((JsonObject) p).getString("name")));
+
+        int previous = Integer.MAX_VALUE;
+
+        for (Object item : items)
+        {
+            JsonObject issue = (JsonObject) item;
+
+            assertTrue(names.contains(issue.getString("assignee")), issue.encode());
+            assertFalse(issue.getJsonArray("flags").isEmpty(), issue.encode());
+            assertNotEquals("Done", issue.getString("status"), issue.encode());
+            assertTrue(issue.getInteger("idleDays") <= previous, "sorted by idle days: " + items.encode());
+
+            previous = issue.getInteger("idleDays");
+        }
     }
 
     @Test

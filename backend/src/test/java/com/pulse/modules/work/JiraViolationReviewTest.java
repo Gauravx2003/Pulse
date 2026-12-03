@@ -136,6 +136,20 @@ class JiraViolationReviewTest
                 + " WHERE lower(u.email) = '" + email + "'").getString("id");
     }
 
+    /** The review notifications of the violation's person about it, oldest first: {text, link}. */
+    private static List<JsonObject> reviewNotices(JsonObject violation, String key) throws Exception
+    {
+        List<JsonObject> out = new java.util.ArrayList<>();
+
+        TestApi.await(api.sql().queryList("SELECT n.text, n.link FROM notifications n JOIN people p ON p.user_id = n.user_id"
+                + " JOIN jira_violations v ON v.person_id = p.id WHERE v.id = '" + violation.getString("id") + "'"
+                + " AND n.kind = 'work.violation_reviewed'"
+                + (key == null ? "" : " AND n.text LIKE '%" + key + " %'")
+                + " ORDER BY n.created_at")).forEach(r -> out.add((JsonObject) r));
+
+        return out;
+    }
+
     private static void link(String login, String person) throws Exception
     {
         api.exec("INSERT INTO external_accounts (person_id, tool, tool_account_id, login) VALUES ('" + person
@@ -198,13 +212,15 @@ class JiraViolationReviewTest
     {
         String priyaName = api.queryOne("SELECT name FROM people WHERE id = '" + priya + "'").getString("name");
 
-        // PROJ-101 and PROJ-121 late and silent (121 moved on 11 Mar, after its 10 Mar deadline), PROJ-114 the one
-        // other violation; Rahul's own rows (Person D) and the outsider's run are not his reports. A Medium push is
-        // covered by JiraHygieneActionProviderTest.
+        // PROJ-101 and PROJ-121 late and silent (121 moved on 11 Mar, after its 10 Mar deadline); PROJ-114 and
+        // PROJ-102's on-time commented push are her other violations, and Person B's two commented PROJ-120 pushes
+        // his; Rahul's own rows (Person D) and the outsider's run are not his reports. A Medium push is covered by
+        // JiraHygieneActionProviderTest.
         assertEquals(List.of(
                 "High " + priyaName + ": PROJ-101 · End Time (Dev) 10 Mar → 17 Mar · push 1 · late, silent",
                 "High " + priyaName + ": PROJ-121 · End Time (Dev) 10 Mar → 18 Mar · push 1 · late, silent",
-                "Low " + priyaName + ": 1 Jira hygiene violation to review"), doToday());
+                "Low " + personB() + ": 2 Jira hygiene violations to review",
+                "Low " + priyaName + ": 2 Jira hygiene violations to review"), doToday());
 
         JsonObject push = ok(api.get("/api/v1/action_center/items", RoleMatrix.session(api, RoleMatrix.MANAGER)))
                 .getJsonArray("items").stream().map(JsonObject.class::cast)
@@ -224,8 +240,9 @@ class JiraViolationReviewTest
 
         assertTrue(s.getBoolean("hasJira"));
         assertTrue(s.getBoolean("canReview"));
-        assertEquals(3, s.getInteger("unexcused"));
-        assertEquals(List.of("end_push:PROJ-101", "end_push:PROJ-121", "blocked_no_comment:PROJ-114"), keys(s.getJsonArray("items")));
+        assertEquals(4, s.getInteger("unexcused"));
+        assertEquals(List.of("end_push:PROJ-101", "end_push:PROJ-121", "end_push:PROJ-102", "blocked_no_comment:PROJ-114"),
+                keys(s.getJsonArray("items")), "every push is a violation, PROJ-102's commented one too");
 
         JsonObject push = s.getJsonArray("items").getJsonObject(0);
 
@@ -236,7 +253,7 @@ class JiraViolationReviewTest
         // filters narrow the list, not the counts
         JsonObject pushes = section(RoleMatrix.MANAGER, "?rule=end_push&state=open");
 
-        assertEquals(List.of("end_push:PROJ-101", "end_push:PROJ-121"), keys(pushes.getJsonArray("items")));
+        assertEquals(List.of("end_push:PROJ-101", "end_push:PROJ-121", "end_push:PROJ-102"), keys(pushes.getJsonArray("items")));
         assertEquals(1, pushes.getJsonObject("counts").getJsonObject("blocked_no_comment").getInteger("open"));
 
         assertEquals(0, section(RoleMatrix.MANAGER, "?state=legit").getJsonArray("items").size());
@@ -255,7 +272,7 @@ class JiraViolationReviewTest
 
         assertTrue(s.getBoolean("hasJira"));
         assertFalse(s.getBoolean("canReview"));
-        assertEquals(3, s.getJsonArray("items").size());
+        assertEquals(4, s.getJsonArray("items").size());
         s.getJsonArray("items").forEach(i -> assertFalse(((JsonObject) i).getBoolean("canReview")));
 
         // and may not review it
@@ -359,11 +376,20 @@ class JiraViolationReviewTest
         assertEquals("open", summary.getJsonObject("before").getString("reviewStatus"));
         assertEquals("legit", summary.getJsonObject("after").getString("reviewStatus"));
 
+        // the person is told in the bell, without the note's text
+        List<JsonObject> notices = reviewNotices(push, "PROJ-121");
+
+        assertEquals(1, notices.size(), notices.toString());
+        assertTrue(notices.get(0).getString("text").matches(".+ marked \u201cEnd date pushed\u201d on PROJ-121 as legit \u00b7 with a note"),
+                notices.get(0).getString("text"));
+        assertFalse(notices.get(0).getString("text").contains("Scope added"), "the note stays on the issue");
+        assertEquals("/work-items?issue=PROJ-121", notices.get(0).getString("link"));
+
         // the section reads the review at once (the topic was published)
         JsonObject s = section(RoleMatrix.MANAGER, "?state=legit");
 
         assertEquals(List.of("end_push:PROJ-121"), keys(s.getJsonArray("items")));
-        assertEquals(2, s.getInteger("unexcused"));
+        assertEquals(3, s.getInteger("unexcused"));
     }
 
     @Test
@@ -400,6 +426,7 @@ class JiraViolationReviewTest
                 + " WHERE lower(u.email) = 'priya@pulse.demo' AND n.text LIKE '%PROJ-101%End date pushed%'"));
         assertEquals(1, api.count("SELECT count(*) FROM audit_log WHERE action = 'work.issue.nudged'"
                 + " AND summary->>'reason' = 'jira_violation' AND summary->>'key' = 'PROJ-101'"));
+        assertEquals(List.of(), reviewNotices(push, "PROJ-101"), "the nudge's notification is the only one");
 
         // the same issue again the same day: the review is saved, the nudge refused with its wait
         JsonObject again = row("end_push", "PROJ-101");
@@ -415,6 +442,14 @@ class JiraViolationReviewTest
         assertEquals("Still no reason", row("end_push", "PROJ-101").getString("note"));
         assertEquals(again.getInteger("version") + 1, row("end_push", "PROJ-101").getInteger("version"));
         assertEquals(1, api.count("SELECT count(*) FROM outbox WHERE payload->>'issueKey' = 'PROJ-101'"));
+
+        // the nudge was refused, so the review itself tells the person
+        List<JsonObject> notices = reviewNotices(push, "PROJ-101");
+
+        assertEquals(1, notices.size(), notices.toString());
+        assertTrue(notices.get(0).getString("text").endsWith(
+                " kept \u201cEnd date pushed\u201d on PROJ-101 flagged \u00b7 please add the reason in Jira \u00b7 with a note"),
+                notices.get(0).getString("text"));
     }
 
     @Test
@@ -427,6 +462,9 @@ class JiraViolationReviewTest
 
         assertEquals("flagged", res.getJsonObject("violation").getString("state"));
         assertEquals("no_issue", res.getJsonObject("nudge").getString("code"));
+
+        // the WIP run is the Outsider's, a person with no Pulse account: nobody to tell
+        assertEquals(List.of(), reviewNotices(wip, null));
     }
 
     // ------------------------------------------------------------------ 4.3 drawer
@@ -458,7 +496,7 @@ class JiraViolationReviewTest
         }
 
         assertEquals(List.of(1, 2), pushes.stream().map(p -> ((JsonObject) p).getInteger("pushNo")).toList());
-        assertEquals(0, drawer.getJsonArray("violations").size());
+        assertEquals(2, drawer.getJsonArray("violations").size(), "on time and commented, each push is still a violation");
     }
 
     @Test
@@ -501,6 +539,14 @@ class JiraViolationReviewTest
     {
         String priyaName = api.queryOne("SELECT name FROM people WHERE id = '" + priya + "'").getString("name");
 
-        assertEquals(List.of("Low " + priyaName + ": 1 Jira hygiene violation to review"), doToday());
+        assertEquals(List.of("Low " + personB() + ": 2 Jira hygiene violations to review",
+                "Low " + priyaName + ": 2 Jira hygiene violations to review"), doToday());
+    }
+
+    /** Person B's name: the owner of PROJ-120's commented pushes. */
+    private static String personB() throws Exception
+    {
+        return api.queryOne("SELECT p.name FROM issues_with_assignee i JOIN people p ON p.id = i.assignee_id WHERE i.key = 'PROJ-120'")
+                .getString("name");
     }
 }

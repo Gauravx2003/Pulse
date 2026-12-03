@@ -68,13 +68,20 @@ public final class CultureDetailFormulas implements FormulaModule
                     SELECT rater_group AS "group", rating FROM culture_ratings WHERE person_id = $1 AND quarter = $2 AND value_name = $3
                     """, Tuple.of(person, quarter, value));
 
+            // a 360° never rates Discipline: its detail follows whether the quarter has a published 360° at all
+            boolean discipline = CultureParameters.DISCIPLINE.equals(value);
+
+            Future<JsonArray> published = !discipline ? Future.succeededFuture(new JsonArray()) : ctx.sql().queryList("""
+                    SELECT 1 AS one FROM culture_ratings WHERE person_id = $1 AND quarter = $2 AND rater_group = 'Combined' LIMIT 1
+                    """, Tuple.of(person, quarter));
+
             Future<Object> data = ctx.get("core.cultureData", pp);
 
             Future<Object> items = ctx.optional("work.extraMileItems", pp);
 
-            Future<Object> discipline = ctx.get("core.discipline", new JsonObject().put("person", params.getString("person")));
+            Future<Object> disciplineScore = ctx.get("core.discipline", new JsonObject().put("person", params.getString("person")));
 
-            return Future.all(ratings, data, items, discipline).map(all ->
+            return Future.all(List.of(ratings, data, items, disciplineScore, published)).map(all ->
             {
                 Double combined = null;
 
@@ -92,6 +99,11 @@ public final class CultureDetailFormulas implements FormulaModule
                     {
                         groups.put(r.getString("group"), r.getDouble("rating"));
                     }
+                }
+
+                if (combined == null && discipline && !published.result().isEmpty())
+                {
+                    combined = 0d;
                 }
 
                 if (combined == null)
@@ -131,7 +143,7 @@ public final class CultureDetailFormulas implements FormulaModule
                     }
                 }
 
-                double disc = ((JsonObject) discipline.result()).getDouble("score");
+                double disc = ((JsonObject) disciplineScore.result()).getDouble("score");
 
                 return (Object) CultureScore.detail(value, combined, groups, valData, bonus, disc, crediting, rules);
             });

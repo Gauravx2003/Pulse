@@ -1,6 +1,7 @@
 package com.pulse.modules.reviews;
 
 import com.pulse.calc.core.CalcService;
+import com.pulse.calc.core.ResultGuard;
 import com.pulse.calc.people.ReviewFormulas;
 import com.pulse.platform.audit.AuditEvents;
 import com.pulse.platform.audit.AuditService;
@@ -121,11 +122,99 @@ final class Review360Service
 
     // ------------------------------------------------------------------ assignment
 
+    /** An Admin assigns across departments; anyone else holding review360.manage is a manager. */
+    static boolean isAdmin(JsonObject user)
+    {
+        return PolicyService.permissions(user).contains("users.all");
+    }
+
+    /**
+     * The assign form's choices {@code {mode, subjects, reviewers, departments}}. A manager gets their own
+     * team only (direct reports with an active account, never an Admin): subjects are the ones with a
+     * performance profile, reviewers are all of them. An Admin gets everyone with a profile as subjects
+     * (with their manager and whether they manage someone), every active account but their own as
+     * reviewers, and the departments to pick subjects from.
+     */
+    Future<JsonObject> assignOptions(JsonObject user)
+    {
+        Review360Repository repo = new Review360Repository(ctx.sql());
+
+        String me = user.getString("id");
+
+        if (!isAdmin(user))
+        {
+            return repo.team(UUID.fromString(me)).map(team ->
+            {
+                JsonArray subjects = new JsonArray();
+
+                JsonArray reviewers = new JsonArray();
+
+                for (Object o : team)
+                {
+                    JsonObject t = (JsonObject) o;
+
+                    if (t.getString("personId") != null)
+                    {
+                        subjects.add(new JsonObject().put("id", t.getString("personId")).put("name", t.getString("name"))
+                                .put("department", t.getString("department")).put("userId", t.getString("userId")));
+                    }
+
+                    reviewers.add(new JsonObject().put("id", t.getString("userId")).put("name", t.getString("name"))
+                            .put("department", t.getString("department")));
+                }
+
+                return new JsonObject().put("mode", "manager").put("subjects", subjects).put("reviewers", reviewers)
+                        .put("departments", new JsonArray());
+            });
+        }
+
+        return Future.all(repo.allSubjects(), repo.reviewerOptions()).map(all ->
+        {
+            JsonArray subjects = all.resultAt(0);
+
+            JsonArray reviewers = new JsonArray();
+
+            ((JsonArray) all.resultAt(1)).forEach(r ->
+            {
+                if (!me.equals(((JsonObject) r).getString("id")))
+                {
+                    reviewers.add(r);
+                }
+            });
+
+            Set<String> departments = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+
+            subjects.forEach(s -> addIfPresent(departments, ((JsonObject) s).getString("department")));
+
+            return new JsonObject().put("mode", "admin").put("subjects", subjects).put("reviewers", reviewers)
+                    .put("departments", new JsonArray(new ArrayList<>(departments)));
+        });
+    }
+
+    /**
+     * How one assign call may pair people.
+     *
+     * @param admin          the assigner holds users.all
+     * @param team           a manager's direct-report user ids (null for an Admin)
+     * @param includeSelf    ask each subject for a self review (only then is a subject paired with themself)
+     * @param includeManager ask each subject's manager (always on for a manager, who is that manager)
+     * @param adminOnly      person ids added only so the Admin reviews them (managers of the departments)
+     */
+    private record Rules(boolean admin, Set<String> team, boolean includeSelf, boolean includeManager, Set<String> adminOnly)
+    {
+    }
+
     /**
      * Assigns reviewers to subjects. Groups are derived: the subject themself → self, their manager →
-     * manager, same department → internal, other department → cross. Self and manager reviews are added
-     * by default; duplicates, deactivated reviewers and groups already at their maximum are skipped with a
-     * reason.
+     * manager, same department → internal, other department → cross. Duplicates, deactivated reviewers and
+     * groups already at their maximum are skipped with a reason.
+     *
+     * <p>A manager assigns within their own team: subjects and reviewers must be their direct reports, and
+     * they are always added as each subject's manager reviewer. An Admin may pick any subjects and
+     * reviewers, may ask each subject's manager, and with {@code reviewManagers} adds themself as reviewer
+     * of the line managers of the subjects' departments. An Admin only ever reviews managers: they are
+     * never paired with a subject who manages nobody. A subject reviews themself only with
+     * {@code includeSelf}, even when they are among the picked reviewers.
      */
     Future<JsonObject> assign(JsonObject user, UUID cycleId, JsonObject body, JsonObject request)
     {
@@ -135,15 +224,54 @@ final class Review360Service
 
         List<String> reviewerIds = strings(body.getJsonArray("reviewerIds", new JsonArray()));
 
+        boolean admin = isAdmin(user);
+
         boolean includeSelf = body.getBoolean("includeSelf", true);
 
-        boolean includeManager = body.getBoolean("includeManager", true);
+        boolean includeManager = !admin || body.getBoolean("includeManager", true);
+
+        boolean reviewManagers = admin && body.getBoolean("reviewManagers", false);
+
+        UUID me = UUID.fromString(user.getString("id"));
+
+        Future<Set<String>> team = admin ? Future.succeededFuture(null) : repo.team(me).map(rows ->
+        {
+            Set<String> ids = new LinkedHashSet<>();
+
+            rows.forEach(r -> ids.add(((JsonObject) r).getString("userId")));
+
+            return ids;
+        });
 
         return runningCycle(repo, cycleId)
                 .compose(cycle -> allVisible(user, subjectIds).map(cycle))
-                .compose(cycle -> repo.subjects(uuids(subjectIds)).compose(subjects ->
+                .compose(cycle -> team.compose(teamIds -> repo.subjects(uuids(subjectIds)).compose(picked ->
+                        (reviewManagers ? managersToReview(repo, picked, me.toString()) : Future.succeededFuture(new JsonObject()
+                                .put("subjects", new JsonArray()).put("skipped", new JsonArray())))
+                                .compose(managers ->
                 {
+                    JsonArray subjects = picked.copy();
+
+                    Set<String> pickedIds = new LinkedHashSet<>(subjectIds);
+
+                    Set<String> adminOnly = new LinkedHashSet<>();
+
+                    for (Object m : managers.getJsonArray("subjects"))
+                    {
+                        String id = ((JsonObject) m).getString("id");
+
+                        // A manager also picked as a subject keeps their other reviewers; the Admin is added once.
+                        if (!pickedIds.contains(id))
+                        {
+                            subjects.add(m);
+
+                            adminOnly.add(id);
+                        }
+                    }
+
                     Set<String> people = new LinkedHashSet<>(reviewerIds);
+
+                    people.add(me.toString());
 
                     for (Object s : subjects)
                     {
@@ -152,19 +280,89 @@ final class Review360Service
                         addIfPresent(people, ((JsonObject) s).getString("managerId"));
                     }
 
+                    Rules rules = new Rules(admin, teamIds, includeSelf, includeManager, adminOnly);
+
                     return repo.reviewers(uuids(new ArrayList<>(people)))
-                            .compose(reviewers -> plan(user, cycle, subjects, reviewers, reviewerIds, includeSelf, includeManager, request));
-                }))
+                            .compose(reviewers -> plan(user, cycle, subjects, reviewers, reviewerIds, rules, reviewManagers, request))
+                            .map(plan ->
+                            {
+                                managers.getJsonArray("skipped").forEach(s -> plan.getJsonArray("skipped").add(s));
+
+                                return plan;
+                            });
+                }))))
                 .compose(plan -> apply(user, cycleId, plan));
+    }
+
+    /**
+     * The managers an Admin reviews with {@code reviewManagers}: the current line managers of everyone in
+     * the picked subjects' departments, the Admin left out. {@code {subjects, skipped}}: managers without a
+     * performance profile can't be a subject and are skipped with a reason.
+     */
+    private Future<JsonObject> managersToReview(Review360Repository repo, JsonArray picked, String me)
+    {
+        Set<String> departments = new LinkedHashSet<>();
+
+        picked.forEach(s ->
+        {
+            String d = ((JsonObject) s).getString("department");
+
+            if (d != null && !d.isBlank())
+            {
+                departments.add(d.strip().toLowerCase(Locale.ROOT));
+            }
+        });
+
+        JsonArray subjects = new JsonArray();
+
+        JsonArray skipped = new JsonArray();
+
+        JsonObject out = new JsonObject().put("subjects", subjects).put("skipped", skipped);
+
+        if (departments.isEmpty())
+        {
+            return Future.succeededFuture(out);
+        }
+
+        return repo.departmentManagers(departments.toArray(new String[0])).map(rows ->
+        {
+            for (Object o : rows)
+            {
+                JsonObject m = (JsonObject) o;
+
+                if (me.equals(m.getString("managerUserId")))
+                {
+                    continue;
+                }
+
+                if (m.getString("id") == null)
+                {
+                    skipped.add(new JsonObject().put("subjectName", m.getString("managerName")).put("reviewerName", null)
+                            .put("reason", m.getString("managerName") + " has no performance profile, so can't be reviewed."));
+
+                    continue;
+                }
+
+                subjects.add(m);
+            }
+
+            return out;
+        });
     }
 
     /** Works out every (subject, reviewer, group) to add, and what to skip and why. */
     private Future<JsonObject> plan(JsonObject user, JsonObject cycle, JsonArray subjects, JsonArray reviewers, List<String> explicit,
-                                    boolean includeSelf, boolean includeManager, JsonObject request)
+                                    Rules rules, boolean reviewManagers, JsonObject request)
     {
         Map<String, JsonObject> byUser = new HashMap<>();
 
         reviewers.forEach(r -> byUser.put(((JsonObject) r).getString("id"), (JsonObject) r));
+
+        String me = user.getString("id");
+
+        boolean includeSelf = rules.includeSelf();
+
+        boolean includeManager = rules.includeManager();
 
         JsonArray add = new JsonArray();
 
@@ -186,24 +384,64 @@ final class Review360Service
             {
                 JsonObject subject = (JsonObject) item;
 
-                chain = chain.compose(v -> repo.groupCounts(UUID.fromString(cycle.getString("id")), UUID.fromString(subject.getString("id")))
-                        .map(counts ->
+                UUID cycleKey = UUID.fromString(cycle.getString("id"));
+
+                UUID subjectKey = UUID.fromString(subject.getString("id"));
+
+                chain = chain.compose(v -> Future.all(repo.groupCounts(cycleKey, subjectKey), repo.reviewerUsers(cycleKey, subjectKey))
+                        .map(both ->
                         {
+                            JsonObject counts = both.resultAt(0);
+
+                            Set<String> existing = both.resultAt(1);
+
                             Map<String, Integer> planned = new HashMap<>();
 
                             Set<String> reviewersOf = new LinkedHashSet<>();
 
-                            if (includeSelf)
+                            String subjectUser = subject.getString("userId");
+
+                            boolean subjectIsManager = subject.getBoolean("isManager", false);
+
+                            // A manager assigns their own team only.
+                            if (!rules.admin() && !me.equals(subject.getString("managerId")))
                             {
-                                addIfPresent(reviewersOf, subject.getString("userId"));
+                                skipped.add(skip(subject, null, subject.getString("name") + " isn't in your team."));
+
+                                return null;
                             }
 
-                            if (includeManager)
+                            if (rules.adminOnly().contains(subject.getString("id")))
                             {
-                                addIfPresent(reviewersOf, subject.getString("managerId"));
+                                // A department's manager added only for the Admin's own review.
+                                reviewersOf.add(me);
                             }
+                            else
+                            {
+                                if (includeSelf)
+                                {
+                                    addIfPresent(reviewersOf, subjectUser);
+                                }
 
-                            reviewersOf.addAll(explicit);
+                                if (includeManager)
+                                {
+                                    addIfPresent(reviewersOf, subject.getString("managerId"));
+                                }
+
+                                if (reviewManagers && subjectIsManager)
+                                {
+                                    reviewersOf.add(me);
+                                }
+
+                                for (String reviewerId : explicit)
+                                {
+                                    // Picking a whole list that holds the subject never asks them for a self review.
+                                    if (includeSelf || !reviewerId.equals(subjectUser))
+                                    {
+                                        reviewersOf.add(reviewerId);
+                                    }
+                                }
+                            }
 
                             for (String reviewerId : reviewersOf)
                             {
@@ -221,9 +459,24 @@ final class Review360Service
                                 {
                                     reason = reviewer.getString("name") + " is deactivated.";
                                 }
-                                else if (refused && reviewerId.equals(user.getString("id")) && !reviewerId.equals(subject.getString("managerId")))
+                                else if (refused && reviewerId.equals(me) && !reviewerId.equals(subject.getString("managerId"))
+                                        && !rules.adminOnly().contains(subject.getString("id")) && !(reviewManagers && subjectIsManager))
                                 {
                                     reason = "You can't assign yourself as a reviewer.";
+                                }
+                                else if (!rules.admin() && !reviewerId.equals(me) && !reviewerId.equals(subjectUser)
+                                        && !rules.team().contains(reviewerId))
+                                {
+                                    reason = reviewer.getString("name") + " isn't in your team.";
+                                }
+                                else if (rules.admin() && reviewerId.equals(me) && !subjectIsManager)
+                                {
+                                    reason = "Admins review managers only (" + subject.getString("name") + " manages nobody).";
+                                }
+                                else if (existing.contains(reviewerId))
+                                {
+                                    // e.g. an Admin who already reviews a manager, picked again with the rest of the department
+                                    reason = reviewerId.equals(me) ? "You already review " + subject.getString("name") + "." : "Already assigned.";
                                 }
                                 else
                                 {
@@ -289,8 +542,12 @@ final class Review360Service
                         {
                             if (requestId == null)
                             {
+                                // e.g. an Admin who already reviews a manager, picked again with the rest of the department
+                                boolean mine = user.getString("id").equals(a.getString("reviewerId"));
+
                                 skipped.add(new JsonObject().put("subjectName", a.getString("subjectName"))
-                                        .put("reviewerName", a.getString("reviewerName")).put("reason", "Already assigned."));
+                                        .put("reviewerName", a.getString("reviewerName"))
+                                        .put("reason", mine ? "You already review " + a.getString("subjectName") + "." : "Already assigned."));
 
                                 return Future.succeededFuture();
                             }
@@ -895,7 +1152,9 @@ final class Review360Service
                 chain = chain.compose(n -> ctx.calc().get("people.review360Results", new JsonObject().put("cycle", cycleId.toString())
                         .put("person", person.toString())).compose(result ->
                 {
-                    if (!(result instanceof JsonObject r))
+                    // CalcService.get guards the result: a value nobody rated is {"notApplicable": true}, not null,
+                    // so read the plain numbers back before getDouble
+                    if (!(ResultGuard.unguard(result) instanceof JsonObject r))
                     {
                         return Future.succeededFuture(n);
                     }

@@ -125,7 +125,8 @@ class LiveWorklogsTest
 
         assertEquals(priya, personOf("issue_work_intervals_with_person", "WL-1|dev"));
         assertNull(personOf("issue_work_intervals_with_person", "WL-1|qa"), "a bot account counts for nobody");
-        assertNull(personOf("issue_work_intervals_with_person", "WL-2|dev"), "an unmatched account counts for nobody");
+        assertNull(personOf("issue_work_intervals_with_person", "WL-2|dev"),
+                "an unmatched account on an issue with no linked assignee counts for nobody");
         assertNull(personOf("issue_work_intervals_with_person", "WL-3|dev"), "an interval without an account counts for nobody");
 
         JsonObject row = api.queryOne("SELECT kind, end_source, account_id FROM issue_work_intervals_with_person"
@@ -134,6 +135,55 @@ class LiveWorklogsTest
         assertEquals("dev", row.getString("kind"));
         assertEquals("field", row.getString("end_source"));
         assertEquals("i-linked", row.getString("account_id"));
+    }
+
+    /**
+     * V396: an interval credited to an account that is set but not linked (a triage account, or one Pulse never saw)
+     * counts for the issue's current linked assignee, so a reassigned issue keeps its hours. A bot, a linked account
+     * and an interval without an account keep their own rule, and an assignee that is a bot or unlinked gives nobody.
+     */
+    @Test
+    void anUnlinkedIntervalAccountFallsBackToTheCurrentLinkedAssignee() throws Exception
+    {
+        String other = api.queryOne("SELECT id::text AS id FROM people WHERE source = 'seed' AND id <> '" + priya
+                + "' ORDER BY id LIMIT 1").getString("id");
+
+        account("jira", "fb-dev", priya, false);
+        account("jira", "fb-other", other, false);
+        account("jira", "fb-triage", null, false);
+        account("jira", "fb-bot", other, true);
+        account("jira", "fb-assignee-bot", priya, true);
+        account("jira", "fb-assignee-unlinked", null, false);
+
+        String handed = liveIssue("FB-1", "fb-dev");
+
+        interval(handed, "FB-1|dev", "fb-triage");
+        interval(handed, "FB-1|qa", "fb-never-seen");
+        interval(handed, "FB-1|bot", "fb-bot");
+        interval(handed, "FB-1|own", "fb-other");
+        interval(handed, "FB-1|none", null);
+
+        assertEquals(priya, personOf("issue_work_intervals_with_person", "FB-1|dev"),
+                "an account with no person falls back to the current assignee");
+        assertEquals(priya, personOf("issue_work_intervals_with_person", "FB-1|qa"),
+                "an account not in external_accounts falls back to the current assignee");
+        assertNull(personOf("issue_work_intervals_with_person", "FB-1|bot"), "a bot account still counts for nobody");
+        assertEquals(other, personOf("issue_work_intervals_with_person", "FB-1|own"),
+                "a linked account keeps its own person, not the assignee");
+        assertNull(personOf("issue_work_intervals_with_person", "FB-1|none"), "an interval without an account counts for nobody");
+
+        interval(liveIssue("FB-2", "fb-assignee-bot"), "FB-2|dev", "fb-triage");
+        interval(liveIssue("FB-3", "fb-assignee-unlinked"), "FB-3|dev", "fb-triage");
+        interval(liveIssue("FB-4", null), "FB-4|dev", "fb-triage");
+
+        assertNull(personOf("issue_work_intervals_with_person", "FB-2|dev"), "a bot assignee gives nobody");
+        assertNull(personOf("issue_work_intervals_with_person", "FB-3|dev"), "an unlinked assignee gives nobody");
+        assertNull(personOf("issue_work_intervals_with_person", "FB-4|dev"), "an unassigned issue gives nobody");
+
+        // linking the triage account later moves the hours to its own person from the next read
+        api.exec("UPDATE external_accounts SET person_id = '" + other + "' WHERE tool = 'jira' AND tool_account_id = 'fb-triage'");
+
+        assertEquals(other, personOf("issue_work_intervals_with_person", "FB-1|dev"));
     }
 
     @Test
@@ -194,10 +244,29 @@ class LiveWorklogsTest
 
     private static void interval(String externalId, String accountId) throws Exception
     {
+        interval(issue, externalId, accountId);
+    }
+
+    private static void interval(String issueId, String externalId, String accountId) throws Exception
+    {
         api.exec("INSERT INTO issue_work_intervals (issue_id, kind, starts_at, ends_at, end_source, account_id, source,"
-                + " external_id, synced_at) VALUES ('" + issue + "', '" + externalId.substring(externalId.indexOf('|') + 1)
+                + " external_id, synced_at) VALUES ('" + issueId + "', '" + kind(externalId)
                 + "', '2026-09-24T10:00:00+05:30', '2026-09-25T13:00:00+05:30', 'field', "
                 + (accountId == null ? "NULL" : "'" + accountId + "'") + ", 'jira', '" + externalId + "', now())");
+    }
+
+    /** The interval kind of an external id: "qa" after the bar, else "dev" (the other suffixes only name the row). */
+    private static String kind(String externalId)
+    {
+        return externalId.endsWith("|qa") ? "qa" : "dev";
+    }
+
+    /** A live Jira issue assigned to a tool account (null: unassigned), as the connector writes it. */
+    private static String liveIssue(String key, String assigneeAccount) throws Exception
+    {
+        return api.queryOne("INSERT INTO issues (key, summary, status, source, external_id, synced_at, assignee_account_id)"
+                + " VALUES ('" + key + "', 'Live issue " + key + "', 'In Progress', 'jira', '" + key + "', now(), "
+                + (assigneeAccount == null ? "NULL" : "'" + assigneeAccount + "'") + ") RETURNING id::text AS id").getString("id");
     }
 
     private static String personOf(String view, String externalId) throws Exception

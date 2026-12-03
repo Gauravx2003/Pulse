@@ -21,11 +21,12 @@ public class UsersModule implements PulseModule
         return "users";
     }
 
-    /** The refused self-edit and self-delete are audited under their action names. */
+    /** The refused self-edit and self-delete, and the department list's changes, are audited under these names. */
     @Override
     public List<String> auditEvents()
     {
-        return List.of(UsersService.ACTION_EDIT, UsersService.ACTION_DELETE);
+        return List.of(UsersService.ACTION_EDIT, UsersService.ACTION_DELETE, DepartmentsService.CREATED,
+                DepartmentsService.RENAMED, DepartmentsService.DELETED);
     }
 
     @Override

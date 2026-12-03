@@ -25,7 +25,16 @@
           :error="errors.managerId"
         />
         <PlField v-model="form.title" label="Job title" :maxlength="120" :error="errors.title" />
-        <PlField v-model="form.department" label="Department" type="select" placeholder="—" :options="departmentOptions" />
+        <PlField
+          v-model="form.department"
+          label="Department"
+          type="select"
+          placeholder="—"
+          :options="departmentOptions"
+          :disabled="departmentLocked"
+          :hint="departmentLocked ? 'Your department. Only Admin can choose another one.' : ''"
+          :error="errors.department"
+        />
         <PlField v-model="form.level" label="Level" type="select" placeholder="—" :options="levelOptions" :error="errors.level" />
         <PlField
           v-if="!isNew"
@@ -38,8 +47,8 @@
         />
       </div>
       <p v-if="isNew" class="pl-note">
-        No password is set here. The user gets an invite email with a link to set their own password, and becomes
-        Active at first sign-in.
+        No password is set here. The user gets a link to set their own password (shown to you after adding, while
+        email is not sent), and becomes Active at first sign-in.
       </p>
       <PlFormError :message="formError" />
     </form>
@@ -55,11 +64,11 @@
 <script setup>
 // Add / Edit user modal (reference 11.1). Spec admin/users-roles "No password entered by admin": the
 // Add form has no password field and the user is invited by a set-password link (this overrides the
-// reference's "Temporary password"). Managers can only add Employees who report to them.
+// reference's "Temporary password"). Managers can only add Employees who report to them, in their own department
+// (the department field is locked to it); Admin chooses any department of the list kept under Departments.
 import { computed, reactive, ref, watch } from 'vue';
 import { ApiError, api } from '@/api/client.js';
 import { PlField, PlFormError, PlModal, showToast } from '@/ui/index.js';
-import { DEPARTMENTS } from './presentation.js';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -84,15 +93,23 @@ const roleOptions = computed(() => (props.options?.roles ?? []).map((r) => ({ va
 const managerOptions = computed(() => (props.options?.managers ?? []).map((m) => ({ value: m.id, label: m.name })));
 const levelOptions = computed(() => (props.options?.levels ?? []).map((l) => ({ value: l, label: l })));
 const statusOptions = computed(() => (props.options?.statuses ?? []).map((s) => ({ value: s, label: s })));
+// the server's list: every department for Admin, only their own for a manager (departmentLocked)
+const departmentLocked = computed(() => Boolean(props.options?.departmentLocked));
 const departmentOptions = computed(() => {
-  const all = [...DEPARTMENTS];
+  const all = [...(props.options?.departments ?? [])];
 
+  // an account already in a department this caller is not offered still shows it
   if (form.department && !all.includes(form.department)) {
     all.push(form.department);
   }
 
   return all.map((d) => ({ value: d, label: d }));
 });
+
+/** A new user's department: a manager's own, else none. */
+function defaultDepartment() {
+  return departmentLocked.value ? (props.options?.departments?.[0] ?? '') : '';
+}
 
 function employeeRoleId() {
   return (props.options?.roles ?? []).find((r) => r.name === 'Employee')?.id ?? '';
@@ -110,7 +127,7 @@ function reset() {
     roleId: u?.roleId ?? employeeRoleId(),
     managerId: u?.managerId ?? (props.options?.managerLocked ? props.meId : ''),
     title: u?.title ?? '',
-    department: u?.department ?? '',
+    department: u ? (u.department ?? '') : defaultDepartment(),
     level: u?.level ?? '',
     status: u?.status ?? '',
   });
@@ -178,14 +195,15 @@ async function save() {
 
   try {
     if (isNew.value) {
-      await api.post('/users/items', body(), { quiet: true });
-      showToast(`User added · invite sent to ${form.email.trim()}`);
+      const created = await api.post('/users/items', body(), { quiet: true });
+
+      showToast(created?.inviteLink ? `User added · share their invite link` : `User added · invite sent to ${form.email.trim()}`);
+      emit('saved', created);
     } else {
       await api.put(`/users/items/${props.user.id}`, body(), { quiet: true });
       showToast(`Saved · ${form.name.trim()}`);
+      emit('saved', null);
     }
-
-    emit('saved');
   } catch (e) {
     if (e instanceof ApiError && e.field && e.field in form) {
       errors[e.field] = e.message;

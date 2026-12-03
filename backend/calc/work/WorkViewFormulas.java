@@ -5,6 +5,7 @@ import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.Formula;
 import com.pulse.calc.core.FormulaModule;
 import com.pulse.calc.core.PeriodCalendar;
+import com.pulse.calc.core.WorkingDays;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -576,7 +577,10 @@ public final class WorkViewFormulas implements FormulaModule
 
     /**
      * {@code work.heatmapRow {person}}: {@link TeamViews#heatmapRow} over the person's daily load, with the
-     * live utilization ("Now", none while onboarding); null without an active sprint.
+     * live utilization ("Now", none while onboarding); null without an active sprint. Each past cell carries its
+     * {@code breakdown} ({@link TeamViews#withDayBreakdown}: the parts of the % and the issues behind them), and the
+     * row its {@code forecast} ({@link TeamViews#forecast}: remaining ÷ capacity left and the open issues), which the
+     * cells from today onward show; no forecast while onboarding.
      */
     private static Future<Object> heatmapRow(CalcContext ctx, JsonObject params)
     {
@@ -588,11 +592,37 @@ public final class WorkViewFormulas implements FormulaModule
 
         Future<Object> onboarding = ctx.get(ONBOARDING, params);
 
+        Future<Object> issues = ctx.get(LIVE_ISSUES, params);
+
         Future<JsonObject> joined = WorkSql.row(ctx, "SELECT joined_on AS \"joinedOn\" FROM people WHERE id = $1", Tuple.of(person));
 
-        return Future.all(load, live, onboarding, joined).map(all ->
+        Future<WorkloadFormulas.Days> days = WorkloadFormulas.days(ctx, person);
+
+        Future<PeriodCalendar> calendar = ctx.calendar();
+
+        // the issues behind each past day of the active sprint
+        Future<JsonObject> dayIssues = Future.all(calendar, days).compose(all ->
         {
-            if (!(load.result() instanceof JsonObject days) || days.getJsonArray("days") == null)
+            JsonObject sprint = calendar.result().activeSprint();
+
+            if (sprint == null)
+            {
+                return Future.succeededFuture(new JsonObject());
+            }
+
+            LocalDate from = LocalDate.parse(sprint.getString("from"));
+
+            LocalDate end = LocalDate.parse(sprint.getString("end"));
+
+            LocalDate lastPast = ctx.today().minusDays(1).isBefore(end) ? ctx.today().minusDays(1) : end;
+
+            return lastPast.isBefore(from) ? Future.succeededFuture(new JsonObject())
+                    : WorkloadFormulas.dayIssues(ctx, person, from, lastPast, days.result());
+        });
+
+        return Future.all(List.of(load, live, onboarding, joined, issues, dayIssues)).map(all ->
+        {
+            if (!(load.result() instanceof JsonObject daily) || daily.getJsonArray("days") == null)
             {
                 return null;
             }
@@ -605,11 +635,50 @@ public final class WorkViewFormulas implements FormulaModule
 
             String joinedOn = joined.result() == null ? null : joined.result().getString("joinedOn");
 
+            JsonArray cells = TeamViews.withDayBreakdown(
+                    TeamViews.heatmapRow(daily.getJsonArray("days"), joinedOn, onPlan, util, ctx.rules()),
+                    daily.getJsonArray("days"), dayIssues.result(), ctx.rules());
+
+            JsonObject forecast = null;
+
+            JsonObject sprint = calendar.result().activeSprint();
+
+            if (!onPlan && sprint != null && live.result() instanceof JsonObject metrics)
+            {
+                JsonArray items = issues.result() instanceof JsonObject list ? list.getJsonArray("items", new JsonArray()) : new JsonArray();
+
+                forecast = TeamViews.forecast(metrics, items,
+                        excludedDays(ctx.today(), LocalDate.parse(sprint.getString("end")), days.result()), ctx.rules());
+            }
+
             return (Object) new JsonObject()
-                    .put("cells", TeamViews.heatmapRow(days.getJsonArray("days"), joinedOn, onPlan, util, ctx.rules()))
+                    .put("cells", cells)
                     .put("now", onPlan ? null : util)
-                    .put("onboarding", onPlan);
+                    .put("onboarding", onPlan)
+                    .put("forecast", forecast);
         });
+    }
+
+    /**
+     * The company working days from {@code from} to {@code to} the person does not work, {@code [{date, reason}]}
+     * with reason {@link WorkingDays#LEAVE}, {@link WorkingDays#VISIT} or another {@link WorkingDays#status}: the days
+     * the live capacity leaves out.
+     */
+    static JsonArray excludedDays(LocalDate from, LocalDate to, WorkloadFormulas.Days days)
+    {
+        JsonArray out = new JsonArray();
+
+        for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1))
+        {
+            if (days.company().test(day) && !days.person().test(day))
+            {
+                out.add(new JsonObject()
+                        .put("date", day.toString())
+                        .put("reason", WorkingDays.status(day, days.holidays(), days.profile())));
+            }
+        }
+
+        return out;
     }
 
     // ------------------------------------------------------------------ helpers

@@ -1,6 +1,6 @@
 /**
  * Presentation of the Users screens: badge tones, the built-in role descriptions shown in the KPI row,
- * initials and the department choices of the prototype (reference 11.1). No rule lives here.
+ * and initials (reference 11.1). No rule lives here; departments come from the server's list.
  */
 export const ROLE_TONES = { Admin: 'danger', Manager: 'brand' };
 
@@ -11,16 +11,6 @@ export const BUILT_IN_ROLES = [
   { name: 'Admin', key: 'admins', description: 'HR / system admin — everything' },
   { name: 'Manager', key: 'managers', description: 'People manager — own team' },
   { name: 'Employee', key: 'employees', description: 'Individual contributor — own data only' },
-];
-
-export const DEPARTMENTS = [
-  'Engineering · Platform',
-  'Product',
-  'QA',
-  'Customer Support',
-  'DevOps',
-  'Sales Engineering',
-  'People & HR',
 ];
 
 export function initials(name) {

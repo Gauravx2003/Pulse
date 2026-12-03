@@ -396,6 +396,122 @@ class PeriodCalendarTest
         return new PeriodCalendar(SPRINTS, RELEASES, LocalDate.parse(today));
     }
 
+    // ------------------------------------------------------------------ Planned sprints (change jira-future-sprints)
+
+    /** A Jira future sprint without dates, as CalcService reads it. */
+    private static JsonObject planned(String key, int number, String name)
+    {
+        return new JsonObject().put("key", key).put("number", number).put("name", name).put("state", "future")
+                .putNull("startsOn").putNull("workEndsOn").putNull("endsOn");
+    }
+
+    private static PeriodCalendar withPlanned()
+    {
+        JsonArray rows = SPRINTS.copy().add(planned("J150", 150, "ObserveOps 10.0.3")).add(planned("J151", 151, "ObserveOps 8.2.10"));
+
+        return new PeriodCalendar(rows, RELEASES, TODAY);
+    }
+
+    @Test
+    void aSprintWithoutDatesIsAPlannedSprintAfterTheLastDatedOne()
+    {
+        JsonObject observe = withPlanned().period("s:J150");
+
+        assertEquals("ObserveOps 10.0.3 (planned)", observe.getString("label"));
+        assertEquals("ObserveOps 10.0.3", observe.getString("short"));
+        assertTrue(observe.getBoolean("planned"));
+        assertFalse(observe.getBoolean("active"));
+        assertTrue(observe.getBoolean("live"), "computed from its issues, never frozen");
+        assertEquals("2026-10-26", observe.getString("from"), "the Monday after S44, the last dated sprint");
+        assertEquals("2026-11-06", observe.getString("end"), "ten working days");
+        assertEquals("2026-11-08", observe.getString("to"));
+        assertEquals(14, observe.getInteger("days"));
+    }
+
+    @Test
+    void aPlannedSprintIsNeverTheActiveSprint()
+    {
+        // no dated sprint at all: the planned window starts after today, never on it
+        PeriodCalendar only = new PeriodCalendar(new JsonArray().add(planned("J150", 150, "ObserveOps 10.0.3")), RELEASES, TODAY);
+
+        assertNull(only.activeSprint());
+        assertEquals("2026-10-05", only.period("s:J150").getString("from"), "the Monday after today (Mon 28 Sep)");
+        assertTrue(only.sprints().isEmpty(), "sprints() lists dated sprints only");
+        assertEquals("s:J150", only.allSprints().getJsonObject(0).getString("key"));
+
+        PeriodCalendar mixed = withPlanned();
+
+        assertEquals("s:S43", mixed.activeSprint().getString("key"));
+        assertTrue(mixed.activeSprint().getBoolean("active"));
+        assertFalse(mixed.period("s:S44").getBoolean("active"), "a dated future sprint is not active either");
+        assertEquals("Sprint 44 · 12 Oct – 23 Oct (upcoming)", mixed.period("s:S44").getString("label"));
+        assertEquals("Sprint 42 · 7 Sep – 18 Sep", mixed.period("s:S42").getString("label"));
+    }
+
+    @Test
+    void aSprintThatHasNotStartedIsPlanned()
+    {
+        PeriodCalendar mixed = withPlanned();
+
+        assertTrue(PeriodCalendar.isPlanned(mixed.period("s:J150")), "a sprint without dates");
+        assertTrue(PeriodCalendar.isPlanned(mixed.period("s:S44")), "a dated sprint that starts after today");
+        assertFalse(PeriodCalendar.isPlanned(mixed.period("s:S43")), "the active sprint");
+        assertFalse(PeriodCalendar.isPlanned(mixed.period("s:S42")), "a closed sprint");
+        assertFalse(PeriodCalendar.isPlanned(mixed.period("m:2026-09")), "never a month");
+        assertFalse(PeriodCalendar.isPlanned(null));
+    }
+
+    @Test
+    void theDropdownListsPlannedSprintsFirst()
+    {
+        PeriodCalendar mixed = withPlanned();
+
+        List<String> keys = mixed.allSprints().stream().map(o -> ((JsonObject) o).getString("key")).toList();
+
+        assertEquals(List.of("s:J151", "s:J150", "s:S44", "s:S43", "s:S42", "s:S41", "s:S31"), keys);
+        assertEquals(5, mixed.sprints().size(), "closed-sprint lists, trends and snapshots never see a planned sprint");
+        assertEquals("ObserveOps 8.2.10", mixed.sprintName("J151"));
+    }
+
+    @Test
+    void theNextSprintIsAPlannedOneWhileNoDatedSprintFollows()
+    {
+        PeriodCalendar mixed = withPlanned();
+
+        assertEquals("s:S44", mixed.sprintOn(LocalDate.parse("2026-10-12")).getString("key"), "a dated sprint first");
+        assertEquals("s:J150", mixed.sprintOn(LocalDate.parse("2026-10-26")).getString("key"),
+                "after the last dated sprint, the lowest planned sprint");
+        assertNull(mixed.sprintOn(LocalDate.parse("2026-11-09")));
+    }
+
+    @Test
+    void ofOverlappingSprintsTheJiraActiveOneIsActive()
+    {
+        PeriodCalendar boards = new PeriodCalendar(new JsonArray()
+                .add(sprint("J10", 10, "2026-09-21", "2026-10-02", "2026-10-04").put("state", "future"))
+                .add(sprint("J11", 11, "2026-09-21", "2026-10-02", "2026-10-04").put("state", "active")), RELEASES, TODAY);
+
+        assertEquals("s:J11", boards.activeSprint().getString("key"));
+    }
+
+    @Test
+    void theSprintSetActiveInPulseWinsAndOnlyTheActiveSprintSaysSo()
+    {
+        // J12 was set active in Pulse (CalcService reads it as state active, manual); J11 was started in Jira
+        PeriodCalendar boards = new PeriodCalendar(new JsonArray()
+                .add(sprint("J11", 11, "2026-09-21", "2026-10-02", "2026-10-04").put("state", "active"))
+                .add(sprint("J12", 12, "2026-09-28", "2026-10-09", "2026-10-11").put("state", "active").put("manual", true)),
+                RELEASES, TODAY);
+
+        JsonObject active = boards.activeSprint();
+
+        assertEquals("s:J12", active.getString("key"));
+        assertTrue(active.getBoolean("manual"));
+        assertEquals("Sprint 12 · 28 Sep – 9 Oct (active)", active.getString("label"));
+        assertEquals("Sprint 11 · 21 Sep – 2 Oct", boards.period("s:J11").getString("label"), "it covers today but is not active");
+        assertFalse(boards.period("s:J11").getBoolean("manual"));
+    }
+
     private static JsonObject sprint(String key, int number, String from, String workEnd, String to)
     {
         return new JsonObject().put("key", key).put("number", number).put("startsOn", from)

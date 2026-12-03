@@ -58,6 +58,40 @@ public final class Oracle implements AutoCloseable
     /** Default displayed precision: one decimal, as scores and the index are shown. */
     public static final int DEFAULT_DECIMALS = 1;
 
+    /**
+     * Deliberate departures from the prototype, applied to app.js on every start and reset so each oracle test
+     * compares with the product as specified now.
+     *
+     * <p>Change bugs-support-live-redesign (spec culture/culture-values): {@code valData} counts bugs by fixer,
+     * never by who wrote the code. In Outcome Ownership, "Open bugs traced to own code" is not applicable
+     * ("No code attribution") and the other weights re-normalize. In Problem Solving, over the quarter:
+     * "Bugs fixed without reopening" is the share of the person's fixed bugs never reopened (the seed has no
+     * reopens), "Others' bugs fixed proactively" becomes "Self-picked bug fixes" (their self-picked fixes, of any
+     * bug), and "Support tickets resolved" counts the tickets resolved this quarter (by opened date: the seed's
+     * tickets have no resolved date). The culture scores, {@code cult} and the index follow from these.
+     */
+    public static final String AMENDMENTS = "(function(){var orig=valData,cache={},Q='2026-07-01';"
+            + "valData=function(p,v){var key=p.id+'|'+v;if(cache[key])return cache[key];var base=orig(p,v);"
+            + "if(v!=='Outcome Ownership'&&v!=='Problem Solving')return base;"
+            + "var fixed=BUGS.filter(function(b){return b.fixedBy===p.id&&b.status==='Resolved'&&b.resolved>=Q}),"
+            + "ro=fixed.length?100:null,sp=fixed.filter(function(b){return b.proactive}).length,"
+            + "st=SUPPORT.filter(function(t){return t.pid===p.id&&t.status==='Resolved'&&t.date>=Q}).length;"
+            + "var out=base.params.map(function(x){"
+            + "if(x.name==='Open bugs traced to own code')return PRM(x.name,'No code attribution',"
+            + "'Not measured: bugs are tracked by assignee and fixer, never by who wrote the code',null,'—',x.th,x.hib,x.w,x.u);"
+            + "if(x.name==='Bugs fixed without reopening')return PRM(x.name,'Jira · quarter',"
+            + "'Bugs this person fixed in the quarter that were never reopened ÷ all bugs they fixed',ro,"
+            + "ro===null?'—':ro+'% of '+fixed.length,x.th,x.hib,x.w,x.u);"
+            + "if(x.name==='Others’ bugs fixed proactively')return PRM('Self-picked bug fixes','Jira · quarter',"
+            + "'Bugs this person moved from unassigned to themselves and fixed in the quarter',sp,String(sp),"
+            + "x.th,x.hib,x.w,x.u,true);"
+            + "if(x.name==='Support tickets resolved')return PRM(x.name,'Jira Support · quarter',"
+            + "'Support tickets this person resolved in the quarter',st,String(st),x.th,x.hib,x.w,x.u,true);"
+            + "return x});"
+            + "var used=out.filter(function(x){return !x.na}),w=used.reduce(function(s,x){return s+x.w},0),"
+            + "sc=w?used.reduce(function(s,x){return s+x.score*x.w},0)/w:null;"
+            + "return (cache[key]={params:out,score:sc===null?null:Math.round(sc*100)/100,w:w})};return true})()";
+
     private final Process process;
 
     private final BufferedWriter in;
@@ -106,6 +140,8 @@ public final class Oracle implements AutoCloseable
 
             throw new IOException("The oracle did not start (app.js failed to load?): " + ready);
         }
+
+        oracle.eval(AMENDMENTS);
 
         return oracle;
     }
@@ -162,10 +198,12 @@ public final class Oracle implements AutoCloseable
         return (JsonArray) request(new JsonObject().put("op", "resolve").put("args", args));
     }
 
-    /** Reloads app.js, undoing every {@link #eval(String)}. */
+    /** Reloads app.js, undoing every {@link #eval(String)} except the {@link #AMENDMENTS}. */
     public void reset()
     {
         request(new JsonObject().put("op", "reset"));
+
+        eval(AMENDMENTS);
     }
 
     // ------------------------------------------------------------------ comparison

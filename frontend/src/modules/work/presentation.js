@@ -57,6 +57,56 @@ export function flags(issue) {
   });
 }
 
+/** "1 working day" or "3 working days". */
+function workingDays(value) {
+  const n = num(value, 0);
+
+  return `${n} working day${n === '1' ? '' : 's'}`;
+}
+
+/**
+ * The short explanation of a signal badge in the Issue drawer, from the drawer's `checks`; null for a signal without
+ * one. Replaces the drawer's former "Date & time verification" rows.
+ */
+export function signalTitle(text, checks = {}) {
+  const c = checks ?? {};
+
+  switch (text) {
+    case 'Stale':
+      return `No assignee activity for ${workingDays(c.idleDays)}, more than the ${num(c.staleAfter, 0)} allowed.`;
+    case 'Overdue':
+      return 'Its due date, or its End Time (Dev) while dev work is still owed, has passed.';
+    case 'Longer than estimated':
+      return `In progress for ${workingDays(c.workingDaysInProgress)}, more than twice its estimate in working days.`;
+    case 'Low logged time':
+      return val(c.loggedShare) === null
+        ? 'Little time logged in Jira for the working days in progress.'
+        : `Jira worklogs cover ${pct(val(c.loggedShare) * 100)} of the ${hours(c.expectedHours)} expected at 75% of focus ` +
+            `over ${workingDays(c.workingDaysInProgress)} in progress.`;
+    case 'Estimate +50%':
+      return 'Time spent plus remaining is half again or more of the original estimate.';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The signal badges of the Issue drawer: the issue's {@link flags}, then "Longer than estimated" when its checks say
+ * so, each with its {@link signalTitle} as `title` (undefined without one). `detail` is the drawer payload:
+ * `{ flags, phases, checks }`.
+ */
+export function drawerSignals(detail) {
+  const checks = detail?.checks ?? {};
+
+  const out = flags(detail);
+
+  if (checks.longerThanEstimate) {
+    out.push({ tone: 'warn', text: 'Longer than estimated' });
+  }
+
+  return out.map((f) => ({ ...f, title: signalTitle(f.text.split(' · ')[0], checks) ?? undefined }));
+}
+
 /**
  * The segments of the drawer's phase bar (change phase-dwell-time-tracker, design.md decision 7), in order: Dev,
  * Review, QA (or QA queue and Active QA when Start Time (QA) splits it) and Blocked when there is any. Each is
@@ -228,7 +278,24 @@ export function isPlanned(issue) {
 export function statusLabel(issue) {
   const name = val(issue?.statusName);
 
-  return typeof name === 'string' && name.trim() ? name.trim() : issue?.status ?? '';
+  // the server sends a missing status as a not-applicable marker: read it through val, never as text
+  return typeof name === 'string' && name.trim() ? name.trim() : val(issue?.status) ?? '';
+}
+
+/**
+ * Whether an open issue waits on someone other than its developer: in QA, or in a Waiting status (Waiting on the
+ * customer, Blocked), as the server's Workload.waitsOnOthers reads it. Never Overdue or Stale for the developer.
+ */
+export function waitsOnOthers(issue) {
+  return issue?.status !== 'Done' && (issue?.waiting === true || /^in qa$/i.test(String(val(issue?.statusName) ?? '').trim()));
+}
+
+/**
+ * The tone of an issue's status badge: neutral while it waits on someone else ({@link waitsOnOthers}), so a handed-on
+ * issue keeps its In QA or Waiting pill without reading as the developer's problem; else the status's own tone.
+ */
+export function statusPillTone(issue, toneOf) {
+  return waitsOnOthers(issue) ? '' : toneOf(issue?.status);
 }
 
 /**
@@ -237,22 +304,28 @@ export function statusLabel(issue) {
  */
 export function statusTitle(issue) {
   const label = statusLabel(issue);
+  const status = val(issue?.status);
 
-  if (!issue?.status || label.toLowerCase() === issue.status.toLowerCase()) {
+  if (typeof status !== 'string' || !status || label.toLowerCase() === status.toLowerCase()) {
     return '';
   }
 
-  const waiting = issue.waiting ? ' · waiting on someone else, never Stale' : '';
+  const waiting = waitsOnOthers(issue) ? ' · waiting on someone else, never Stale or Overdue' : '';
 
   return `Jira status · counted as ${issue.status}${waiting}`;
 }
 
 /**
  * The unit of committed and done work: 'issues' when no issue of the sprint or period has story points (the
- * server then counts issues), else 'SP'.
+ * server then counts issues), else 'SP'. A closed period frozen before the server sent its unit has none: with
+ * nothing committed it reads in issues, so an empty period never shows "Story points 0 / 0".
  */
 export function deliveryUnit(m) {
-  return m?.unit === 'issues' ? 'issues' : 'SP';
+  if (m?.unit) {
+    return m.unit === 'issues' ? 'issues' : 'SP';
+  }
+
+  return (val(m?.com) ?? 0) > 0 ? 'SP' : 'issues';
 }
 
 /** Committed or done work in its unit, e.g. "12 issues" or "34 SP". */

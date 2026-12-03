@@ -223,6 +223,31 @@ class WorkloadOracleTest
         assertTrue(history.size() > 100, "every resolved history issue: " + history.size());
     }
 
+    /**
+     * The prototype's {@code qStats} support figures with the bug figures of change bugs-support-live-redesign
+     * (design.md decision 6), computed from the seed's {@code BUGS}: counted by assignee and fixer instead of the
+     * code owner. Changed by design: {@code mine}, {@code q3} and {@code fixedOthers} are gone; {@code open} and
+     * {@code high} are the bugs assigned to the person, not those in their code; {@code prod} counts the person's
+     * fixes this quarter, not bugs from their code; {@code proactive} became {@code selfPicked}, fixes of any bug
+     * (not only others'); {@code resolved}, {@code reopened}, {@code fixedQ}, {@code fixedNoReopen},
+     * {@code supResolved} and {@code supResolvedQ} (resolved this quarter; the seed's tickets have no resolved date,
+     * so their opened date counts) are new. The seed has no reopens. {@code supActive}, {@code supWaiting} (the seed
+     * waits on no customer) and {@code supResolvedP} (resolved in the chosen sprint, by opened date) feed the Support
+     * tab.
+     */
+    static final String EXPECTED_BUG_STATS = "(function(pid){var q=qStats(pid),Q='2026-07-01';"
+            + "var open=BUGS.filter(function(b){return b.assignee===pid&&b.status!=='Resolved'});"
+            + "var fixed=BUGS.filter(function(b){return b.fixedBy===pid&&b.status==='Resolved'&&b.resolved>=Q});"
+            + "return {open:open.length,high:open.filter(function(b){return b.sev==='High'}).length,resolved:fixed.length,"
+            + "prod:fixed.filter(function(b){return b.env==='Production'}).length,reopened:0,"
+            + "selfPicked:fixed.filter(function(b){return b.proactive}).length,fixedQ:fixed.length,fixedNoReopen:fixed.length,"
+            + "sup:q.sup.length,supM:q.supM.length,supH:q.supH,csat:q.csat,"
+            + "supResolved:q.sup.filter(function(t){return t.status==='Resolved'}).length,"
+            + "supResolvedQ:q.sup.filter(function(t){return t.status==='Resolved'&&t.date>=Q}).length,"
+            + "supActive:q.sup.filter(function(t){return t.status!=='Resolved'}).length,supWaiting:0,"
+            + "supResolvedP:q.sup.filter(function(t){var p=perOf('s:S43');"
+            + "return t.status==='Resolved'&&t.date>=p.from&&t.date<=p.to}).length}})";
+
     @Test
     void bugStatsMatchQStatsForEveryPerson()
     {
@@ -234,13 +259,16 @@ class WorkloadOracleTest
 
             bugs.add(new JsonObject()
                     .put("key", b.getString("key"))
-                    .put("originPersonId", b.getString("origin"))
                     .put("status", b.getString("status"))
                     .put("severity", b.getString("sev"))
                     .put("environment", b.getString("env"))
+                    .put("assigneeId", b.getString("assignee"))
                     .put("reportedOn", b.getString("created"))
-                    .put("fixedById", b.getString("fixedBy"))
-                    .put("proactive", b.getBoolean("proactive", false)));
+                    .put("resolvedOn", b.getString("resolved"))
+                    .put("fixedById", "Resolved".equals(b.getString("status")) ? b.getString("fixedBy") : null)
+                    .put("fixed", "Resolved".equals(b.getString("status")) && b.getString("fixedBy") != null)
+                    .put("selfPicked", b.getBoolean("proactive", false))
+                    .put("reopenCount", 0));
         }
 
         List<JsonObject> tickets = new ArrayList<>();
@@ -254,6 +282,7 @@ class WorkloadOracleTest
                     .put("personId", t.getString("pid"))
                     .put("openedOn", t.getString("date"))
                     .put("hours", t.getValue("hours"))
+                    .put("status", t.getString("status"))
                     .put("csat", t.getValue("csat")));
         }
 
@@ -261,9 +290,7 @@ class WorkloadOracleTest
 
         for (String id : people)
         {
-            Object prototype = oracle.eval("(function(q){return {mine:q.mine.length,open:q.open.length,high:q.high,"
-                    + "q3:q.q3.length,prod:q.prod,fixedOthers:q.fixedOthers.length,proactive:q.proactive.length,"
-                    + "sup:q.sup.length,supM:q.supM.length,supH:q.supH,csat:q.csat}})(qStats('" + id + "'))");
+            Object prototype = oracle.eval(WorkloadOracleTest.EXPECTED_BUG_STATS + "('" + id + "')");
 
             JsonObject port = BugStats.of(id, bugs, tickets, LocalDate.parse("2026-07-01"),
                     LocalDate.parse(sprint.getString("from")), LocalDate.parse(sprint.getString("to")));

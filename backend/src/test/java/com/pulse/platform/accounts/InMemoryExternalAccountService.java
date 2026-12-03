@@ -96,6 +96,20 @@ public final class InMemoryExternalAccountService implements ExternalAccountServ
     }
 
     @Override
+    public synchronized Future<Integer> forgetAliases(String tool, java.util.Collection<String> accountIds)
+    {
+        int before = byKey.size();
+
+        for (String accountId : accountIds)
+        {
+            byKey.computeIfPresent(tool + "\u0000" + accountId, (k, row) -> row.getString("personId") == null
+                    && row.getString("email") == null && !row.getBoolean("isBot", false) ? null : row);
+        }
+
+        return Future.succeededFuture(before - byKey.size());
+    }
+
+    @Override
     public synchronized Future<JsonObject> link(JsonObject actor, UUID accountId, UUID personId)
     {
         JsonObject row = find(accountId);

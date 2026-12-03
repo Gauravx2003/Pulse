@@ -33,6 +33,7 @@ import java.util.Locale;
  * lowPulse                                           manager                   /actions
  * attendanceUploaded                                 manager                   /attendance
  * staleNudge                                         assignee                  /work-items?issue=
+ * jiraViolationReviewed                              person of the violation   /work-items?issue= (or /overview)
  * tokenExpiring                                      Admin                     /integrations
  * </pre>
  */
@@ -77,6 +78,8 @@ public final class NotificationTriggers
     public static final String ATTENDANCE_UPLOADED = "attendance.uploaded";
 
     public static final String STALE_NUDGE = "work.stale_nudge";
+
+    public static final String VIOLATION_REVIEWED = "work.violation_reviewed";
 
     public static final String TOKEN_EXPIRING = "integrations.token_expiring";
 
@@ -299,6 +302,27 @@ public final class NotificationTriggers
     {
         return notice(assigneeUserId, STALE_NUDGE, "Nudge: " + issueKey + " · " + ruleLabel + " · please add the reason",
                 link("/work-items", "issue", issueKey));
+    }
+
+    /**
+     * "Rahul Nair marked “End date pushed” on PROJ-12 as legit" (or "kept … flagged · please add the reason in Jira")
+     * to the person of a Jira violation a manager reviewed from the Action center or the Jira violations card. The
+     * review note is never copied: " · with a note" says there is one, which the person reads on the issue.
+     *
+     * @param issueKey  null for a violation about no one issue (a WIP run): the link opens the Overview
+     * @param decision  "legit" or "flagged"
+     */
+    public static JsonObject jiraViolationReviewed(String personUserId, String reviewerName, String issueKey, String ruleLabel,
+                                                   String decision, boolean hasNote)
+    {
+        String what = "\u201c" + ruleLabel + "\u201d" + (issueKey == null ? "" : " on " + issueKey);
+
+        String text = "legit".equals(decision)
+                ? reviewerName + " marked " + what + " as legit"
+                : reviewerName + " kept " + what + " flagged \u00b7 please add the reason in Jira";
+
+        return notice(personUserId, VIOLATION_REVIEWED, text + (hasNote ? " \u00b7 with a note" : ""),
+                issueKey == null ? "/overview" : link("/work-items", "issue", issueKey));
     }
 
     // ------------------------------------------------------------------ helpers

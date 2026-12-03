@@ -113,7 +113,10 @@ final class UsersService
         return visible(user, id).map(row -> decorate(user, row));
     }
 
-    /** The Add / Edit form's choices for this caller: roles, managers, levels and statuses. */
+    /**
+     * The Add / Edit form's choices for this caller: roles, managers, levels, statuses and departments (all of them
+     * for Admin, only the caller's own for a manager, with {@code departmentLocked}).
+     */
     Future<JsonObject> options(JsonObject user)
     {
         boolean all = PolicyService.permissions(user).contains("users.all");
@@ -127,7 +130,9 @@ final class UsersService
                 : Future.succeededFuture(new JsonArray().add(new JsonObject()
                         .put("id", user.getString("id")).put("name", user.getString("name"))));
 
-        return Future.all(roleList, managers).map(both ->
+        Future<JsonObject> departments = new DepartmentsService(ctx).choices(user);
+
+        return Future.all(roleList, managers, departments).map(both ->
         {
             JsonArray roleOptions = new JsonArray();
 
@@ -146,7 +151,9 @@ final class UsersService
                     .put("managers", both.<JsonArray>resultAt(1))
                     .put("levels", new JsonArray(LEVELS))
                     .put("statuses", new JsonArray(STATUSES))
-                    .put("managerLocked", !all);
+                    .put("managerLocked", !all)
+                    .put("departments", both.<JsonObject>resultAt(2).getJsonArray("departments"))
+                    .put("departmentLocked", both.<JsonObject>resultAt(2).getBoolean("locked"));
         });
     }
 
@@ -191,7 +198,13 @@ final class UsersService
 
         String manager = all ? managerId : user.getString("id");
 
-        return resolveRole(user, all, body.getString("roleId"), null).compose(role -> ctx.sql().inTransaction(tx ->
+        AuthSettings settings = AuthSettings.from(ctx.config());
+
+        String[] link = new String[1];
+
+        return department(user, body, null, null)
+                .compose(v -> resolveRole(user, all, body.getString("roleId"), null))
+                .compose(role -> ctx.sql().inTransaction(tx ->
         {
             UsersRepository repo = new UsersRepository(tx);
             LocalDate today = today();
@@ -213,8 +226,9 @@ final class UsersService
 
                         return chain
                                 .compose(x -> manager == null ? Future.succeededFuture(0) : repo.openNewLine(id, uuid(manager), today))
-                                .compose(x -> PasswordService.issueInvite(tx, AuthSettings.from(ctx.config()), id.toString(),
+                                .compose(x -> PasswordService.issueInvite(tx, settings, id.toString(),
                                         user.getString("id"), request.getString("sourceIp")))
+                                .map(issued -> link[0] = issued)
                                 .compose(x -> AuditService.record(tx, AuditService.entry(user, AuditEvents.USER_CREATED,
                                         "user", id.toString(), new JsonObject()
                                                 .put("roleId", role.getString("id"))
@@ -223,7 +237,7 @@ final class UsersService
                                                 .put("profile", profile))))
                                 .compose(x -> repo.byId(id));
                     });
-        })).map(row -> decorate(user, row));
+        })).map(row -> withInviteLink(decorate(user, row), settings, link[0]));
     }
 
     // ------------------------------------------------------------------ edit
@@ -251,7 +265,12 @@ final class UsersService
 
                     String roleId = body.getString("roleId", target.getString("roleId"));
 
-                    return resolveRole(user, all, roleId, id).compose(role -> apply(user, target, role, body, expectedVersion));
+                    Future<Void> dept = body.containsKey("department")
+                            ? department(user, body, target.getString("department"), id)
+                            : Future.succeededFuture();
+
+                    return dept.compose(v -> resolveRole(user, all, roleId, id))
+                            .compose(role -> apply(user, target, role, body, expectedVersion));
                 })
                 .map(row -> decorate(user, row));
     }
@@ -350,12 +369,27 @@ final class UsersService
 
     // ------------------------------------------------------------------ invite
 
-    /** Sends an Invited user a new set-password link (409 when the user is not Invited). */
+    /**
+     * Sends an Invited user a new set-password link (409 when the user is not Invited). Resolves to {@code {sent}},
+     * with {@code inviteLink} while links are shown ({@link #withInviteLink}).
+     */
     Future<JsonObject> resendInvite(JsonObject user, UUID id, JsonObject request)
     {
+        AuthSettings settings = AuthSettings.from(ctx.config());
+
         return manageable(user, id).compose(target -> ctx.sql().inTransaction(tx -> PasswordService.issueInvite(tx,
-                        AuthSettings.from(ctx.config()), id.toString(), user.getString("id"), request.getString("sourceIp"))))
-                .map(v -> new JsonObject().put("sent", true));
+                        settings, id.toString(), user.getString("id"), request.getString("sourceIp"))))
+                .map(link -> withInviteLink(new JsonObject().put("sent", true), settings, link));
+    }
+
+    /**
+     * Adds the set-password link to the answer of the Admin or manager who added or re-invited the user, while no
+     * email is delivered ({@code auth.showInviteLinks}, on by default): they pass it on by hand. The link works once,
+     * for that user only, and expires like the emailed one.
+     */
+    private static JsonObject withInviteLink(JsonObject answer, AuthSettings settings, String link)
+    {
+        return settings.showInviteLinks() && link != null ? answer.put("inviteLink", link) : answer;
     }
 
     // ------------------------------------------------------------------ delete
@@ -536,6 +570,25 @@ final class UsersService
                 new JsonObject().put("domain", "users").put("reason", reason)).put("outcome", "refused");
 
         return AuditService.record(ctx.sql(), entry).transform(x -> Future.failedFuture(PolicyService.noAccess()));
+    }
+
+    /**
+     * Checks the body's department against what the caller may choose ({@link DepartmentsService#allowed}) and puts
+     * the stored spelling back in the body. A manager naming another department is refused like a role or manager
+     * beyond their limits: 403, audited.
+     */
+    private Future<Void> department(JsonObject user, JsonObject body, String current, UUID targetId)
+    {
+        return new DepartmentsService(ctx).allowed(user, body.getString("department"), current)
+                .<Void>map(name ->
+                {
+                    body.put("department", name);
+
+                    return null;
+                })
+                .recover(e -> e instanceof ApiException api && "department_not_allowed".equals(api.code())
+                        ? refuseLimit(user, "department_not_allowed", DepartmentsService.MSG_NOT_ALLOWED, targetId)
+                        : Future.failedFuture(e));
     }
 
     /** Refuses a role or manager beyond a users.team holder's limits: 403 with the reason, audited. */

@@ -3,19 +3,23 @@
 // reading the office Jira again. No dependencies; Node 18+.
 //
 //   node scripts/jira-replay.mjs record --target http://<jira-host>:8080 [--port 8095] [--all-fields]
-//   node scripts/jira-replay.mjs replay [--port 8095]
+//   node scripts/jira-replay.mjs replay [--port 8095] [--fields .pulse/jira-fields.json]
 //   node scripts/jira-replay.mjs stats
 //
 // record  forwards every GET to --target and stores each 200 answer under .pulse/jira-cache/ (gitignored).
 //         The Authorization header is passed through and never written. --all-fields asks Jira for
 //         fields=*all on search pages, so later mapping changes that read another field still find it in
 //         the cache (bigger pages: Jira already takes 6-17 s per page with the normal fields).
-// replay  answers from the cache only and never opens a network connection. A request is matched by path
-//         and query without fields= (the fields list changes with the connection's field ids) and with the
-//         JQL's AND updated >= "..." clause removed, so every sync, incremental or full, replays the whole
-//         recorded read. A miss answers 404 with the request in the message, except GET /rest/api/2/user?key=:
-//         a user Pulse asks for by key is answered with that user's object as the recorded issues show it
-//         (Jira's own fields; 404 when no recorded answer shows the key).
+// replay  answers from the cache only and never opens a network connection, the way live Jira would answer:
+//         a request is matched by path and query without fields= (the fields list changes with the
+//         connection's field ids). A full read (no updated clause) is the recorded pages as they are. An
+//         incremental read (JQL with AND updated >= "yyyy-MM-dd HH:mm") gets only the recorded issues
+//         updated since then, newest version of each, ordered by updated and paged again with their own
+//         total, as Jira would answer it. Answers the recording lacks are made up from what is known:
+//         GET /rest/api/2/user?key= from the user objects in the recorded issues (404 when none shows the
+//         key), GET /rest/api/2/field from --fields (the field catalogue scripts/replay.sh writes from the
+//         ids live syncs stored in pulse_live) and GET /rest/api/2/myself as a replay account. Any other
+//         miss answers 404 with the request in the message.
 //
 // The cache holds real Jira data (names, emails, comments): keep it on this machine, never commit or share
 // it. scripts/replay.sh runs Pulse against this server on a copy of pulse_live.
@@ -35,19 +39,21 @@ const opts = {};
 for (let i = 0; i < rest.length; i++) {
   const arg = rest[i];
   if (arg === '--all-fields') opts.allFields = true;
-  else if (arg === '--target' || arg === '--port') opts[arg.slice(2)] = rest[++i];
+  else if (arg === '--target' || arg === '--port' || arg === '--fields') opts[arg.slice(2)] = rest[++i];
   else fail(`Unknown option: ${arg}`);
 }
 
 function fail(message) {
   console.error(message);
-  console.error('Usage: jira-replay.mjs record --target <jira base url> [--port 8095] [--all-fields] | replay [--port 8095] | stats');
+  console.error('Usage: jira-replay.mjs record --target <jira base url> [--port 8095] [--all-fields] | replay [--port 8095] [--fields <catalogue.json>] | stats');
   process.exit(2);
 }
 
-/** The JQL without the incremental clause: an incremental read replays as the full read. */
+const SINCE = /\s+AND\s+updated\s*>=\s*"([^"]*)"/i;
+
+/** The JQL without the incremental clause: the full read an incremental read is cut from. */
 function fullJql(jql) {
-  return jql.replace(/\s+AND\s+updated\s*>=\s*"[^"]*"/i, '');
+  return jql.replace(SINCE, '');
 }
 
 /** The cache key of a request: method, path and sorted query without fields=, the JQL as a full read. */
@@ -94,9 +100,82 @@ function usersByKey() {
   return userIndex;
 }
 
+/** Jira's updated time ("2026-11-27T11:30:00.000+0530") in epoch ms. */
+function epochOf(jiraTime) {
+  return Date.parse(String(jiraTime).replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+}
+
+const fullReads = new Map();
+
+/**
+ * Every recorded issue of the full read the request is cut from (same query, startAt 0, 50, ... until a
+ * page is missing), the newest version of each key, ordered by updated. Read once per query.
+ */
+function recordedIssues(url) {
+  const base = new URL(url);
+  base.searchParams.set('jql', fullJql(url.searchParams.get('jql')));
+  base.searchParams.delete('startAt');
+  const id = keyOf('GET', base).text;
+  if (fullReads.has(id)) return fullReads.get(id);
+
+  const byKey = new Map();
+  const size = Number(url.searchParams.get('maxResults') ?? 50);
+  for (let start = 0; ; start += size) {
+    base.searchParams.set('startAt', String(start));
+    const page = keyOf('GET', base);
+    if (!existsSync(page.file)) break;
+    const issues = JSON.parse(JSON.parse(readFileSync(page.file, 'utf8')).body).issues ?? [];
+    for (const issue of issues) {
+      const seen = byKey.get(issue.key);
+      if (!seen || epochOf(issue.fields?.updated) >= epochOf(seen.fields?.updated)) byKey.set(issue.key, issue);
+    }
+    if (issues.length < size) break;
+  }
+
+  const all = [...byKey.values()].sort((a, b) => epochOf(a.fields?.updated) - epochOf(b.fields?.updated));
+  fullReads.set(id, all);
+  console.log(`${all.length} recorded issues for incremental reads of ${fullJql(url.searchParams.get('jql'))}`);
+  return all;
+}
+
+/** An incremental search: the recorded issues updated since the JQL's time, paged as Jira pages them. */
+function incremental(url, since) {
+  const all = recordedIssues(url);
+  // the JQL time is in the Jira user's zone: the offset the recorded updated times carry
+  const offset = String(all[0]?.fields?.updated ?? '').match(/([+-]\d\d)(\d\d)$/);
+  const from = Date.parse(`${since.replace(' ', 'T')}:00${offset ? `${offset[1]}:${offset[2]}` : 'Z'}`);
+  const hits = all.filter((issue) => epochOf(issue.fields?.updated) >= from);
+  const startAt = Number(url.searchParams.get('startAt') ?? 0);
+  const maxResults = Number(url.searchParams.get('maxResults') ?? 50);
+  console.log(`incremental since ${since}: ${hits.length} issues, startAt=${startAt}`);
+  return JSON.stringify({
+    expand: 'schema,names',
+    startAt,
+    maxResults,
+    total: hits.length,
+    issues: hits.slice(startAt, startAt + maxResults),
+  });
+}
+
+let catalogue = null;
+
+/** The field catalogue of --fields, read once; null without one. */
+function fieldCatalogue() {
+  if (catalogue === null && opts.fields && existsSync(opts.fields)) {
+    catalogue = readFileSync(opts.fields, 'utf8');
+    console.log(`${JSON.parse(catalogue).length} fields in the catalogue ${opts.fields}`);
+  }
+  return catalogue;
+}
+
 function replay(req, res) {
   const url = new URL(req.url, 'http://replay');
   const key = keyOf(req.method, url);
+
+  const since = url.pathname.endsWith('/rest/api/2/search') ? (url.searchParams.get('jql') ?? '').match(SINCE) : null;
+  if (req.method === 'GET' && since) {
+    return send(res, 200, incremental(url, since[1]));
+  }
 
   if (existsSync(key.file)) {
     const hit = JSON.parse(readFileSync(key.file, 'utf8'));
@@ -107,6 +186,14 @@ function replay(req, res) {
   if (req.method === 'GET' && userKey) {
     const user = usersByKey().get(userKey);
     if (user) return send(res, 200, JSON.stringify(user));
+  }
+
+  if (req.method === 'GET' && url.pathname.endsWith('/rest/api/2/field') && fieldCatalogue()) {
+    return send(res, 200, fieldCatalogue());
+  }
+
+  if (req.method === 'GET' && url.pathname.endsWith('/rest/api/2/myself')) {
+    return send(res, 200, JSON.stringify({ key: 'replay', name: 'replay', displayName: 'Replay (recorded Jira)', emailAddress: null, active: true }));
   }
 
   console.warn(`miss: ${key.text}`);

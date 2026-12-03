@@ -17,9 +17,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -78,6 +80,13 @@ public class JiraConnector implements LiveConnector, WebhookCapable
 
     private static final Pattern PROJECT_KEY = Pattern.compile("[A-Z][A-Z0-9_]{0,49}");
 
+    private static final Pattern BOARD_ID = Pattern.compile("[0-9]{1,9}");
+
+    /** Boards and sprints per Agile API page, and the most pages read per list (a guard against loops). */
+    static final int AGILE_PAGE_SIZE = 50;
+
+    static final int AGILE_MAX_PAGES = 40;
+
     private static final List<String> STORY_POINT_NAMES = List.of("story points", "story point estimate");
 
     private static final String SPRINT_SCHEMA = "com.pyxis.greenhopper.jira:gh-sprint";
@@ -99,7 +108,7 @@ public class JiraConnector implements LiveConnector, WebhookCapable
     /** Issue fields the mapping reads; the configured custom fields are added. */
     private static final List<String> FIELDS = List.of("summary", "issuetype", "status", "assignee", "creator",
             "reporter", "created", "updated", "duedate", "resolutiondate", "timeoriginalestimate", "timeestimate",
-            "timespent", "description", "comment", "worklog");
+            "timespent", "description", "comment", "worklog", "priority", "labels", "issuelinks", "resolution");
 
     private final long pauseMs;
 
@@ -158,9 +167,19 @@ public class JiraConnector implements LiveConnector, WebhookCapable
      * 8: an assignee changelog item's Jira Server user key ({@code JIRAUSER10113}) is read as the username, so
      * take-overs and the work intervals it credits match the linked person ({@link JiraMapper#withUserNames}).
      * 9: a user key whose user comes on a later page (or on none) is asked of Jira by key, instead of
-     * staying a key that matches nobody and shows up as a second, email-less account.
+     * staying a key that matches nobody and shows up as a second, email-less account. 10: a sprint without
+     * dates (a future sprint) is kept and its issues link to it (change jira-future-sprints); the full sync
+     * this version starts re-links the issues earlier versions stored with no sprint. 11: Bug issues also become
+     * {@code bugs} rows (severity from the priority, Production from a prod label, the "is caused by" link, fixer and
+     * reopens), and an issue's {@code reopened} comes from its changelog; the full sync reads priority, labels and links.
+     * 12: Support issues also become {@code support_tickets} rows (customer from the summary, how taken, Jira hours,
+     * sprint planned), and a bug records its resolution, whether it was fixed (not Aborted, not a non-fix resolution
+     * such as Duplicate; only a fixed bug has a fixer) and whether its fixer self-picked it from unassigned
+     * (change bugs-support-live-redesign); the full sync reads the resolution. 13: a support ticket the assignee took or
+     * created for themselves is "Requested by" its Jira Reporter when that is someone else, else Self-picked, as is one
+     * taken from unassigned ({@link JiraMapper#howTaken}); the full sync rewrites every ticket's how taken.
      */
-    static final int MAPPING_VERSION = 9;
+    static final int MAPPING_VERSION = 13;
 
     @Override
     public int mappingVersion()
@@ -189,6 +208,10 @@ public class JiraConnector implements LiveConnector, WebhookCapable
                         .put("dependsOn", basicOnly))
                 .add(field("projectKeys", "Project keys", "list", true, "Only issues of these projects are read, e.g. PUL, OPS.")
                         .put("pattern", PROJECT_KEY.pattern()))
+                .add(field("boardIds", "Board ids", "list", false,
+                        "Jira boards whose sprints are read, e.g. 42, so a sprint shows up with its issues before it has "
+                                + "dates. Empty: the Scrum boards of the project keys.")
+                        .put("pattern", BOARD_ID.pattern()))
                 .add(field("storyPointsField", "Story points field", "text", false,
                         "Proposed by Test connection, e.g. customfield_10106. Empty: story points are not read.")
                         .put("pattern", "customfield_[0-9]+"))
@@ -466,17 +489,193 @@ public class JiraConnector implements LiveConnector, WebhookCapable
             return Future.failedFuture(LiveHttpException.failed(LiveHttpException.BAD_PAYLOAD, e.getMessage()));
         }
 
-        return page(ctx, base(ctx) + query, headers(ctx), 0, since, new AtomicInteger(), new AtomicReference<>(), new LinkedHashMap<>(),
-                sink);
+        JsonObject headers = headers(ctx);
+
+        // the boards' sprints first, so a sprint started, dated or renamed in Jira syncs even when none of its
+        // issues changed; they go with the first page, before its issues, so a future sprint exists before
+        // the issues planned into it link to it
+        return boardSprints(ctx, headers)
+                .compose(sprints -> page(ctx, base(ctx) + query, headers, 0, since, new AtomicInteger(), new AtomicReference<>(),
+                        new LinkedHashMap<>(), sprints, sink));
+    }
+
+    // ------------------------------------------------------------------ board sprints
+
+    /** The configured board ids ({@code boardIds}), valid ones only, in order and without repeats. */
+    static List<String> boardIds(JsonObject config)
+    {
+        Set<String> out = new LinkedHashSet<>();
+
+        for (Object id : config.getJsonArray("boardIds", new JsonArray()))
+        {
+            String text = String.valueOf(id).strip();
+
+            if (BOARD_ID.matcher(text).matches())
+            {
+                out.add(text);
+            }
+        }
+
+        return List.copyOf(out);
+    }
+
+    /**
+     * Every sprint of the boards ({@code state=active,future,closed}) as {@code sprints} records, by Jira id. The
+     * boards are {@code boardIds}, else the Scrum boards of the project keys. Never fails the sync: a board or
+     * board list Jira refuses (a Kanban board, no Agile API) is logged and skipped, and the issues' sprint field
+     * still gives every sprint that holds an issue.
+     */
+    private static Future<List<JsonObject>> boardSprints(LiveContext ctx, JsonObject headers)
+    {
+        List<String> configured = boardIds(ctx.config());
+
+        Future<List<String>> boards = configured.isEmpty() ? projectBoards(ctx, headers) : Future.succeededFuture(configured);
+
+        Map<String, JsonObject> records = new LinkedHashMap<>();
+
+        return boards.compose(ids ->
+        {
+            Future<Void> chain = Future.succeededFuture();
+
+            for (String board : ids)
+            {
+                chain = chain.compose(v -> agileList(ctx, headers, base(ctx) + "/rest/agile/1.0/board/" + board
+                        + "/sprint?state=active,future,closed", "board " + board + " sprints")
+                        .map(values ->
+                        {
+                            for (JsonObject value : values)
+                            {
+                                JsonObject sprint = JiraMapper.boardSprint(value, board);
+
+                                JsonObject record = sprint == null ? null : JiraMapper.sprintRecord(sprint);
+
+                                if (record != null)
+                                {
+                                    records.putIfAbsent(record.getString("external_id"), record);
+                                }
+                            }
+
+                            return (Void) null;
+                        }));
+            }
+
+            return chain;
+        }).map(v ->
+        {
+            log.info("Read {} Jira sprints from the boards", records.size());
+
+            return List.copyOf(records.values());
+        }).recover(e ->
+        {
+            log.warn("Reading the Jira boards' sprints failed ({}): sprints come from the issues only", e.getMessage());
+
+            return Future.succeededFuture(List.copyOf(records.values()));
+        });
+    }
+
+    /** The ids of the Scrum boards of each configured project, without repeats. */
+    private static Future<List<String>> projectBoards(LiveContext ctx, JsonObject headers)
+    {
+        Set<String> ids = new LinkedHashSet<>();
+
+        Future<Void> chain = Future.succeededFuture();
+
+        for (Object key : ctx.config().getJsonArray("projectKeys", new JsonArray()))
+        {
+            String project = String.valueOf(key).strip().toUpperCase(Locale.ROOT);
+
+            if (!PROJECT_KEY.matcher(project).matches())
+            {
+                continue;
+            }
+
+            chain = chain.compose(v -> agileList(ctx, headers, base(ctx) + "/rest/agile/1.0/board?type=scrum&projectKeyOrId="
+                    + encode(project), "boards of " + project)
+                    .map(values ->
+                    {
+                        for (JsonObject board : values)
+                        {
+                            if (board.getValue("id") != null)
+                            {
+                                ids.add(String.valueOf(board.getValue("id")));
+                            }
+                        }
+
+                        return (Void) null;
+                    }));
+        }
+
+        return chain.map(v -> List.copyOf(ids));
+    }
+
+    /**
+     * Every {@code values} item of a paged Agile API list ({@code startAt}, {@code maxResults}, {@code isLast}),
+     * page after page up to {@link #AGILE_MAX_PAGES}. A non-200 answer ends the list with what was read so far
+     * and is logged; a failed call fails the future.
+     */
+    private static Future<List<JsonObject>> agileList(LiveContext ctx, JsonObject headers, String url, String what)
+    {
+        List<JsonObject> out = new ArrayList<>();
+
+        return agilePage(ctx, headers, url, what, 0, 0, out).map(v -> out);
+    }
+
+    private static Future<Void> agilePage(LiveContext ctx, JsonObject headers, String url, String what, int startAt,
+                                          int pages, List<JsonObject> out)
+    {
+        String paged = url + (url.contains("?") ? "&" : "?") + "startAt=" + startAt + "&maxResults=" + AGILE_PAGE_SIZE;
+
+        return ctx.http().get(paged, headers).compose(res ->
+        {
+            int status = res.getInteger("status", 0);
+
+            JsonObject body = res.getValue("body") instanceof JsonObject b ? b : null;
+
+            JsonArray values = body == null ? null : body.getJsonArray("values");
+
+            if (status != 200 || values == null)
+            {
+                log.warn("Jira {} answered {}: skipped", what, status);
+
+                return Future.succeededFuture();
+            }
+
+            for (Object value : values)
+            {
+                if (value instanceof JsonObject o)
+                {
+                    out.add(o);
+                }
+            }
+
+            boolean last = body.getValue("isLast") instanceof Boolean b ? b : values.size() < AGILE_PAGE_SIZE;
+
+            if (last || values.isEmpty() || pages + 1 >= AGILE_MAX_PAGES)
+            {
+                return Future.succeededFuture();
+            }
+
+            return agilePage(ctx, headers, url, what, startAt + values.size(), pages + 1, out);
+        });
+    }
+
+    /** The batch of the boards' sprints: one {@code sprints} entity. */
+    static JsonObject sprintBatch(List<JsonObject> records)
+    {
+        return new JsonObject().put("source", TOOL).put("entities", new JsonArray()
+                .add(new JsonObject().put("entity", "sprints").put("records", new JsonArray(List.copyOf(records)))));
     }
 
     /**
      * One search page, then the next. Resolves to {@code {cursor, truncatedWorklogs}}: the number of issues
-     * whose worklogs the search answer did not embed in full (jira-derived-hours decision 2).
+     * whose worklogs the search answer did not embed in full (jira-derived-hours decision 2). {@code boardSprints}
+     * (the boards' sprint records) go with this page's batch; the next pages get none. A first page without
+     * issues hands them over alone.
      */
     private Future<JsonObject> page(LiveContext ctx, String url, JsonObject headers, int startAt, String cursor,
                                     AtomicInteger truncated, AtomicReference<JsonObject> fieldIds,
-                                    Map<String, String> userNames, Function<JsonObject, Future<Void>> sink)
+                                    Map<String, String> userNames, List<JsonObject> boardSprints,
+                                    Function<JsonObject, Future<Void>> sink)
     {
         return ctx.http().getOk(url + "&startAt=" + startAt, headers).compose(res ->
         {
@@ -523,19 +722,22 @@ public class JiraConnector implements LiveConnector, WebhookCapable
             JiraMapper.rememberUserKeys(issues, userNames);
 
             Future<Void> written = issues.isEmpty()
-                    ? Future.succeededFuture()
+                    ? (boardSprints.isEmpty() ? Future.succeededFuture() : sink.apply(sprintBatch(boardSprints)))
                     : lookUpUserKeys(ctx, headers, JiraMapper.unresolvedUserKeys(issues, userNames), userNames)
                             .compose(k -> customFieldIds(ctx, headers, fieldIds))
                             .compose(ids ->
                             {
                                 JsonArray named = JiraMapper.withUserNames(issues, userNames);
 
-                                return resolveAccounts(ctx, named).compose(v -> sink.apply(batch(ctx.config(), base(ctx), named, ids)));
+                                return resolveAccounts(ctx, named)
+                                        .compose(v -> sink.apply(batch(ctx.config(), base(ctx), named, ids, boardSprints)
+                                                .put("cursor", next)));
                             });
 
             return written.compose(v -> more
-                    ? pause().compose(p -> page(ctx, url, headers, nextStart, next, truncated, fieldIds, userNames, sink))
-                    : Future.succeededFuture(new JsonObject().put("cursor", next).put("truncatedWorklogs", truncated.get())));
+                    ? pause().compose(p -> page(ctx, url, headers, nextStart, next, truncated, fieldIds, userNames, List.of(), sink))
+                    : forgetResolvedKeys(ctx, userNames)
+                            .map(n -> new JsonObject().put("cursor", next).put("truncatedWorklogs", truncated.get())));
         });
     }
 
@@ -613,6 +815,41 @@ public class JiraConnector implements LiveConnector, WebhookCapable
         return chain;
     }
 
+    /**
+     * After the last page: deletes the email-less accounts that syncs before mapping version 8 recorded under
+     * a user key this run read as a username ({@link com.pulse.platform.accounts.ExternalAccountService#forgetAliases}). A key Jira did not
+     * know maps to itself and keeps its account. A failure is logged and never fails the sync.
+     */
+    private static Future<Void> forgetResolvedKeys(LiveContext ctx, Map<String, String> userNames)
+    {
+        List<String> resolved = userNames.entrySet().stream()
+                .filter(e -> !e.getKey().equals(e.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+
+        if (resolved.isEmpty())
+        {
+            return Future.succeededFuture();
+        }
+
+        return ctx.accounts().forgetAliases(TOOL, resolved)
+                .map(n ->
+                {
+                    if (n > 0)
+                    {
+                        log.info("Removed {} email-less Jira accounts recorded under a user key", n);
+                    }
+
+                    return (Void) null;
+                })
+                .recover(e ->
+                {
+                    log.warn("Removing Jira accounts recorded under a user key failed: {}", e.getMessage());
+
+                    return Future.succeededFuture();
+                });
+    }
+
     /** Waits {@link #pauseMs} on the current Vert.x context's timer; never blocks the event loop. */
     private Future<Void> pause()
     {
@@ -656,8 +893,8 @@ public class JiraConnector implements LiveConnector, WebhookCapable
     }
 
     /**
-     * One normalized batch, parents first: the dated sprints, the issues, their events, worklogs and
-     * Start/End work intervals.
+     * One normalized batch, parents first: the sprints (dated or not), the issues, their events, worklogs,
+     * Start/End work intervals and, for Bug and Support issues, their {@code bugs} and {@code support_tickets} rows.
      */
     static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues)
     {
@@ -670,11 +907,25 @@ public class JiraConnector implements LiveConnector, WebhookCapable
      */
     static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues, JsonObject fieldIds)
     {
+        return batch(config, baseUrl, issues, fieldIds, List.of());
+    }
+
+    /**
+     * {@link #batch(JsonObject, String, JsonArray, JsonObject)} that also writes {@code boardSprints}, the boards'
+     * sprint records; for a sprint both name, the board's record wins (it carries the board).
+     */
+    static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues, JsonObject fieldIds, List<JsonObject> boardSprints)
+    {
         String sprintField = config.getString("sprintField");
 
         boolean ignoreBotEdits = config.getBoolean("ignoreBotEdits", true);
 
         Map<String, JsonObject> sprints = new LinkedHashMap<>();
+
+        for (JsonObject record : boardSprints)
+        {
+            sprints.putIfAbsent(record.getString("external_id"), record);
+        }
 
         JsonArray issueRecords = new JsonArray();
 
@@ -683,6 +934,10 @@ public class JiraConnector implements LiveConnector, WebhookCapable
         JsonArray worklogs = new JsonArray();
 
         JsonArray intervals = new JsonArray();
+
+        JsonArray bugs = new JsonArray();
+
+        JsonArray tickets = new JsonArray();
 
         for (Object item : issues)
         {
@@ -711,6 +966,21 @@ public class JiraConnector implements LiveConnector, WebhookCapable
             worklogs.addAll(JiraMapper.worklogs(hit));
 
             intervals.addAll(JiraMapper.intervals(hit, config));
+
+            JsonObject bug = JiraMapper.isBug(hit.getJsonObject("fields", new JsonObject())) ? JiraMapper.bug(hit, baseUrl) : null;
+
+            if (bug != null)
+            {
+                bugs.add(bug);
+            }
+
+            JsonObject ticket = JiraMapper.isSupport(hit.getJsonObject("fields", new JsonObject()))
+                    ? JiraMapper.supportTicket(hit, baseUrl, current) : null;
+
+            if (ticket != null)
+            {
+                tickets.add(ticket);
+            }
         }
 
         JsonArray entities = new JsonArray();
@@ -731,6 +1001,16 @@ public class JiraConnector implements LiveConnector, WebhookCapable
         if (!intervals.isEmpty())
         {
             entities.add(new JsonObject().put("entity", "issue_work_intervals").put("records", intervals));
+        }
+
+        if (!bugs.isEmpty())
+        {
+            entities.add(new JsonObject().put("entity", "bugs").put("records", bugs));
+        }
+
+        if (!tickets.isEmpty())
+        {
+            entities.add(new JsonObject().put("entity", "support_tickets").put("records", tickets));
         }
 
         return new JsonObject().put("source", TOOL).put("entities", entities);

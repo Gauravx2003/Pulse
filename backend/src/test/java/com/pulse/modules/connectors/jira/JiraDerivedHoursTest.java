@@ -194,12 +194,18 @@ class JiraDerivedHoursTest
         }
     }
 
+    /** The first search request (the boards' sprints are read before it, change jira-future-sprints). */
+    private static JsonObject firstSearch()
+    {
+        return mock.requests().stream().filter(r -> "/rest/api/2/search".equals(r.getString("path"))).findFirst().orElseThrow();
+    }
+
     @Test
     void searchAsksForWorklogsAndTheConfiguredFields() throws Exception
     {
         sync(config());
 
-        String fields = mock.requests().get(0).getJsonObject("query").getString("fields");
+        String fields = firstSearch().getJsonObject("query").getString("fields");
 
         for (String id : List.of("worklog", "customfield_10200", "customfield_10201", "customfield_11000", "customfield_10701"))
         {

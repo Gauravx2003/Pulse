@@ -18,10 +18,13 @@ import io.vertx.core.json.JsonObject;
  * @param resetTtlSeconds      lifetime of a password-reset link ({@code auth.resetTtlSeconds}, 3600 = 1 h)
  * @param appUrl               browser origin the links point to ({@code app.url} / {@code PULSE_APP_URL},
  *                             http://localhost:5173)
+ * @param showInviteLinks      give the set-password link to the Admin or manager who adds or re-invites a user, to
+ *                             pass on by hand while no email is sent ({@code auth.showInviteLinks} /
+ *                             {@code PULSE_SHOW_INVITE_LINKS}, true); turn off once the outbox is delivered
  */
 public record AuthSettings(int maxFailures, int failureWindowSeconds, int lockSeconds, int ipLimit,
                            int ipWindowSeconds, int sessionTtlSeconds, boolean trustProxy,
-                           int inviteTtlSeconds, int resetTtlSeconds, String appUrl)
+                           int inviteTtlSeconds, int resetTtlSeconds, String appUrl, boolean showInviteLinks)
 {
     public static AuthSettings from(JsonObject config)
     {
@@ -30,6 +33,10 @@ public record AuthSettings(int maxFailures, int failureWindowSeconds, int lockSe
         String trust = c.getValue("http.trustProxy") != null
                 ? String.valueOf(c.getValue("http.trustProxy"))
                 : System.getenv().getOrDefault("PULSE_TRUST_PROXY", "false");
+
+        String showLinks = c.getValue("auth.showInviteLinks") != null
+                ? String.valueOf(c.getValue("auth.showInviteLinks"))
+                : System.getenv().getOrDefault("PULSE_SHOW_INVITE_LINKS", "true");
 
         String appUrl = c.getString("app.url", System.getenv().getOrDefault("PULSE_APP_URL", "http://localhost:5173"));
 
@@ -43,6 +50,7 @@ public record AuthSettings(int maxFailures, int failureWindowSeconds, int lockSe
                 Boolean.parseBoolean(trust.strip()),
                 c.getInteger("auth.inviteTtlSeconds", 7 * 24 * 60 * 60),
                 c.getInteger("auth.resetTtlSeconds", 60 * 60),
-                appUrl.strip().replaceAll("/+$", ""));
+                appUrl.strip().replaceAll("/+$", ""),
+                Boolean.parseBoolean(showLinks.strip()));
     }
 }

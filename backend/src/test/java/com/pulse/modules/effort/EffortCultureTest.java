@@ -102,13 +102,14 @@ class EffortCultureTest
 
         assertEquals(portBefore + 1, scoredPoints(dev, "2026-09"), 1e-9, "the whole point scores: Dev is far below 6");
 
-        // Resourcefulness (index 9) and Risk Appetite (index 4) each gain 0.5 point × 0.05 = 0.025, shown to 2 decimals
-        for (int value : new int[] {4, 9})
-        {
-            double gain = after.getDouble(value) - before.getDouble(value);
+        // Risk Appetite (index 4) gains 0.5 point × 0.05 = 0.025, shown to 2 decimals. Resourcefulness (index 9) gains
+        // the same bonus, and since change culture-values-real-stack the confirmed item also counts in its data
+        // ("Confirmed extra-mile impact", "Internal tools, scripts & automation PRs"), so it moves too
+        double gain = after.getDouble(4) - before.getDouble(4);
 
-            assertTrue(gain > 0.01 && gain < 0.04, "value " + value + " gained " + gain);
-        }
+        assertTrue(gain > 0.01 && gain < 0.04, "Risk Appetite gained " + gain);
+
+        assertTrue(after.getDouble(9) != before.getDouble(9), "Resourcefulness moves");
 
         for (int value = 0; value < 11; value++)
         {
@@ -137,7 +138,17 @@ class EffortCultureTest
 
         assertEquals(6.0, scoredPoints(priya, "2026-09"), 1e-9, "a full month scores nothing more");
         assertEquals(1.5, cappedPoints(priya, "2026-09"), 1e-9);
-        assertEquals(before, culture(priya), "Resourcefulness does not move once the month is full");
+        // no bonus moves once the month is full; Resourcefulness's data still counts the confirmed item (change
+        // culture-values-real-stack), so only the values the item does not measure are compared
+        JsonArray after = culture(priya);
+
+        for (int value = 0; value < 11; value++)
+        {
+            if (value != 9)
+            {
+                assertEquals(before.getDouble(value), after.getDouble(value), 1e-9, "value " + value + " does not move");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ helpers

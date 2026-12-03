@@ -51,6 +51,11 @@ public final class PrStandard
             "^(praise|suggestion|issue|question|nitpick|todo|thought|chore)(\\s*\\((blocking|non-blocking|if-minor)\\))?:\\s*(.+)$",
             Pattern.CASE_INSENSITIVE);
 
+    /** The conventional type of a PR title ("PROJ-1 refactor(alarms): ..." → refactor), with or without a work item. */
+    private static final Pattern TITLE_TYPE = Pattern.compile(
+            "^(?:[A-Za-z][A-Za-z0-9]*-\\d+\\s+)?(feat|fix|refactor|perf|test|docs|chore|build|ci)(?:\\([^)]*\\))?!?:",
+            Pattern.CASE_INSENSITIVE);
+
     private static final Pattern NEEDS_LENGTH = Pattern.compile("^(issue|suggestion|todo)$", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern BLOCKING = Pattern.compile("^(issue|todo)|\\(blocking\\)", Pattern.CASE_INSENSITIVE);
@@ -231,6 +236,8 @@ public final class PrStandard
 
         int stamps = 0;
 
+        List<Double> turnaround = new ArrayList<>();
+
         for (JsonObject pr : prs)
         {
             if (!within(pr, from, to))
@@ -253,6 +260,15 @@ public final class PrStandard
                 }
 
                 reviewed.add(pr.getString("id"));
+
+                Long opened = pr.getLong("openedEpoch");
+
+                Long decided = review.getLong("reviewedEpoch");
+
+                if (opened != null && decided != null && decided >= opened)
+                {
+                    turnaround.add((decided - opened) / 3600.0);
+                }
 
                 JsonArray comments = review.getJsonArray("comments", new JsonArray());
 
@@ -280,7 +296,92 @@ public final class PrStandard
                 .put("std", standard)
                 .put("stdPct", written.isEmpty() ? null : (int) Math.round(standard * 100.0 / written.size()))
                 .put("stamps", stamps)
-                .put("firstRev", SprintMetrics.median(numbers(mine, "firstReviewHours")));
+                .put("firstRev", SprintMetrics.median(numbers(mine, "firstReviewHours")))
+                .put("turnaround", turnaround.isEmpty() ? null : Math.round(SprintMetrics.median(turnaround) * 10) / 10.0)
+                .put("builds", builds(mine))
+                .put("kinds", kinds(mine))
+                .put("repos", repos(mine))
+                .put("noWorkItem", (int) mine.stream()
+                        .filter(pr -> "Completed".equals(pr.getString("status")))
+                        .filter(pr -> pr.getString("workItemKey") == null || pr.getString("workItemKey").isBlank())
+                        .count())
+                .put("automation", (int) mine.stream()
+                        .filter(pr -> "Completed".equals(pr.getString("status")))
+                        .filter(pr -> pr.getString("workItemKey") == null || pr.getString("workItemKey").isBlank()
+                                || AUTOMATION_TYPES.contains(String.valueOf(titleType(pr.getString("title")))))
+                        .count())
+                .put("tests", (int) mine.stream()
+                        .filter(pr -> "Completed".equals(pr.getString("status")))
+                        .filter(pr -> "test".equals(titleType(pr.getString("title"))))
+                        .count());
+    }
+
+    /**
+     * Title types of tooling work ("Internal tools, scripts & automation PRs"): a merged PR of one of these types, or
+     * with no work item, counts.
+     */
+    public static final java.util.Set<String> AUTOMATION_TYPES = java.util.Set.of("chore", "build", "ci");
+
+    /**
+     * The conventional type of a PR title in lower case ({@code refactor}, {@code perf}, {@code test}, {@code chore},
+     * {@code build}, {@code ci}, ...), or null when the title has none (change culture-values-real-stack).
+     */
+    public static String titleType(String title)
+    {
+        Matcher m = TITLE_TYPE.matcher(title == null ? "" : title.strip());
+
+        return m.find() ? m.group(1).toLowerCase(java.util.Locale.ROOT) : null;
+    }
+
+    /** {@code {judged, clean}}: own PRs with a build result, and those whose build passed ("Clean PR builds"). */
+    private static JsonObject builds(List<JsonObject> mine)
+    {
+        int judged = 0;
+
+        int clean = 0;
+
+        for (JsonObject pr : mine)
+        {
+            Boolean passed = pr.getBoolean("buildPassed");
+
+            if (passed != null)
+            {
+                judged++;
+
+                clean += passed ? 1 : 0;
+            }
+        }
+
+        return new JsonObject().put("judged", judged).put("clean", clean);
+    }
+
+    /** Merged own PRs by title type ({@link #titleType}); a title with no type is not counted. */
+    private static JsonObject kinds(List<JsonObject> mine)
+    {
+        JsonObject out = new JsonObject();
+
+        for (JsonObject pr : mine)
+        {
+            String type = "Completed".equals(pr.getString("status")) ? titleType(pr.getString("title")) : null;
+
+            if (type != null)
+            {
+                out.put(type, out.getInteger(type, 0) + 1);
+            }
+        }
+
+        return out;
+    }
+
+    /** The distinct repositories of merged own PRs, sorted. */
+    private static JsonArray repos(List<JsonObject> mine)
+    {
+        return new JsonArray(mine.stream()
+                .filter(pr -> "Completed".equals(pr.getString("status")) && pr.getString("repo") != null)
+                .map(pr -> pr.getString("repo"))
+                .distinct()
+                .sorted()
+                .toList());
     }
 
     /**

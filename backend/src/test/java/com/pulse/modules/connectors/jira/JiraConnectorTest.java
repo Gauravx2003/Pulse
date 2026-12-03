@@ -316,6 +316,25 @@ class JiraConnectorTest
         assertTrue(linked.getString("personId") != null, "an email match links the account");
     }
 
+    /** Change culture-values-real-stack, task 2.1: labels and component names land on the issue row (V397). */
+    @Test
+    void anIssueKeepsItsLabelsAndComponentNames() throws Exception
+    {
+        Map<String, Map<String, JsonObject>> store = sync(config(), null);
+
+        JsonObject issue = store.get("issues").get("PROJ-10730");
+
+        assertEquals(new JsonArray().add("App").add("UI").add("apm").add("improvement"), issue.getJsonArray("labels"));
+
+        assertEquals(new JsonArray().add("APM").add("App").add("UI"), issue.getJsonArray("components"));
+
+        assertEquals(new JsonArray(), JiraMapper.labels(new JsonObject()), "no labels field: none");
+
+        assertEquals(new JsonArray().add("Core"), JiraMapper.components(new JsonObject().put("components",
+                new JsonArray().add(new JsonObject().put("name", " Core ")).add(new JsonObject().put("name", "")))),
+                "names trimmed, blanks dropped");
+    }
+
     @Test
     void botOnlyEditLeavesLastActivityUnchanged() throws Exception
     {
@@ -788,8 +807,7 @@ class JiraConnectorTest
     @Test
     void theMappingVersionCoversDeadlinesWaitingStatusNamesAndFieldIds()
     {
-        assertEquals(13, new JiraConnector().mappingVersion(),
-                "13: a support ticket taken for someone else is Requested by its Reporter");
+        assertEquals(14, new JiraConnector().mappingVersion(), "14: labels and components");
     }
 
     // ------------------------------------------------------------------ future sprints (change jira-future-sprints)

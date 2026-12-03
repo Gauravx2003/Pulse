@@ -112,8 +112,8 @@ no data).
 | Port | Params | Returns | Used by |
 |---|---|---|---|
 | `work.okrPillar` | person, period (quarter) | number 1–5, or null with no OKRs | `core.pillars` (OKR pillar) |
-| `work.cultureInputs` | person, period (quarter) | `{"<param key>": {raw, of?, high?}}` for the 18 work-measured culture parameters (sprints, bugs and support, PRs, live sprint, extra-mile items, coverage areas, weekly pulse) — registered in `calc/work/WorkCultureFormulas`, oracle-checked by `CoreSeedOracleTest` | `core.cultureData` |
-| `people.cultureInputs` | person, period (quarter) | the same, for the people-measured parameters: `office_presence`, `customer_visit_rating`, `training_rating`, `kudos_received`, `incidents_handled` (done incident extra-mile items + reported Escalation visits) — registered by Track 3, oracle-checked | `core.cultureData` |
+| `work.cultureInputs` | person, period (quarter) | `{"<param key>": {raw, of?, note?}}` for the 26 parameters measured from Jira and TFS (change culture-values-real-stack, design.md §2): sprints, bugs and support, blockers, churn, spikes, risks, components, PRs, live sprint, extra-mile items, weekly pulse; `note: "source"` while no PR or bug is stored at all ("Source not connected") — registered in `calc/work/WorkCultureFormulas` | `core.cultureData` |
+| `people.cultureInputs` | person, period (quarter) | the same, for the parameters measured from Pulse: `office_presence`, `customer_visit_rating`, `training_rating`, `one_on_one_actions_overdue` (own 1:1 actions closed late or open past due), `prod_escapes_handled` (Production bugs fixed + High support tickets resolved + reported Escalation visits) and `confirmed_extra_mile_impact` (confirmed untracked and proactive-fix items) — registered by Track 3 | `core.cultureData` |
 | `work.extraMileItems` | person, period (quarter) | `[{state, points, values}]` | `core.culture` (bonus) |
 | `work.disciplineInputs` | person | `{days, stale, replan, status, block, logSame, bulk, dod, review, standup}`, as `Discipline.metrics` | `core.discipline` |
 | `work.jiraHygiene` | person | `{window, counts: {rule: {open, flagged, legit, ignored}}, unexcused, items, slippage: {issues, pushes, late, silent}}` from the stored hygiene pass (`jira_violations`, `issue_slippage`), detected rows in `hygiene.windowDays`; null with no Jira data — registered in `calc/work/HygieneFormulas`, invalidated by `work.hygiene` | `core.discipline` (rule i), the Jira violations section, the Action Center |
@@ -134,8 +134,8 @@ no data).
 | `people.trainingPlans` | person | `[{weeks, rating}]` with `rating` from `TrainingRating.rating` — registered by training; null without the training tables | `core.training` → Growth pillar |
 | `people.reviewCycles` | person | `[{name, responses: [{group, status, scores}]}]`, oldest first by due date (360° and training checkpoint cycles) — registered by reviews; null without the reviews tables | `core.appraisal` (360° and manager parts) |
 
-The parameter keys of the culture inputs are those of `CultureParameters`. The 12 `signal`
-parameters come from `culture_signals` and are not inputs.
+The parameter keys of the culture inputs are those of `CultureParameters`. Since change
+culture-values-real-stack no parameter reads `culture_signals`: every one is measured from Jira, TFS or Pulse.
 
 ## 6. Core formulas you can call
 

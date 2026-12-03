@@ -155,6 +155,8 @@ class FullOracleTest
     @Test
     void indexCultureAndValueDataMatchThePrototypeForEveryPerson() throws Exception
     {
+        useCultureData();
+
         for (Map.Entry<String, String> p : PEOPLE.entrySet())
         {
             String who = p.getKey();
@@ -330,6 +332,8 @@ class FullOracleTest
         // Ordering the prototype's cycles by due date first gives the spec's latest manager review (kr: 3.8, not 3.9).
         oracle.eval("CYCLES.sort(function(a,b){return a.due<b.due?-1:a.due>b.due?1:0}).length");
 
+        useCultureData();
+
         for (Map.Entry<String, String> p : PEOPLE.entrySet())
         {
             JsonObject appraisal = (JsonObject) get("core.appraisal", new JsonObject().put("person", p.getValue()));
@@ -474,6 +478,30 @@ class FullOracleTest
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * Change culture-values-real-stack: the culture data parameters are measured from Jira, TFS and Pulse, which the
+     * prototype does not know, so its {@code valData} answers the port's data scores ({@link Oracle#useCultureData}) and
+     * {@code cult}, the index and the appraisal are compared on the same inputs.
+     */
+    private static void useCultureData() throws Exception
+    {
+        JsonArray values = (JsonArray) oracle.eval("VALUES");
+
+        for (Map.Entry<String, String> p : PEOPLE.entrySet())
+        {
+            JsonArray data = (JsonArray) get("core.cultureData", quarter(p.getValue()));
+
+            JsonObject scores = new JsonObject();
+
+            for (int i = 0; i < values.size(); i++)
+            {
+                scores.put(values.getString(i), data.getJsonObject(i).getValue("score"));
+            }
+
+            oracle.useCultureData(p.getKey(), scores);
+        }
+    }
 
     private static Object get(String formula, JsonObject params) throws Exception
     {

@@ -74,6 +74,25 @@ class DisciplineTest
         oracle.reset();
     }
 
+    /**
+     * Change culture-values-real-stack: with no TFS pull requests (live data) the PR review part of rule g is null,
+     * left out, never a 0: rule g averages DoD 90 and stand-up 80, 85%, and applies no adjustment.
+     */
+    @Test
+    void ruleGWithoutPullRequestsAveragesTheKnownParts()
+    {
+        JsonObject in = new JsonObject().put("days", days("2026-08-31", 20, 20)).put("stale", 0).putNull("replan")
+                .putNull("status").putNull("block").putNull("logSame").putNull("bulk").put("dod", 90).putNull("review")
+                .put("standup", 80);
+
+        JsonObject m = Discipline.metrics(in, RuleCatalogue.defaults());
+
+        assertEquals(85, m.getInteger("process"));
+
+        assertTrue(m.getJsonArray("adjustments").stream().noneMatch(a -> "g".equals(((JsonObject) a).getString("rule"))),
+                m.getJsonArray("adjustments").encode());
+    }
+
     // ------------------------------------------------------------------ oracle
 
     @Test
@@ -264,7 +283,7 @@ class DisciplineTest
 
         return new JsonObject()
                 .put("days", oracle.call("discDays", Oracle.js(p)))
-                .put("stale", oracle.eval(p + ".tasks.filter(function(t){return t.status!=='Done'&&idle(t," + p
+                .put("stale", oracle.eval(p + ".tasks.filter(function(t){return (t.status==='In Progress'||t.status==='In Review')&&idle(t," + p
                         + ")>S.rules.staleDays}).length"))
                 .put("replan", seeded.getJsonArray("replan"))
                 .put("status", seeded.getJsonArray("status"))

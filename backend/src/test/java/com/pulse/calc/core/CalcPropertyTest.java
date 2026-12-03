@@ -73,15 +73,15 @@ class CalcPropertyTest
 
         for (String v : CultureParameters.VALUES)
         {
-            check("valData empty " + v, () -> CultureScore.valData(v, new JsonObject(), new JsonObject(), rules));
-            check("valData null " + v, () -> CultureScore.valData(v, null, null, rules));
+            check("valData empty " + v, () -> CultureScore.valData(v, new JsonObject(), rules));
+            check("valData null " + v, () -> CultureScore.valData(v, null, rules));
 
             for (double x : EXTREMES)
             {
-                check("valData " + v + " " + x, () -> CultureScore.valData(v, inputsFor(v, x), new JsonObject(), rules));
+                check("valData " + v + " " + x, () -> CultureScore.valData(v, inputsFor(v, x), rules));
             }
 
-            JsonObject data = CultureScore.valData(v, new JsonObject(), new JsonObject(), rules);
+            JsonObject data = CultureScore.valData(v, new JsonObject(), rules);
 
             check("detail empty " + v, () -> CultureScore.detail(v, 0, new JsonObject(), data, 0, 0, new JsonArray(), rules));
             check("detail extreme " + v, () -> CultureScore.detail(v, 1e6, new JsonObject().put("Manager", 1e6), data,

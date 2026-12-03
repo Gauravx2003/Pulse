@@ -7,25 +7,20 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The 35 data parameters of the culture values (task 4.4), as defined in the prototype's
- * {@code valData} (app.js line ~2202): name, source, how it is measured, scoring bands, direction,
- * weight, unit, whether 0 means "no opportunity", and how the raw value is displayed.
- *
- * <p>12 parameters ({@code "format": "signal"}) have no source table in v1. Their raw value and
- * display string come from {@code culture_signals} ({@code is_simulated = true}) and are never
- * recomputed. The other 23 are measured from the work, PR, bug, visit, attendance, kudos, pulse and
- * training data and arrive as inputs (see {@link CultureScore#valData}).
+ * The data parameters of the culture values (change culture-values-real-stack, design.md §2): name, source, how it is
+ * measured, scoring bands, direction, weight, unit, what a raw 0 means and how the raw value is displayed. Every
+ * parameter is measured from Jira, Microsoft TFS or Pulse's own records; the inputs arrive from {@code work.cultureInputs}
+ * and {@code people.cultureInputs} (see {@link CultureScore#valData}). Within each value the weights total 100.
  *
  * <p>Each definition is a {@link JsonObject}:
  * <pre>{@code
- * {"key": "commitment_met", "name": "Commitment met", "source": "Jira · last 3 sprints", "how": "...",
- *  "bands": [95, 85, 70, 55], "higherIsBetter": true, "weight": 35, "unit": "%",
- *  "zeroIsNoOpportunity": false, "format": "pct"}
+ * {"key": "commitment_met", "name": "Sprint commitment met", "source": "Jira · last 3 sprints", "how": "...",
+ *  "bands": [95, 85, 70, 55], "higherIsBetter": true, "weight": 40, "unit": "%",
+ *  "zeroIsNoOpportunity": false, "zeroScoresOne": false, "format": "pct"}
  * }</pre>
  * Formats: {@code int} ("3"), {@code pct} ("82%"), {@code of5} ("4.3 / 5"), {@code days} ("2.5 d"),
- * {@code lines} ("240 lines"), {@code openBugs} ("2 (1 high)"), {@code pctOf} ("92% of 12"),
- * {@code of} ("3 of 6"), {@code pctInSprints} ("85% in 2 sprints") and {@code signal} (stored display).
- * {@code {staleDays}} and {@code {officeDays}} in {@code how} are filled from the rules.
+ * {@code hours} ("10 h"), {@code lines} ("240 lines"), {@code pctOf} ("92% of 12") and {@code pctInSprints}
+ * ("85% in 2 sprints"). {@code {staleDays}} and {@code {officeDays}} in {@code how} are filled from the rules.
  */
 public final class CultureParameters
 {
@@ -38,122 +33,122 @@ public final class CultureParameters
 
     public static final String DISCIPLINE = "Discipline";
 
+    /** A raw 0 is scored by the bands. */
+    private static final int ZERO_SCORED = 0;
+
+    /** A raw 0 means no opportunity: the parameter is left out. */
+    private static final int ZERO_NA = 1;
+
+    /** A raw 0 scores 1. */
+    private static final int ZERO_ONE = 2;
+
     private static final Map<String, JsonArray> BY_VALUE = Map.of(
             "Outcome Ownership", list(
-                    p("commitment_met", "Commitment met", "Jira · last 3 sprints",
-                            "Done story points ÷ committed story points, averaged over the last 3 finished sprints",
-                            b(95, 85, 70, 55), true, 35, "%", false, "pct"),
-                    p("issues_carried_over", "Issues carried over", "Jira · last 3 sprints",
-                            "Issues still open when the sprint closed and moved to the next sprint",
-                            b(0, 1, 2, 4), false, 20, "", false, "int"),
-                    p("open_bugs_own_code", "Open bugs traced to own code", "No code attribution",
-                            "Not measured: bugs are tracked by assignee and fixer, never by who wrote the code",
-                            b(0, 1, 2, 3), false, 20, "", false, "openBugs"),
-                    p("manager_follow_ups", "Follow-ups needed from the manager", "1:1 action items · Q3",
-                            "Times the manager had to chase an agreed action",
-                            b(0, 1, 2, 3), false, 10, "", false, "signal"),
-                    p("customer_visit_rating", "Customer visit rating", "Customer visits · Q3",
-                            "Average CSAT recorded by the account owner after on-site visits",
-                            b(4.8, 4.3, 3.8, 3), true, 15, "", false, "of5")),
+                    p("commitment_met", "Sprint commitment met", "Jira · last 3 sprints",
+                            "Done ÷ committed (story points, else issues), averaged over the last 3 finished sprints",
+                            b(95, 85, 70, 55), true, 40, "%", ZERO_SCORED, "pct"),
+                    p("issues_carried_over", "Low carry-over rate", "Jira · last 3 sprints",
+                            "Issues still open when the sprint closed and moved to the next one, per sprint",
+                            b(0, 1, 2, 4), false, 25, "", ZERO_SCORED, "int"),
+                    p("clean_pr_builds", "Clean PR builds (zero own breaks)", "TFS · quarter",
+                            "Own pull requests whose build and tests passed ÷ own pull requests with a build result; not applicable with none",
+                            b(98, 92, 85, 75), true, 15, "%", ZERO_SCORED, "pctOf"),
+                    p("one_on_one_actions_overdue", "1:1 action items closed on time", "Pulse 1:1s · quarter",
+                            "Own 1:1 action items due in the quarter that are still open past due or were closed late; not applicable without a 1:1",
+                            b(0, 1, 2, 3), false, 10, "", ZERO_SCORED, "int"),
+                    p("customer_visit_rating", "Customer visit CSAT", "Pulse Visits · quarter",
+                            "Average CSAT recorded by the account owner after on-site visits; not applicable without visits",
+                            b(4.8, 4.3, 3.8, 3), true, 10, "", ZERO_SCORED, "of5")),
             MORAL_AND_ETHICS, new JsonArray(),
             "Decision Making", list(
-                    p("decisions_documented", "Decisions documented", "Confluence · Q3",
-                            "ADRs and design docs authored with options and trade-offs",
-                            b(5, 4, 2, 1), true, 40, "", false, "signal"),
-                    p("median_time_to_decide", "Median time to decide", "Jira · Q3",
-                            "Working days an issue sat in “Waiting for decision” when this person owned the decision",
-                            b(1, 2, 3, 4), false, 35, " d", false, "signal"),
-                    p("decisions_reversed", "Decisions reversed", "Confluence · Q3",
-                            "ADRs superseded within 90 days",
-                            b(0, 1, 1, 2), false, 25, "", false, "signal")),
+                    p("blocker_resolution_days", "Blocker & clarification resolution time", "Jira · quarter",
+                            "Median working days own issues spent Blocked or Waiting before moving on",
+                            b(1, 2, 3, 4), false, 40, " d", ZERO_SCORED, "days"),
+                    p("pr_review_turnaround_hours", "PR review turnaround time", "TFS · last month",
+                            "Median hours from a pull request opening to this person's review decision",
+                            b(4, 12, 24, 48), false, 35, " h", ZERO_SCORED, "hours"),
+                    p("scope_estimate_churn", "Scope & estimate stability", "Jira changelog · last 3 sprints",
+                            "Own sprint issues whose estimate, story points, due date or End Time (Dev) changed after the sprint started ÷ own sprint issues",
+                            b(10, 20, 35, 50), false, 25, "%", ZERO_SCORED, "pct")),
             "Problem Solving", list(
-                    p("bugs_fixed_without_reopening", "Bugs fixed without reopening", "Jira · quarter",
+                    p("bugs_fixed_without_reopening", "Bugs fixed without reopening", "Jira Bugs · quarter",
                             "Bugs this person fixed in the quarter that were never reopened ÷ all bugs they fixed",
-                            b(98, 92, 85, 75), true, 35, "%", false, "pctOf"),
-                    p("others_bugs_fixed_proactively", "Self-picked bug fixes", "Jira · quarter",
-                            "Bugs this person moved from unassigned to themselves and fixed in the quarter",
-                            b(3, 2, 1, 0), true, 30, "", true, "int"),
-                    p("root_cause_analyses_written", "Root-cause analyses written", "Confluence · Q3",
-                            "RCA documents linked to incidents or bugs",
-                            b(3, 2, 1, 0), true, 20, "", true, "signal"),
+                            b(98, 92, 85, 75), true, 40, "%", ZERO_SCORED, "pctOf"),
+                    p("others_bugs_fixed_proactively", "Self-picked bug fixes", "Jira Bugs · quarter",
+                            "Unassigned bugs this person picked up and resolved in the quarter; none scores 1",
+                            b(3, 2, 1, 0), true, 30, "", ZERO_ONE, "int"),
                     p("support_tickets_resolved", "Support tickets resolved", "Jira Support · quarter",
                             "Support tickets this person resolved in the quarter",
-                            b(4, 3, 2, 1), true, 15, "", true, "int")),
+                            b(4, 3, 2, 1), true, 30, "", ZERO_NA, "int")),
             "Risk Appetite", list(
-                    p("spikes_and_experiments_run", "Spikes and experiments run", "Jira · Q3",
-                            "Issues of type Spike / Experiment owned and closed",
-                            b(3, 2, 1, 0), true, 40, "", true, "signal"),
-                    p("ideas_proposed_piloted", "Ideas proposed → piloted", "Idea board · Q3",
-                            "Ideas this person proposed that reached a pilot",
-                            b(3, 2, 1, 0), true, 35, "", true, "signal"),
-                    p("risks_raised_in_planning", "Risks raised in planning", "Jira label “risk” · Q3",
-                            "Risks logged during sprint planning before work started",
-                            b(4, 3, 2, 1), true, 25, "", true, "signal")),
+                    p("spikes_pocs_delivered", "POCs, spikes & R&D tasks delivered", "Jira · quarter",
+                            "Own issues of type Spike, POC or R&D, or labelled POC (POC, dev-poc, POC-Failed), finished in the quarter",
+                            b(3, 2, 1, 0), true, 45, "", ZERO_NA, "int"),
+                    p("early_risks_raised", "Early risks & blockers raised", "Jira · quarter",
+                            "Issues this person created or labelled “risk”, plus moves to Blocked or Waiting made before the due date",
+                            b(4, 3, 2, 1), true, 30, "", ZERO_NA, "int"),
+                    p("refactor_perf_prs", "Core refactoring / perf PRs", "TFS · quarter",
+                            "Merged pull requests whose title type is refactor or perf",
+                            b(3, 2, 1, 0), true, 25, "", ZERO_NA, "int")),
             "Adaptability", list(
-                    p("mid_sprint_work_absorbed", "Mid-sprint work absorbed", "Jira changelog · Q3",
-                            "Issues added to an active sprint that this person finished",
-                            b(4, 3, 2, 1), true, 35, "", true, "int"),
-                    p("areas_worked_in", "Areas worked in", "PRs + Jira components · 6 months",
-                            "Product areas with merged PRs or finished issues",
-                            b(4, 3, 2, 1), true, 25, "", false, "of"),
-                    p("training_rating", "Training rating", "Training plans",
-                            "Overall training rating across plans (assessment, mentor and manager reviews, check-ins)",
-                            b(4.5, 3.75, 3, 2.25), true, 20, "", false, "of5"),
-                    p("time_to_productivity_new_tool", "Time to productivity on a new tool", "Onboarding checklist · Q3",
-                            "Working days from first access to first real use of a new tool",
-                            b(4, 7, 10, 13), false, 20, " d", false, "signal")),
+                    p("mid_sprint_work_absorbed", "Mid-sprint work absorbed", "Jira changelog · quarter",
+                            "Issues added to an active sprint or taken over that this person finished",
+                            b(4, 3, 2, 1), true, 40, "", ZERO_NA, "int"),
+                    p("areas_worked_in", "Breadth across components & repos", "Jira + TFS · 6 months",
+                            "Distinct Jira components of own finished issues and TFS repositories with own merged pull requests",
+                            b(4, 3, 2, 1), true, 35, "", ZERO_SCORED, "int"),
+                    p("training_rating", "Training plan rating", "Pulse Training · quarter",
+                            "Overall training rating across plans (assessment, mentor and manager reviews, check-ins); not applicable without a plan",
+                            b(4.5, 3.75, 3, 2.25), true, 25, "", ZERO_SCORED, "of5")),
             "Agility in Execution", list(
                     p("median_cycle_time", "Median cycle time", "Jira · last 3 sprints",
-                            "Working days from In Progress to Done, median over done issues",
-                            b(2, 3, 4.5, 6), false, 35, " d", false, "days"),
-                    p("stale_share", "Stale share of open work", "Jira · active sprint",
-                            "Open issues with no update for more than {staleDays} working days ÷ open issues",
-                            b(0, 15, 30, 50), false, 25, "%", false, "pct"),
-                    p("median_pr_size", "Median PR size", "TFS + GitHub · last month",
-                            "Lines changed per pull request, median",
-                            b(200, 300, 400, 600), false, 20, "", false, "lines"),
-                    p("logged_vs_estimate", "Logged ÷ estimate", "Jira · last 3 sprints",
-                            "Hours logged ÷ original estimate on done issues (rework and underestimation)",
-                            b(110, 125, 140, 160), false, 20, "%", false, "pct")),
+                            "Working days from In Progress to the first move into QA, or to Done, median over done issues",
+                            b(2, 3, 4.5, 6), false, 35, " d", ZERO_SCORED, "days"),
+                    p("stale_share", "Low stale share of open work", "Jira · active sprint",
+                            "Open issues with no update for more than {staleDays} working days ÷ open issues, both without issues in QA or Waiting",
+                            b(0, 15, 30, 50), false, 25, "%", ZERO_SCORED, "pct"),
+                    p("median_pr_size", "Small, focused PRs", "TFS · last month",
+                            "Lines changed per own pull request, median",
+                            b(200, 300, 400, 600), false, 20, "", ZERO_SCORED, "lines"),
+                    p("logged_vs_estimate", "Effort predictability", "Jira · last 3 sprints",
+                            "Hours logged (or Start/End window hours) ÷ original estimate on done issues",
+                            b(110, 125, 140, 160), false, 20, "%", ZERO_SCORED, "pct")),
             "Collaboration", list(
-                    p("pr_reviews_given", "PR reviews given", "TFS + GitHub · last month",
+                    p("pr_reviews_given", "PR reviews given", "TFS · last month",
                             "Pull requests of others this person reviewed",
-                            b(15, 10, 6, 3), true, 25, "", false, "int"),
-                    p("review_comments_standard", "Review comments to the standard", "TFS + GitHub · last month",
+                            b(15, 10, 6, 3), true, 25, "", ZERO_SCORED, "int"),
+                    p("review_comments_standard", "Review comment quality", "TFS · last month",
                             "Comments with a label and a reason ÷ all review comments",
-                            b(85, 70, 55, 40), true, 20, "%", false, "pct"),
-                    p("kudos_received", "Kudos received", "Slack /kudos · Q3",
-                            "Kudos from colleagues",
-                            b(3, 2, 1, 0), true, 20, "", true, "int"),
-                    p("helped_others", "Helped others", "Jira + GitHub + Training · Q3",
-                            "Issues taken over or helped on, plus active mentees",
-                            b(3, 2, 1, 0), true, 20, "", true, "int"),
-                    p("cross_team_issues", "Cross-team issues", "Jira · Q3",
-                            "Issues finished for other teams",
-                            b(4, 3, 2, 1), true, 15, "", true, "signal"),
-                    p("office_presence", "Office and on-site presence", "Attendance upload · Q3",
-                            "Office and customer on-site days ÷ days the hybrid policy asks for ({officeDays} a week, fewer in leave weeks)",
-                            b(95, 85, 70, 55), true, 15, "%", false, "pct")),
+                            b(85, 70, 55, 40), true, 20, "%", ZERO_SCORED, "pct"),
+                    p("helped_others", "Helped others & issue takeovers", "Jira + TFS · quarter",
+                            "Issues of others helped on (commits, reviews, comments) and issues taken over mid-sprint",
+                            b(4, 3, 2, 1), true, 20, "", ZERO_NA, "int"),
+                    p("cross_component_and_kudos", "Cross-component work & kudos", "Jira + Pulse · quarter",
+                            "Finished issues outside this person's main component, plus kudos received in Pulse",
+                            b(4, 3, 2, 1), true, 20, "", ZERO_NA, "int"),
+                    p("office_presence", "Office & on-site presence", "Attendance + Visits · quarter",
+                            "Office and customer on-site days ÷ days the hybrid policy asks for ({officeDays} a week, fewer in leave weeks); not applicable without an attendance upload",
+                            b(95, 85, 70, 55), true, 15, "%", ZERO_SCORED, "pct")),
             "Resilience", list(
-                    p("incidents_handled", "Incidents and escalations handled", "PagerDuty + customer visits · Q3",
-                            "Incidents, hotfixes and customer escalations this person handled",
-                            b(3, 2, 1, 0), true, 35, "", true, "int"),
                     p("delivery_overloaded_sprints", "Delivery in overloaded sprints", "Jira · last 6 sprints",
-                            "Commitment met in sprints where utilization was over 100%",
-                            b(90, 80, 65, 50), true, 40, "%", false, "pctInSprints"),
+                            "Commitment met in sprints where utilization was over 100%; not applicable without one",
+                            b(90, 80, 65, 50), true, 40, "%", ZERO_SCORED, "pctInSprints"),
+                    p("prod_escapes_handled", "PROD escapes & customer escalations handled", "Jira + Visits · quarter",
+                            "Production bugs fixed, urgent (High) support tickets resolved and customer escalation visits reported",
+                            b(3, 2, 1, 0), true, 35, "", ZERO_NA, "int"),
                     p("mood_heavy_weeks", "Mood in heavy weeks", "Weekly pulse · 6 weeks",
-                            "Average mood in weeks where workload was 4 or 5",
-                            b(4, 3.5, 3, 2.5), true, 25, "", false, "of5")),
+                            "Average mood in weeks where workload was 4 or 5; not applicable without pulse entries",
+                            b(4, 3.5, 3, 2.5), true, 25, "", ZERO_SCORED, "of5")),
             "Resourcefulness", list(
-                    p("useful_tools_scripts", "Useful tools and scripts", "GitHub PRs with no Jira key · Q3",
-                            "Internal tools, scripts and dashboards merged outside sprint scope",
-                            b(3, 2, 1, 0), true, 35, "", true, "int"),
-                    p("docs_templates_prompts_shared", "Docs, templates and prompts shared", "Confluence · Q3",
-                            "Pages others reuse (templates, how-tos, AI prompts)",
-                            b(6, 4, 2, 1), true, 30, "", true, "signal"),
-                    p("hours_saved_by_automation", "Hours saved by automation", "Reported with the tool · Q3",
-                            "Team hours saved per quarter, as reported when the tool was shared",
-                            b(30, 20, 10, 3), true, 35, " h", true, "signal")));
+                    p("automation_prs", "Internal tools, scripts & automation PRs", "TFS · quarter",
+                            "Merged pull requests with no work item or of type chore, build or ci, plus confirmed untracked tools",
+                            b(3, 2, 1, 0), true, 40, "", ZERO_NA, "int"),
+                    p("tests_templates_ci", "Reusable templates & test coverage", "TFS + Jira · quarter",
+                            "Merged pull requests of type test, plus finished Jira issues with a template or automation label (Monitor-Template, Automation-Testing)",
+                            b(4, 3, 2, 1), true, 35, "", ZERO_NA, "int"),
+                    p("confirmed_extra_mile_impact", "Confirmed extra-mile impact", "Pulse Effort · quarter",
+                            "Manager-confirmed untracked-tool and proactive-fix extra-mile items",
+                            b(3, 2, 1, 0), true, 25, "", ZERO_NA, "int")));
 
     private CultureParameters()
     {
@@ -167,19 +162,8 @@ public final class CultureParameters
         return defs == null ? new JsonArray() : defs.copy();
     }
 
-    /** The keys of the 12 parameters read from {@code culture_signals}. */
-    public static List<String> signalKeys()
-    {
-        return VALUES.stream()
-                .flatMap(v -> of(v).stream().map(JsonObject.class::cast))
-                .filter(d -> "signal".equals(d.getString("format")))
-                .map(d -> d.getString("key"))
-                .toList();
-    }
-
     private static JsonObject p(String key, String name, String source, String how, JsonArray bands,
-                                boolean higherIsBetter, int weight, String unit, boolean zeroIsNoOpportunity,
-                                String format)
+                                boolean higherIsBetter, int weight, String unit, int zero, String format)
     {
         return new JsonObject()
                 .put("key", key)
@@ -190,7 +174,8 @@ public final class CultureParameters
                 .put("higherIsBetter", higherIsBetter)
                 .put("weight", weight)
                 .put("unit", unit)
-                .put("zeroIsNoOpportunity", zeroIsNoOpportunity)
+                .put("zeroIsNoOpportunity", zero == ZERO_NA)
+                .put("zeroScoresOne", zero == ZERO_ONE)
                 .put("format", format);
     }
 

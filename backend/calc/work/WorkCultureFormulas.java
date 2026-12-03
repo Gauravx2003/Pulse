@@ -21,50 +21,129 @@ import static com.pulse.calc.work.WorkloadFormulas.safe;
 import static com.pulse.calc.work.WorkloadFormulas.uuid;
 
 /**
- * The {@code work.cultureInputs {person, period (quarter)}} port of {@code core.cultureData} (docs/calc.md
- * §5; tasks 4.3 and 4.4): {@code {"<param key>": {raw, of?, high?}}} for the culture parameters measured
- * from work data, ported from the prototype's {@code valData} (app.js ~2202) on top of Track 2's
- * formulas.
+ * The {@code work.cultureInputs {person, period (quarter)}} port of {@code core.cultureData} (docs/calc.md §5):
+ * {@code {"<param key>": {raw, of?, note?}}} for the culture parameters measured from Jira and TFS (change
+ * culture-values-real-stack, design.md §2).
  *
  * <ul>
- *   <li>Last 3 finished sprints ({@code work.sprintMetrics}): {@code commitment_met} (average commitment
- *       %), {@code issues_carried_over} and {@code logged_vs_estimate} (average estimate accuracy %);
- *       {@code median_cycle_time} (median over their done issues, {@code work.sprintCultureFacts}).</li>
- *   <li>Last 6 finished sprints: {@code delivery_overloaded_sprints} (average commitment % in sprints over 100%
- *       utilization, in that many sprints).</li>
- *   <li>Bugs and support of the quarter ({@code work.bugStats}, change bugs-support-live-redesign):
- *       {@code bugs_fixed_without_reopening} (% of the bugs they fixed never reopened, of those fixed),
- *       {@code others_bugs_fixed_proactively} ("Self-picked bug fixes") and {@code support_tickets_resolved}.
- *       {@code open_bugs_own_code} is never measured (note "No code attribution").</li>
- *   <li>Pull requests of the month of the quarter's last day up to today ({@code work.prStats}):
- *       {@code median_pr_size}, {@code pr_reviews_given} and {@code review_comments_standard}.</li>
- *   <li>The active sprint ({@code work.liveSprint}): {@code stale_share}.</li>
- *   <li>Done extra-mile items of the quarter: {@code mid_sprint_work_absorbed}, {@code helped_others}
- *       (help and takeover, plus active mentees from {@code people.trainingLoad}) and
- *       {@code useful_tools_scripts} (untracked).</li>
- *   <li>{@code areas_worked_in} (coverage areas the person touched, of all areas) and
- *       {@code mood_heavy_weeks} (average mood of the weekly pulses with workload 4 or 5).</li>
+ *   <li>Last 3 finished sprints: {@code commitment_met} (average commitment %, {@code work.sprintMetrics}),
+ *       {@code issues_carried_over} (per sprint), {@code median_cycle_time} (start to the first move into QA or to
+ *       resolution) and {@code logged_vs_estimate} (with work-interval hours, {@code work.sprintCultureFacts}),
+ *       {@code scope_estimate_churn} (own live issues whose estimate, story points, due date or End Time (Dev)
+ *       changed after the sprint started).</li>
+ *   <li>Last 6 finished sprints: {@code delivery_overloaded_sprints}.</li>
+ *   <li>Bugs and support of the quarter ({@code work.bugStats}): {@code bugs_fixed_without_reopening},
+ *       {@code others_bugs_fixed_proactively} and {@code support_tickets_resolved}.</li>
+ *   <li>Jira of the quarter: {@code blocker_resolution_days} (Blocked and Waiting time, {@link PhaseDwell}),
+ *       {@code spikes_pocs_delivered}, {@code early_risks_raised}, {@code cross_component_and_kudos} (with
+ *       {@code people.kudosReceived}); over 6 months, {@code areas_worked_in} (components and repositories).</li>
+ *   <li>TFS pull requests ({@code work.prStats}): of the month of the quarter's last day, {@code median_pr_size},
+ *       {@code pr_reviews_given}, {@code review_comments_standard} and {@code pr_review_turnaround_hours}; of the
+ *       quarter, {@code clean_pr_builds}, {@code refactor_perf_prs}, {@code automation_prs} (with confirmed untracked
+ *       items) and {@code tests_templates_ci} (with done issues labelled template or automation).</li>
+ *   <li>The active sprint ({@code work.liveSprint}): {@code stale_share}, issues in QA or Waiting left out.</li>
+ *   <li>Done extra-mile items of the quarter: {@code mid_sprint_work_absorbed} (mid-sprint and takeovers) and
+ *       {@code helped_others} (help and takeovers); {@code mood_heavy_weeks} from the weekly pulse.</li>
  * </ul>
  *
- * <p>A parameter with no data reads as missing ({@code raw} null), and so do every PR, bug-tracker and product-area
- * parameter while that source holds no data at all (Jira only); a count of 0 stays 0, which the
- * no-opportunity parameters show as "0 — no opportunity".
+ * <p>A parameter with no data reads as missing ({@code raw} null). While no pull request is stored at all, every TFS
+ * parameter is missing with {@code note: "source"} ("Source not connected"); so are the bug parameters while no bug is
+ * stored. A count of 0 stays 0, which the no-opportunity parameters show as "0 — no opportunity".
  */
 public final class WorkCultureFormulas implements FormulaModule
 {
     public static final String CULTURE_INPUTS = "work.cultureInputs";
 
-    /** Why {@code open_bugs_own_code} is never measured (spec culture/culture-values). */
-    public static final String NO_CODE_ATTRIBUTION = "No code attribution";
+    /** The note of a parameter whose source holds no data at all ("Source not connected"). */
+    public static final String SOURCE = "source";
+
+    /** The keys this port returns (design.md §2, Track 2). */
+    public static final List<String> KEYS = List.of("commitment_met", "issues_carried_over", "clean_pr_builds",
+            "blocker_resolution_days", "pr_review_turnaround_hours", "scope_estimate_churn", "bugs_fixed_without_reopening",
+            "others_bugs_fixed_proactively", "support_tickets_resolved", "spikes_pocs_delivered", "early_risks_raised",
+            "refactor_perf_prs", "mid_sprint_work_absorbed", "areas_worked_in", "median_cycle_time", "stale_share",
+            "median_pr_size", "logged_vs_estimate", "pr_reviews_given", "review_comments_standard", "helped_others",
+            "cross_component_and_kudos", "delivery_overloaded_sprints", "mood_heavy_weeks", "automation_prs",
+            "tests_templates_ci");
+
+    /** The TFS parameters: missing with note "source" while no pull request is stored. */
+    static final List<String> TFS_KEYS = List.of("clean_pr_builds", "pr_review_turnaround_hours", "refactor_perf_prs",
+            "median_pr_size", "pr_reviews_given", "review_comments_standard");
 
     /** The prototype's {@code SPRINTS.slice(1, 4)} and {@code slice(1, 7)}. */
     private static final int LAST_3 = 3;
 
     private static final int LAST_6 = 6;
 
+    private static final int SIX_MONTHS = 6;
+
     private static final Set<String> TOPICS = Set.of(WorkloadFormulas.ISSUES, WorkloadFormulas.WORKLOGS, WorkloadFormulas.BUGS,
-            PrFormulas.PULL_REQUESTS, EffortFormulas.EXTRA_ITEMS, ActionCenterFormulas.PULSE, ActionCenterFormulas.COVERAGE_DATA,
-            CalcService.PEOPLE, CalcService.SPRINTS);
+            PrFormulas.PULL_REQUESTS, EffortFormulas.EXTRA_ITEMS, ActionCenterFormulas.PULSE, CalcService.PEOPLE,
+            CalcService.SPRINTS);
+
+    /** Own done issues with their components over a range: the main component and cross-component work. */
+    private static final String DONE_COMPONENTS = """
+            SELECT components, to_char(resolved_on, 'YYYY-MM-DD') AS "resolvedOn"
+            FROM issues_with_assignee
+            WHERE assignee_id = $1 AND status = 'Done' AND resolved_on BETWEEN $2 AND $3""";
+
+    /** The Jira counts of the quarter ($2..$3) and the 6-month breadth ($4..$3). */
+    private static final String JIRA_COUNTS = """
+            SELECT (SELECT count(*) FROM issues_with_assignee
+                    WHERE assignee_id = $1 AND status = 'Done' AND resolved_on BETWEEN $2 AND $3
+                      AND (lower(issue_type) = ANY($5::text[])
+                           OR EXISTS (SELECT 1 FROM unnest(labels) x, lower(x) l WHERE {poc}))) AS spikes,
+                   (SELECT count(DISTINCT e.issue_id) FROM issue_events_with_actor e JOIN issues i ON i.id = e.issue_id
+                    WHERE e.actor_id = $1 AND NOT e.is_bot
+                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                      AND ((e.kind = 'created' AND $6 = ANY(SELECT lower(l) FROM unnest(i.labels) l))
+                           OR (e.kind = 'field_change' AND e.field = 'labels' AND lower(e.to_value) LIKE '%' || $6 || '%'
+                               AND lower(coalesce(e.from_value, '')) NOT LIKE '%' || $6 || '%'))) AS risks,
+                   (SELECT count(DISTINCT e.issue_id) FROM issue_events_with_actor e JOIN issues i ON i.id = e.issue_id
+                    WHERE e.actor_id = $1 AND NOT e.is_bot AND e.kind = 'transition' AND e.field = 'status'
+                      AND (lower(e.to_value) LIKE '%block%' OR lower(e.to_value) LIKE '%wait%')
+                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                      AND (i.due_on IS NULL OR (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date < i.due_on)) AS blockers,
+                   (SELECT count(*) FROM issues_with_assignee
+                    WHERE assignee_id = $1 AND status = 'Done' AND resolved_on BETWEEN $2 AND $3
+                      AND EXISTS (SELECT 1 FROM unnest(labels) x, lower(x) l WHERE {template})) AS templates,
+                   (SELECT count(*) FROM (
+                        SELECT unnest(components) AS area FROM issues_with_assignee
+                        WHERE assignee_id = $1 AND status = 'Done' AND resolved_on BETWEEN $4 AND $3
+                        UNION
+                        SELECT repo FROM pull_requests
+                        WHERE author_id = $1 AND status = 'Completed'
+                          AND (merged_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $4 AND $3) a) AS areas,
+                   EXISTS (SELECT 1 FROM issues WHERE cardinality(components) > 0) AS "anyComponents",
+                   EXISTS (SELECT 1 FROM pull_requests) AS prs,
+                   EXISTS (SELECT 1 FROM bugs) AS bugs,
+                   (SELECT count(*) FROM extra_items WHERE person_id = $1 AND kind = 'untracked' AND state = 'confirmed'
+                      AND occurred_on BETWEEN $2 AND $3) AS untracked""".replace("{poc}", JiraCulture.POC_LABEL).replace("{template}", JiraCulture.TEMPLATE_LABEL);
+
+    /** Own live issues of the given sprints, and those whose estimate or dates changed after the sprint started. */
+    private static final String CHURN = """
+            SELECT count(*) AS total,
+                   count(*) FILTER (WHERE EXISTS (
+                       SELECT 1 FROM issue_events e
+                       WHERE e.issue_id = i.id AND e.kind = 'field_change' AND lower(e.field) = ANY($3::text[])
+                         AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date > s.starts_on
+                         AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date <= s.ends_on)) AS churned
+            FROM issues_with_assignee i JOIN sprints s ON s.id = i.sprint_id
+            WHERE i.assignee_id = $1 AND s.key = ANY($2::text[]) AND i.source <> 'seed'""";
+
+    /** Own issues with a status move in the quarter: their Blocked and Waiting time. */
+    private static final String MOVED = """
+            SELECT DISTINCT i.id::text AS id
+            FROM issues_with_assignee i JOIN issue_events e ON e.issue_id = i.id
+            WHERE i.assignee_id = $1 AND e.kind = 'transition' AND e.field = 'status'
+              AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""";
+
+    /** Open issues of the active sprint that wait on someone else: in QA or a Waiting status. */
+    private static final String WAITING_OPEN = """
+            SELECT count(*) AS n
+            FROM issues_with_assignee i JOIN sprints s ON s.id = i.sprint_id
+            WHERE i.assignee_id = $1 AND s.key = $2 AND i.status <> 'Done'
+              AND (i.waiting OR lower(coalesce(i.status_name, '')) = ANY($3::text[]))""";
 
     @Override
     public String id()
@@ -104,6 +183,8 @@ public final class WorkCultureFormulas implements FormulaModule
 
             LocalDate lastDay = to.isBefore(today) ? to : today;
 
+            LocalDate sixMonths = lastDay.minusMonths(SIX_MONTHS).plusDays(1);
+
             String month = "m:" + lastDay.toString().substring(0, 7);
 
             List<String> finished = new ArrayList<>();
@@ -118,13 +199,15 @@ public final class WorkCultureFormulas implements FormulaModule
                 }
             }
 
+            List<String> last3Keys = finished.subList(0, Math.min(LAST_3, finished.size()));
+
             List<Future<Object>> metrics = finished.stream()
                     .map(k -> ctx.get(WorkloadFormulas.SPRINT_METRICS, ref.copy().put("period", k)))
                     .toList();
 
-            // cycle times come from a formula that is never frozen, so sprints closed before these inputs
-            // existed still have them
-            List<Future<Object>> facts = finished.stream()
+            // cycle times and estimate accuracy come from a formula that is never frozen, so sprints closed before
+            // these inputs existed still have them
+            List<Future<Object>> facts = last3Keys.stream()
                     .map(k -> ctx.get(WorkloadFormulas.SPRINT_CULTURE_FACTS, ref.copy().put("period", k)))
                     .toList();
 
@@ -134,31 +217,47 @@ public final class WorkCultureFormulas implements FormulaModule
 
             Future<Object> bugs = ctx.get(WorkloadFormulas.BUG_STATS, params);
 
-            Future<Object> prs = ctx.get(PrFormulas.PERSON, ref.copy().put("period", month));
+            Future<Object> prsMonth = ctx.get(PrFormulas.PERSON, ref.copy().put("period", month));
+
+            Future<Object> prsQuarter = ctx.get(PrFormulas.PERSON, ref.copy().put("period", quarter.getString("key")));
 
             Future<Object> live = ctx.get(WorkloadFormulas.LIVE_SPRINT, ref);
 
-            Future<Object> training = ctx.optional("people.trainingLoad", ref);
+            Future<Object> kudos = ctx.optional("people.kudosReceived", ref.copy().put("period", quarter.getString("key")));
 
             Future<JsonArray> extra = WorkSql.rows(ctx, "SELECT kind FROM extra_items WHERE person_id = $1 AND is_done "
                     + "AND occurred_on BETWEEN $2 AND $3", Tuple.of(person, from, to));
 
-            // which sources hold any data at all: with none (e.g. Jira connected, no PR tool or bug tracker), their
-            // parameters read as missing, not as a measured 0
-            Future<JsonObject> areas = WorkSql.row(ctx, "SELECT (SELECT count(*) FROM coverage_areas) AS total, (SELECT count(DISTINCT area) "
-                    + "FROM coverage_counts WHERE person_id = $1 AND touches > 0) AS touched, "
-                    + "EXISTS (SELECT 1 FROM pull_requests) AS prs, EXISTS (SELECT 1 FROM bugs) AS bugs", Tuple.of(person));
+            Future<JsonObject> counts = WorkSql.row(ctx, JIRA_COUNTS, Tuple.of(person, from, lastDay, sixMonths,
+                    JiraCulture.SPIKE_TYPES.toArray(String[]::new), JiraCulture.RISK_LABEL));
+
+            Future<JsonArray> done = WorkSql.rows(ctx, DONE_COMPONENTS, Tuple.of(person, sixMonths, lastDay));
+
+            Future<JsonObject> churn = WorkSql.row(ctx, CHURN, Tuple.of(person,
+                    last3Keys.stream().map(k -> k.substring(2)).toArray(String[]::new),
+                    JiraCulture.CHURN_FIELDS.toArray(String[]::new)));
+
+            Future<Double> blockers = WorkSql.rows(ctx, MOVED, Tuple.of(person, from, lastDay))
+                    .compose(rows -> PhaseDwell.load(ctx, list(rows).stream().map(r -> r.getString("id")).toList()))
+                    .map(dwells -> JiraCulture.blockerDays(dwells.stream().map(e -> (JsonObject) e.getValue()).toList()));
+
+            JsonObject active = calendar.activeSprint();
+
+            Future<JsonObject> waiting = active == null ? Future.succeededFuture(new JsonObject().put("n", 0))
+                    : WorkSql.row(ctx, WAITING_OPEN, Tuple.of(person, active.getString("key").substring(2),
+                            (Object) PhaseDwell.QA_STATUSES));
 
             Future<JsonArray> pulses = WorkSql.rows(ctx, "SELECT mood FROM weekly_pulse WHERE person_id = $1 AND workload >= 4",
                     Tuple.of(person));
 
-            List<Future<?>> waits = new ArrayList<>(List.of(bugs, prs, live, training, extra, areas, pulses));
+            List<Future<?>> pending = new ArrayList<>(List.of(bugs, prsMonth, prsQuarter, live, kudos, extra, counts, done, churn,
+                    blockers, waiting, pulses));
 
-            waits.addAll(metrics);
-            waits.addAll(facts);
-            waits.addAll(utilization);
+            pending.addAll(metrics);
+            pending.addAll(facts);
+            pending.addAll(utilization);
 
-            return Future.all(waits).map(all ->
+            return Future.all(pending).map(all ->
             {
                 List<JsonObject> sprints = metrics.stream().map(f -> (JsonObject) f.result()).toList();
 
@@ -166,19 +265,24 @@ public final class WorkCultureFormulas implements FormulaModule
 
                 List<JsonObject> sprintFacts = facts.stream().map(f -> (JsonObject) f.result()).toList();
 
+                JsonObject c = counts.result() == null ? new JsonObject() : counts.result();
+
                 JsonObject inputs = new JsonObject();
 
                 sprintInputs(inputs, last3, sprints, sprintFacts, utilization);
 
-                JsonObject a = areas.result();
+                JsonObject ch = churn.result();
 
-                boolean anyBugs = a == null || a.getBoolean("bugs", true);
+                int total = ch == null ? 0 : ch.getInteger("total", 0);
 
-                boolean anyPrs = a == null || a.getBoolean("prs", true);
+                inputs.put("scope_estimate_churn", raw(total == 0 ? null : Math.round(ch.getInteger("churned", 0) * 100.0 / total)));
 
-                bugInputs(inputs, anyBugs ? (JsonObject) bugs.result() : null);
+                bugInputs(inputs, c.getBoolean("bugs", false) ? (JsonObject) bugs.result() : null);
 
-                prInputs(inputs, anyPrs ? (JsonObject) prs.result() : null);
+                boolean anyPrs = c.getBoolean("prs", false);
+
+                prInputs(inputs, anyPrs ? (JsonObject) prsMonth.result() : null, anyPrs ? (JsonObject) prsQuarter.result() : null,
+                        c.getInteger("untracked", 0), c.getInteger("templates", 0));
 
                 JsonObject sprint = live.result() instanceof JsonObject l ? l : null;
 
@@ -186,16 +290,31 @@ public final class WorkCultureFormulas implements FormulaModule
 
                 int stale = sprint == null ? 0 : sprint.getJsonArray("stale", new JsonArray()).size();
 
-                inputs.put("stale_share", raw(open == 0 ? 0 : Math.round(stale * 100.0 / open)));
+                int waits = waiting.result() == null ? 0 : waiting.result().getInteger("n", 0);
 
-                extraInputs(inputs, list(extra.result()), training.result() instanceof JsonObject t ? t.getInteger("mentees", 0) : 0);
+                inputs.put("stale_share", raw(JiraCulture.staleShare(stale, open, waits)));
 
-                if (a != null)
-                {
-                    // no product areas set up: nothing to measure
-                    inputs.put("areas_worked_in", a.getInteger("total", 0) == 0 ? raw(null)
-                            : raw(a.getInteger("touched")).put("of", a.getInteger("total")));
-                }
+                extraInputs(inputs, list(extra.result()));
+
+                inputs.put("blocker_resolution_days", raw(blockers.result()));
+
+                inputs.put("spikes_pocs_delivered", raw(c.getInteger("spikes", 0)));
+
+                inputs.put("early_risks_raised", raw(c.getInteger("risks", 0) + c.getInteger("blockers", 0)));
+
+                boolean anyComponents = c.getBoolean("anyComponents", false);
+
+                inputs.put("areas_worked_in", raw(anyComponents || anyPrs ? c.getInteger("areas", 0) : null));
+
+                List<JsonObject> doneRows = list(done.result());
+
+                Integer kudosN = kudos.result() instanceof Number n ? n.intValue() : null;
+
+                Integer cross = anyComponents
+                        ? JiraCulture.crossComponent(doneRows, JiraCulture.mainComponent(doneRows), from, lastDay) : null;
+
+                inputs.put("cross_component_and_kudos", raw(cross == null && kudosN == null ? null
+                        : (cross == null ? 0 : cross) + (kudosN == null ? 0 : kudosN)));
 
                 List<Double> moods = list(pulses.result()).stream().map(p -> p.getDouble("mood")).toList();
 
@@ -215,16 +334,16 @@ public final class WorkCultureFormulas implements FormulaModule
 
         inputs.put("commitment_met", raw(commits.isEmpty() ? null : Math.round(average(commits))));
 
-        inputs.put("issues_carried_over", raw(last3.stream().mapToInt(m -> m.getJsonArray("carry").size()).sum()));
+        inputs.put("issues_carried_over", raw(JiraCulture.perSprint(
+                last3.stream().mapToInt(m -> m.getJsonArray("carry").size()).sum(), last3.size())));
 
         List<Double> cycles = new ArrayList<>();
 
-        facts.subList(0, Math.min(LAST_3, facts.size()))
-                .forEach(f -> f.getJsonArray("cycles").forEach(c -> cycles.add(((Number) c).doubleValue())));
+        facts.forEach(f -> f.getJsonArray("cycles").forEach(c -> cycles.add(((Number) c).doubleValue())));
 
         inputs.put("median_cycle_time", raw(cycles.isEmpty() ? null : SprintMetrics.median(cycles)));
 
-        List<Double> estimates = numbers(last3, "est");
+        List<Double> estimates = numbers(facts, "est");
 
         inputs.put("logged_vs_estimate", raw(estimates.isEmpty() ? null : Math.round(average(estimates))));
 
@@ -246,19 +365,16 @@ public final class WorkCultureFormulas implements FormulaModule
     }
 
     /**
-     * The bug parameters from {@code work.bugStats} (the quarter's fixes and tickets); all missing when {@code q}
-     * is null (no bug data at all). {@code open_bugs_own_code} is never measured: no figure depends on who wrote
-     * the code, so it is always not applicable and Outcome Ownership re-normalizes without it.
+     * The bug parameters from {@code work.bugStats} (the quarter's fixes and tickets); all missing with note
+     * "source" when {@code q} is null (no bug data at all).
      */
     static void bugInputs(JsonObject inputs, JsonObject q)
     {
-        inputs.put("open_bugs_own_code", raw(null).put("note", NO_CODE_ATTRIBUTION));
-
         if (q == null)
         {
             for (String key : List.of("bugs_fixed_without_reopening", "others_bugs_fixed_proactively", "support_tickets_resolved"))
             {
-                inputs.put(key, raw(null));
+                inputs.put(key, raw(null).put("note", SOURCE));
             }
 
             return;
@@ -275,35 +391,59 @@ public final class WorkCultureFormulas implements FormulaModule
         inputs.put("support_tickets_resolved", raw(q.getInteger("supResolvedQ", 0)));
     }
 
-    /** The PR parameters from {@code pr.person}; all missing when {@code pr} is null (no pull requests at all). */
-    private static void prInputs(JsonObject inputs, JsonObject pr)
+    /**
+     * The TFS parameters from {@code work.prStats} of the month ({@code month}) and of the quarter ({@code quarter});
+     * the six pull-request-only ones are missing with note "source" when both are null (no pull requests at all).
+     * Automation PRs add the quarter's confirmed untracked items, and templates and tests add the done issues labelled
+     * template or automation, so both still count from Jira alone.
+     */
+    static void prInputs(JsonObject inputs, JsonObject month, JsonObject quarter, int untracked, int templates)
     {
-        if (pr == null)
+        if (month == null || quarter == null)
         {
-            for (String key : List.of("median_pr_size", "pr_reviews_given", "review_comments_standard"))
+            for (String key : TFS_KEYS)
             {
-                inputs.put(key, raw(null));
+                inputs.put(key, raw(null).put("note", SOURCE));
             }
+
+            inputs.put("automation_prs", raw(untracked));
+
+            inputs.put("tests_templates_ci", raw(templates));
 
             return;
         }
 
-        boolean mine = !pr.getJsonArray("mine", new JsonArray()).isEmpty();
+        boolean mine = !month.getJsonArray("mine", new JsonArray()).isEmpty();
 
-        inputs.put("median_pr_size", raw(mine ? Math.round(pr.getDouble("size")) : null));
+        inputs.put("median_pr_size", raw(mine ? Math.round(month.getDouble("size")) : null));
 
-        inputs.put("pr_reviews_given", raw(pr.getJsonArray("rv", new JsonArray()).size()));
+        inputs.put("pr_reviews_given", raw(month.getJsonArray("rv", new JsonArray()).size()));
 
-        inputs.put("review_comments_standard", raw(pr.getValue("stdPct")));
+        inputs.put("review_comments_standard", raw(month.getValue("stdPct")));
+
+        inputs.put("pr_review_turnaround_hours", raw(month.getValue("turnaround")));
+
+        JsonObject builds = quarter.getJsonObject("builds", new JsonObject());
+
+        int judged = builds.getInteger("judged", 0);
+
+        inputs.put("clean_pr_builds", raw(judged == 0 ? null : Math.round(builds.getInteger("clean", 0) * 100.0 / judged))
+                .put("of", judged));
+
+        JsonObject kinds = quarter.getJsonObject("kinds", new JsonObject());
+
+        inputs.put("refactor_perf_prs", raw(kinds.getInteger("refactor", 0) + kinds.getInteger("perf", 0)));
+
+        inputs.put("automation_prs", raw(quarter.getInteger("automation", 0) + untracked));
+
+        inputs.put("tests_templates_ci", raw(quarter.getInteger("tests", 0) + templates));
     }
 
-    private static void extraInputs(JsonObject inputs, List<JsonObject> items, int activeMentees)
+    private static void extraInputs(JsonObject inputs, List<JsonObject> items)
     {
-        inputs.put("mid_sprint_work_absorbed", raw(count(items, "midsprint")));
+        inputs.put("mid_sprint_work_absorbed", raw(count(items, "midsprint") + count(items, "takeover")));
 
-        inputs.put("helped_others", raw(count(items, "help") + count(items, "takeover") + activeMentees));
-
-        inputs.put("useful_tools_scripts", raw(count(items, "untracked")));
+        inputs.put("helped_others", raw(count(items, "help") + count(items, "takeover")));
     }
 
     // ------------------------------------------------------------------ helpers

@@ -117,7 +117,10 @@ class BaseSeedTest {
                 + "WHERE version = 1) ? r.key"));
     }
 
-    /** Tasks 4.3 and 4.4: V110 and S120 carry the prototype's pillars, 360° ratings and culture signals. */
+    /**
+     * Tasks 4.3 and 4.4: V110 and S120 carry the prototype's pillars, 360° ratings and culture signals; since change
+     * culture-values-real-stack the culture module's demo seed S372 removes the signals again.
+     */
     @Test
     void performanceInputsAreSeeded() throws Exception {
         JsonArray prototypePeople = new JsonArray(Files.readString(Path.of("..", "seed", "extracted", "people.json")));

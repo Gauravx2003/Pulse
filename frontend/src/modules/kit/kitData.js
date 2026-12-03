@@ -85,8 +85,8 @@ export const culture = {
 export const integrations = [
   { mark: 'JI', name: 'Jira Software', description: 'Sprints, issues, worklogs, status history', statusText: 'Connected · synced 4 min ago', statusTone: 'ok', actionLabel: 'Settings' },
   { mark: 'GH', name: 'GitHub', description: 'PRs, reviews, commits linked to issue keys', statusText: 'Connected · synced 12 min ago', statusTone: 'ok', actionLabel: 'Settings' },
-  { mark: 'CF', name: 'Confluence', description: 'Design docs & RFC authorship', statusText: 'Connected', statusTone: 'ok', actionLabel: 'Settings' },
-  { mark: 'SL', name: 'Slack', description: 'Kudos tagged by culture value, stale-task nudges', statusText: 'Token expires in 3 days', statusTone: 'accent', actionLabel: 'Fix' },
+  { mark: 'TF', name: 'Microsoft TFS', description: 'Pull requests, reviews and builds', statusText: 'Connected', statusTone: 'ok', actionLabel: 'Settings' },
+  { mark: 'SL', name: 'Slack', description: 'Kudos notifications, stale-task nudges', statusText: 'Token expires in 3 days', statusTone: 'accent', actionLabel: 'Fix' },
   { mark: 'GC', name: 'Google Calendar', description: 'Leave & meetings → real capacity', statusText: 'Connected', statusTone: 'ok', actionLabel: 'Settings' },
   { mark: 'AZ', name: 'Azure DevOps', description: 'Boards & pipelines (alternative to Jira)', statusText: 'Not connected', statusTone: '', actionLabel: 'Connect' },
   { mark: 'HR', name: 'HRMS / Keka', description: 'Holidays, leave, reporting lines', statusText: 'Sync failed · 401', statusTone: 'danger', actionLabel: 'Fix' },

@@ -510,10 +510,51 @@ public final class WorkloadFormulas implements FormulaModule
      */
     private static Future<Object> sprintCultureFacts(CalcContext ctx, JsonObject params)
     {
-        return period(ctx, params).compose(period -> sprintIssues(ctx, params, period).map(issues -> (Object) new JsonObject()
-                .put("cycles", SprintMetrics.cycles(issues))
-                .put("doneBugs", SprintMetrics.doneBugs(issues))
-                .put("period", period.getString("key"))));
+        UUID person = uuid(params, "person");
+
+        return period(ctx, params).compose(period -> sprintIssues(ctx, params, period)
+                .compose(issues -> withIntervalHours(ctx, person, issues))
+                .compose(issues -> Future.all(firstQaDays(ctx, issues), days(ctx, null)).map(all ->
+                {
+                    JsonObject qaOn = all.resultAt(0);
+
+                    Days days = all.resultAt(1);
+
+                    // change culture-values-real-stack: a cycle ends at the first move into QA (or at resolution),
+                    // and an issue with no time in the tool counts its work-interval hours against its estimate
+                    return (Object) new JsonObject()
+                            .put("cycles", JiraCulture.cycles(issues, qaOn, days.company()))
+                            .put("doneBugs", SprintMetrics.doneBugs(issues))
+                            .put("est", JiraCulture.effortAccuracy(issues))
+                            .put("period", period.getString("key"));
+                })));
+    }
+
+    /** Each done issue's first day in a QA status ({@link PhaseDwell#QA_STATUSES}), Asia/Kolkata: {@code {issueId: date}}. */
+    private static Future<JsonObject> firstQaDays(CalcContext ctx, List<JsonObject> issues)
+    {
+        UUID[] ids = issues.stream().filter(i -> "Done".equals(i.getString("status")))
+                .map(i -> UUID.fromString(i.getString("id"))).toArray(UUID[]::new);
+
+        if (ids.length == 0)
+        {
+            return Future.succeededFuture(new JsonObject());
+        }
+
+        return WorkSql.rows(ctx, """
+                SELECT issue_id::text AS "issueId",
+                       to_char(min(occurred_at AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS "qaOn"
+                FROM issue_events
+                WHERE kind = 'transition' AND field = 'status' AND lower(to_value) = ANY($2::text[])
+                  AND issue_id = ANY($1::uuid[])
+                GROUP BY issue_id""", Tuple.of((Object) ids, (Object) PhaseDwell.QA_STATUSES)).map(rows ->
+        {
+            JsonObject out = new JsonObject();
+
+            rows.forEach(r -> out.put(((JsonObject) r).getString("issueId"), ((JsonObject) r).getString("qaOn")));
+
+            return out;
+        });
     }
 
     /**

@@ -664,7 +664,17 @@
         "customfield_10200": null,
         "customfield_10201": null,
         "customfield_11000": null,
-        "customfield_10701": null
+        "customfield_10701": null,
+        "labels": [
+          "risk"
+        ],
+        "components": [
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10100",
+            "id": "10100",
+            "name": "Alarms"
+          }
+        ]
       }
     },
     {
@@ -924,7 +934,20 @@
         "customfield_10200": null,
         "customfield_10201": null,
         "customfield_11000": null,
-        "customfield_10701": null
+        "customfield_10701": null,
+        "labels": [],
+        "components": [
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10100",
+            "id": "10100",
+            "name": "Alarms"
+          },
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10101",
+            "id": "10101",
+            "name": "Reports"
+          }
+        ]
       }
     },
     {
@@ -1217,7 +1240,17 @@
         "customfield_10200": null,
         "customfield_10201": null,
         "customfield_11000": null,
-        "customfield_10701": null
+        "customfield_10701": null,
+        "labels": [
+          "template"
+        ],
+        "components": [
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10101",
+            "id": "10101",
+            "name": "Reports"
+          }
+        ]
       }
     },
     {
@@ -1359,9 +1392,9 @@
       "fields": {
         "summary": "Spike: alert grouping rules",
         "issuetype": {
-          "self": "{{baseUrl}}/rest/api/2/issuetype/1",
-          "id": "1",
-          "name": "Task",
+          "self": "{{baseUrl}}/rest/api/2/issuetype/10200",
+          "id": "10200",
+          "name": "Spike",
           "subtask": false
         },
         "project": {

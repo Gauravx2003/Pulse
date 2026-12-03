@@ -69,6 +69,9 @@ public final class Oracle implements AutoCloseable
      * reopens), "Others' bugs fixed proactively" becomes "Self-picked bug fixes" (their self-picked fixes, of any
      * bug), and "Support tickets resolved" counts the tickets resolved this quarter (by opened date: the seed's
      * tickets have no resolved date). The culture scores, {@code cult} and the index follow from these.
+     *
+     * <p>Change culture-values-real-stack: Discipline rule b counts stale tickets only among In Progress and In Review
+     * issues ({@code discMetrics}), never To Do, In QA or Waiting.
      */
     public static final String AMENDMENTS = "(function(){var orig=valData,cache={},Q='2026-07-01';"
             + "valData=function(p,v){var key=p.id+'|'+v;if(cache[key])return cache[key];var base=orig(p,v);"
@@ -90,7 +93,13 @@ public final class Oracle implements AutoCloseable
             + "return x});"
             + "var used=out.filter(function(x){return !x.na}),w=used.reduce(function(s,x){return s+x.w},0),"
             + "sc=w?used.reduce(function(s,x){return s+x.score*x.w},0)/w:null;"
-            + "return (cache[key]={params:out,score:sc===null?null:Math.round(sc*100)/100,w:w})};return true})()";
+            + "return (cache[key]={params:out,score:sc===null?null:Math.round(sc*100)/100,w:w})};return true})()"
+            // change culture-values-real-stack (spec culture/culture-values, "Discipline rule b and g inputs"): rule b counts
+            // only tickets that can be stale, In Progress or In Review, not every open one
+            + "&&(function(){var src=discMetrics.toString(),from=\"t.status!=='Done'&&idle\";"
+            + "if(src.indexOf(from)<0)throw new Error('discMetrics changed: rule b amendment no longer applies');"
+            + "discMetrics=eval('('+src.replace(from,\"(t.status==='In Progress'||t.status==='In Review')&&idle\")+')');"
+            + "return true})()";
 
     private final Process process;
 
@@ -184,6 +193,24 @@ public final class Oracle implements AutoCloseable
     public Object call(String name, Object... args)
     {
         return call(name, args(args));
+    }
+
+    /**
+     * Change culture-values-real-stack: the culture data parameters are measured from Jira, TFS and Pulse, which the
+     * prototype does not know. This makes the oracle's {@code valData} answer a person's data score per value as the
+     * port computed it ({@code core.cultureData}), so {@code cult}, the culture pillar, the index and the appraisal
+     * are still compared with the prototype on the same inputs. Lasts until the next {@link #reset}.
+     *
+     * @param person      the oracle person id ("ps")
+     * @param dataScores  data score per culture value name; null for a value with no data parameter that applies
+     */
+    public void useCultureData(String person, JsonObject dataScores)
+    {
+        eval("(function(){if(typeof __VDP==='undefined'){globalThis.__VDP={};var amended=valData;"
+                + "valData=function(p,v){var o=__VDP[p.id];if(o&&Object.prototype.hasOwnProperty.call(o,v))"
+                + "return {params:[],score:o[v],w:o[v]===null?0:100};return amended(p,v)}}"
+                + "__VDP[" + new JsonArray().add(person).encode().replaceAll("^\\[|\\]$", "") + "]=" + dataScores.encode()
+                + ";return true})()");
     }
 
     /** Evaluates an expression inside the prototype, e.g. {@code eval("S.rules.weights.okr = 20")}. */

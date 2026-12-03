@@ -55,8 +55,10 @@ public final class PrFormulas implements FormulaModule
                    to_char(p.merged_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "mergedAt",
                    p.lines_changed AS "linesChanged", p.files_changed AS "filesChanged", p.has_summary AS "hasSummary", p.has_testing AS "hasTesting",
                    p.has_risk AS "hasRisk", p.build_passed AS "buildPassed", p.first_review_hours AS "firstReviewHours",
+                   extract(epoch FROM p.opened_at)::bigint AS "openedEpoch",
                    coalesce((SELECT json_agg(json_build_object(
                                  'reviewerId', r.reviewer_id, 'vote', r.vote,
+                                 'reviewedEpoch', extract(epoch FROM r.reviewed_at)::bigint,
                                  'reviewerName', (SELECT v.name FROM people v WHERE v.id = r.reviewer_id),
                                  'comments', coalesce((SELECT json_agg(json_build_object('body', c.body, 'isResolved', c.is_resolved)
                                                                 ORDER BY c.commented_at, c.id)

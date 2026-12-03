@@ -40,7 +40,13 @@ test.describe('Culture values as priya@', () => {
     await value(page, 'Decision Making').click();
     const calc = card(page, 'How Decision Making is calculated');
     await expect(calc.getByRole('group', { name: 'Score formula' })).toContainText('360° rating');
-    await expect(calc.getByRole('row', { name: /Decisions documented/ })).toContainText('Confluence · Q3');
+    // change culture-values-real-stack: Decision Making is measured from Jira and TFS only
+    const params = calc.getByRole('table', { name: 'Data parameters' });
+    await expect(params.getByRole('row', { name: /Blocker & clarification resolution time/ })).toContainText('Jira · quarter');
+    await expect(params.getByRole('row', { name: /PR review turnaround time/ })).toContainText('TFS · last month');
+    await expect(params.getByRole('row', { name: /Scope & estimate stability/ })).toContainText('Jira changelog · last 3 sprints');
+    await expect(params.getByRole('row', { name: /Decisions documented/ })).toHaveCount(0);
+    await expect(calc).not.toContainText('Reported input');
     // Which groups show depends on the last published cycle (the reviews suite publishes Q3), so check there is one.
     await expect(calc.getByRole('table', { name: 'Rater groups' }).getByRole('row').nth(1)).toBeVisible();
     await expect(page.locator('.cv-anchors li.is-current')).toHaveCount(1);

@@ -108,7 +108,7 @@ public class JiraConnector implements LiveConnector, WebhookCapable
     /** Issue fields the mapping reads; the configured custom fields are added. */
     private static final List<String> FIELDS = List.of("summary", "issuetype", "status", "assignee", "creator",
             "reporter", "created", "updated", "duedate", "resolutiondate", "timeoriginalestimate", "timeestimate",
-            "timespent", "description", "comment", "worklog", "priority", "labels", "issuelinks", "resolution");
+            "timespent", "description", "comment", "worklog", "priority", "labels", "components", "issuelinks", "resolution");
 
     private final long pauseMs;
 
@@ -177,9 +177,11 @@ public class JiraConnector implements LiveConnector, WebhookCapable
      * such as Duplicate; only a fixed bug has a fixer) and whether its fixer self-picked it from unassigned
      * (change bugs-support-live-redesign); the full sync reads the resolution. 13: a support ticket the assignee took or
      * created for themselves is "Requested by" its Jira Reporter when that is someone else, else Self-picked, as is one
-     * taken from unassigned ({@link JiraMapper#howTaken}); the full sync rewrites every ticket's how taken.
+     * taken from unassigned ({@link JiraMapper#howTaken}); the full sync rewrites every ticket's how taken. 14: an
+     * issue stores its labels and component names (V397, change culture-values-real-stack); the full sync reads
+     * components and back-fills both.
      */
-    static final int MAPPING_VERSION = 13;
+    static final int MAPPING_VERSION = 14;
 
     @Override
     public int mappingVersion()

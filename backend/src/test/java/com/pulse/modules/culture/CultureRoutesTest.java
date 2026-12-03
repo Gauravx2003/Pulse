@@ -252,26 +252,28 @@ class CultureRoutesTest
 
         assertFalse(detail.getJsonArray("raterGroups").isEmpty());
 
-        JsonObject documented = null;
+        // change culture-values-real-stack: Decision Making is measured from Jira and TFS, with no reported input
+        JsonObject turnaround = null;
 
         for (Object o : detail.getJsonArray("parameters"))
         {
-            if ("decisions_documented".equals(((JsonObject) o).getString("key")))
+            JsonObject x = (JsonObject) o;
+
+            assertFalse(x.containsKey("isSimulated"), x.encode());
+
+            assertFalse("decisions_documented".equals(x.getString("key")), "retired: " + x.encode());
+
+            if ("pr_review_turnaround_hours".equals(x.getString("key")))
             {
-                documented = (JsonObject) o;
+                turnaround = x;
             }
         }
 
-        assertNotNull(documented);
+        assertNotNull(turnaround);
 
-        assertEquals("Confluence · Q3", documented.getString("sourceLabel"));
+        assertEquals("TFS · last month", turnaround.getString("source"));
 
-        // Spec "Source label shown": the reported input's value with the reported-input marker.
-        assertNotNull(documented.getValue("raw"), documented.encode());
-
-        assertFalse("—".equals(documented.getString("display")), documented.encode());
-
-        assertTrue(documented.getBoolean("isSimulated"), documented.encode());
+        assertFalse(turnaround.getBoolean("sourceMissing"), "the demo seeds TFS pull requests: " + turnaround.encode());
 
         assertEquals(404, api.get("/api/v1/culture/people/" + priya + "/values/Punctuality", as(RoleMatrix.EMPLOYEE)).statusCode());
     }

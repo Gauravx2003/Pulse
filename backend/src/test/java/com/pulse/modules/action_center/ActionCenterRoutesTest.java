@@ -79,7 +79,11 @@ class ActionCenterRoutesTest
                 "Weekly pulse: mood 2/5, workload 2/5 \u2014 \u201cNot sure I am improving on Jira updates\u201d");
         assertItem(items, "effort.to-confirm", "Medium", "Team", "16 done items waiting for your confirmation");
         assertItem(items, "bugs.high-severity", "Medium", "Team", "2 high-severity bugs open (BUG-4101, BUG-4102)");
-        assertItem(items, "pull_requests.rubber-stamp", "Low", "Team", "2 rubber-stamp approvals this sprint (big PRs, no comments)");
+        // change tfs-live-connector: rubber-stamps count only from reviewers who gave at least prMinSample (10) reviews,
+        // and every seeded reviewer gave fewer this sprint, so the item (2 approvals before) is gone; its text is
+        // covered by RubberStampActionProviderTest
+        assertTrue(items.stream().map(i -> (JsonObject) i).noneMatch(i -> "pull_requests.rubber-stamp".equals(i.getString("key"))),
+                "no reviewer reaches the review minimum");
 
         JsonObject staleTarget = find(items, "work.stale", "Priya Shah").getJsonObject("target");
 

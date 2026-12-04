@@ -89,7 +89,7 @@
           <span>{{ check.label }}</span>
         </li>
       </ul>
-      <PlField v-model="sampleTitle" label="Try a PR title" placeholder="PLAT-142 feat(api): add the sync status endpoint" />
+      <PlField v-model="sampleTitle" label="Try a PR title" placeholder="Product 10.0.3 | PLAT-142 | Search | Export times out on long windows" />
       <p class="pl-caption" role="status">
         <template v-if="!sampleTitle">Type a title to check it against the title pattern.</template>
         <template v-else-if="titleOk === null">The title pattern can't be checked in this browser.</template>
@@ -179,15 +179,39 @@ function prValue(path) {
   return prGroup.value?.fields.find((f) => f.path === path)?.value;
 }
 
-const prChecks = computed(() => [
-  { label: 'Title matches the pattern', on: Boolean(prValue('prTitle')) },
-  { label: 'Linked work item', on: Boolean(prValue('prItem')) },
-  { label: 'Description template', on: Boolean(prValue('prDesc')) },
-  { label: 'Blocking threads resolved before merge', on: Boolean(prValue('prThreads')) },
-  { label: `At most ${prValue('prMaxLines') ?? '—'} lines changed`, on: true },
-  { label: `At least ${prValue('prMinAppr') ?? '—'} approvals`, on: true },
-  { label: `First review within ${prValue('prSla') ?? '—'} h`, on: true },
-]);
+/** "summary|problem" -> "Summary / problem", as the server words a missing heading (PrStandard.headingLabel). */
+function headingLabel(entry) {
+  const label = String(entry)
+    .split('|')
+    .map((h) => h.trim())
+    .filter(Boolean)
+    .join(' / ');
+
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+const prChecks = computed(() => {
+  const headings = prValue('prDescHeadings') ?? [];
+  const approvals = prValue('prMinAppr');
+  const sample = prValue('prMinSample');
+
+  return [
+    { label: 'Title matches the pattern', on: Boolean(prValue('prTitle')) },
+    { label: 'Linked work item', on: Boolean(prValue('prItem')) },
+    {
+      label: headings.length ? `Description headings: ${headings.map(headingLabel).join(' · ')}` : 'Description headings',
+      on: Boolean(prValue('prDesc')),
+    },
+    { label: 'Blocking threads resolved before merge', on: Boolean(prValue('prThreads')) },
+    { label: `At most ${prValue('prMaxLines') ?? '—'} lines changed`, on: true },
+    { label: `At least ${approvals ?? '—'} approval${approvals === 1 ? '' : 's'}`, on: true },
+    { label: `First review within ${prValue('prSla') ?? '—'} h`, on: true },
+    {
+      label: `Not enough data below ${sample ?? '—'} comments written (comment mix) or reviews given (rubber-stamp)`,
+      on: Number(sample) > 0,
+    },
+  ];
+});
 
 /** The server validated the pattern as a safe regex; null when this browser cannot compile it. */
 const titleOk = computed(() => {

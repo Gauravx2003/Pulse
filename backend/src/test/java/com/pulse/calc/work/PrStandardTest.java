@@ -1,5 +1,6 @@
 package com.pulse.calc.work;
 
+import com.pulse.calc.core.RuleCatalogue;
 import com.pulse.testsupport.Oracle;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -128,6 +129,227 @@ class PrStandardTest
                 .getInteger("stamps"), "200 lines or fewer is not a rubber-stamp");
     }
 
+    // ------------------------------------------------------------------ change tfs-live-connector (task 6.2)
+
+    @Test
+    void theTeamTitleConventionPassesWithTheDefaultPattern()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        assertTrue(PrStandard.titleOk("Product 10.0.3 | ABC-123 | Search | Export times out on long windows", rules));
+        assertTrue(PrStandard.titleOk("ABC-123 fix(export): stop timing out on long windows", rules), "the conventional shape");
+        assertFalse(PrStandard.titleOk("Product 10.0.3 | Search | Export times out on long windows", rules), "no Jira key");
+        assertFalse(PrStandard.titleOk("fixed stuff.", rules));
+    }
+
+    @Test
+    void aTitleWithoutAKeyIsRewrittenAsKeyPipeTitle()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        assertEquals("ABC-123 | Product 10.0.3 | Search | Export times out",
+                PrViews.titleRewrite("Product 10.0.3 | Search | Export times out", "ABC-123", null, rules));
+        assertNull(PrViews.titleRewrite("Product 10.0.3 | ABC-123 | Search | Export times out", "ABC-123", null, rules));
+
+        String fixed = PrViews.titleRewrite("fixed stuff.", null, null, rules);
+
+        assertTrue(fixed != null && fixed.startsWith(PrViews.NO_WORK_ITEM + " fix: "), "a rewrite is still shown: " + fixed);
+    }
+
+    @Test
+    void aProblemHeadingPassesTheDescriptionCheck()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        JsonObject pr = tfsPr("1", "a").put("descriptionHeadings", new JsonArray().add("problem"));
+
+        assertEquals(Boolean.TRUE, check(pr, rules, "desc").getBoolean("ok"));
+
+        JsonObject none = tfsPr("2", "a").put("descriptionHeadings", new JsonArray().add("notes"));
+
+        assertEquals(Boolean.FALSE, check(none, rules, "desc").getBoolean("ok"));
+        assertEquals("Missing: Summary / problem", check(none, rules, "desc").getString("why"));
+
+        // a seed row has no headings: its booleans are the headings summary, how it was tested, risk / rollback
+        JsonObject seed = tfsPr("3", "a").put("hasSummary", true);
+
+        seed.remove("descriptionHeadings");
+
+        assertEquals(Boolean.TRUE, check(seed, rules, "desc").getBoolean("ok"));
+        assertEquals(Boolean.FALSE, check(seed, new JsonObject(), "desc").getBoolean("ok"), "the prototype's three-part template");
+    }
+
+    @Test
+    void noBuildPolicyIsNaAndLeftOutOfTheScore()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        JsonObject pr = tfsPr("1", "a").put("buildState", "na").put("buildPassed", (Object) null)
+                .put("reviews", new JsonArray().add(review("r", "Approved")));
+
+        JsonObject build = check(pr, rules, "build");
+
+        assertNull(build.getValue("ok"), "never Pending, never failed");
+        assertTrue(build.getBoolean("na"));
+        assertEquals("na", PrViews.state(build));
+        assertEquals(1.0, PrStandard.score(pr, rules), 1e-9, "every judged check passes");
+
+        JsonObject failed = tfsPr("2", "a").put("buildState", "failed");
+
+        assertEquals(Boolean.FALSE, check(failed, rules, "build").getBoolean("ok"));
+        assertEquals("fail", PrViews.state(check(failed, rules, "build")));
+
+        JsonObject stats = PrStandard.person("a", List.of(pr, failed), null, null, rules);
+
+        assertEquals(new JsonObject().put("judged", 1).put("clean", 0), stats.getJsonObject("builds"), "N/A is not a build");
+    }
+
+    @Test
+    void aDraftCountsOnlyOnceItIsPublished()
+    {
+        JsonObject rules = RuleCatalogue.defaults().put("prMinSample", 0);
+
+        JsonObject draft = tfsPr("1", "a").put("isDraft", true).put("linesChanged", 900)
+                .put("reviews", new JsonArray().add(review("r", "Approved")));
+
+        JsonObject stats = PrStandard.person("a", List.of(draft), null, null, rules);
+
+        assertTrue(stats.getJsonArray("mine").isEmpty(), "a draft is not scored");
+        assertNull(stats.getValue("comp"));
+        assertEquals(0, PrStandard.person("r", List.of(draft), null, null, rules).getInteger("stamps"));
+        assertEquals(0, PrStandard.team(List.of("a", "r"), List.of(draft), null, null, rules).getInteger("prs"));
+
+        JsonObject listed = PrViews.person("a", List.of(draft), rules).getJsonArray("prs").getJsonObject(0);
+
+        assertTrue(listed.getBoolean("isDraft"), "still listed, with a Draft badge");
+        assertNull(listed.getValue("score"));
+
+        // published: from the next sync it is scored like any other PR
+        JsonObject published = draft.copy().put("isDraft", false);
+
+        assertEquals(1, PrStandard.person("a", List.of(published), null, null, rules).getJsonArray("mine").size());
+        assertEquals(1, PrStandard.person("r", List.of(published), null, null, rules).getInteger("stamps"));
+    }
+
+    @Test
+    void aVeryLargePrIsJudgedOnFilesAndCountsAsBig()
+    {
+        JsonObject rules = RuleCatalogue.defaults().put("prMinSample", 0);
+
+        JsonObject pr = tfsPr("1", "a").put("sizeApproximate", true).put("linesChanged", 0).put("filesChanged", 140)
+                .put("reviews", new JsonArray().add(review("r", "Approved")));
+
+        JsonObject size = check(pr, rules, "size");
+
+        assertEquals(Boolean.FALSE, size.getBoolean("ok"));
+        assertTrue(size.getString("why").startsWith("140 files — size approximate"), size.getString("why"));
+
+        JsonObject author = PrStandard.person("a", List.of(pr), null, null, rules);
+
+        assertEquals(1, author.getInteger("big"));
+        assertEquals(0.0, author.getDouble("size"), "an approximate size stays out of the median");
+        assertEquals(1, PrStandard.person("r", List.of(pr), null, null, rules).getInteger("stamps"), "a silent approval is a rubber-stamp");
+    }
+
+    @Test
+    void fewCommentsShowNotEnoughData()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        JsonArray comments = new JsonArray();
+
+        for (int i = 0; i < 3; i++)
+        {
+            comments.add(new JsonObject().put("body", "suggestion: rename this to match the module naming").put("isResolved", true));
+        }
+
+        JsonObject pr = tfsPr("1", "a").put("reviews", new JsonArray().add(review("r", "Approved").put("comments", comments)));
+
+        JsonObject stats = PrStandard.person("r", List.of(pr), null, null, rules);
+
+        assertEquals(new JsonObject().put("state", "insufficient").put("count", 3).put("min", 10).put("unit", "comments"),
+                stats.getJsonObject("commentSample"));
+        assertNull(stats.getValue("stdPct"), "feeds no score");
+        assertEquals(3, stats.getInteger("std"));
+
+        JsonObject team = PrStandard.team(List.of("a", "r"), List.of(pr), null, null, rules);
+
+        assertEquals(0, team.getInteger("comments"), "only people with enough comments count in the team mix");
+        assertNull(team.getValue("stdPct"));
+
+        JsonObject off = PrStandard.person("r", List.of(pr), null, null, rules.copy().put("prMinSample", 0));
+
+        assertEquals("ok", off.getJsonObject("commentSample").getString("state"), "0 turns the minimum off");
+        assertEquals(100, off.getInteger("stdPct"));
+    }
+
+    @Test
+    void aSilentApproverWithEnoughReviewsIsShown()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        List<JsonObject> prs = new ArrayList<>();
+
+        for (int i = 0; i < 12; i++)
+        {
+            prs.add(tfsPr(String.valueOf(i), "a").put("linesChanged", 250).put("reviews", new JsonArray().add(review("r", "Approved"))));
+        }
+
+        JsonObject stats = PrStandard.person("r", prs, null, null, rules);
+
+        assertEquals(12, stats.getInteger("stamps"));
+        assertEquals("ok", stats.getJsonObject("stampSample").getString("state"));
+        assertEquals(12, stats.getJsonObject("stampSample").getInteger("count"));
+        assertEquals("insufficient", stats.getJsonObject("commentSample").getString("state"), "no comments written");
+
+        assertEquals(12, PrStandard.team(List.of("a", "r"), prs, null, null, rules).getInteger("stamps"));
+    }
+
+    @Test
+    void fewReviewsShowNotEnoughData()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        List<JsonObject> prs = new ArrayList<>();
+
+        for (int i = 0; i < 4; i++)
+        {
+            prs.add(tfsPr(String.valueOf(i), "a").put("linesChanged", 250).put("reviews", new JsonArray().add(review("r", "Approved"))));
+        }
+
+        // neither a vote on their own PR nor a reviewer slot without a vote is a review given
+        prs.add(tfsPr("own", "r").put("reviews", new JsonArray().add(review("r", "Approved"))));
+        prs.add(tfsPr("none", "a").put("reviews", new JsonArray().add(review("r", "No vote"))));
+
+        JsonObject stats = PrStandard.person("r", prs, null, null, rules);
+
+        assertEquals(new JsonObject().put("state", "insufficient").put("count", 4).put("min", 10).put("unit", "reviews"),
+                stats.getJsonObject("stampSample"));
+        assertEquals(0, PrStandard.team(List.of("a", "r"), prs, null, null, rules).getInteger("stamps"),
+                "the team counts only reviewers above the minimum");
+    }
+
+    /** A merged live TFS PR by {@code author} that passes every check under the default rules. */
+    private static JsonObject tfsPr(String id, String author)
+    {
+        return new JsonObject().put("id", id).put("authorId", author).put("status", "Completed")
+                .put("title", "Product 10.0.3 | ABC-123 | Search | Export times out on long windows")
+                .put("workItemKey", "ABC-123").put("openedAt", "2026-11-10").put("linesChanged", 120).put("filesChanged", 4)
+                .put("buildState", "passed").put("buildPassed", true).put("isDraft", false).put("sizeApproximate", false)
+                .put("descriptionHeadings", new JsonArray().add("summary")).put("reviews", new JsonArray());
+    }
+
+    private static JsonObject review(String reviewer, String vote)
+    {
+        return new JsonObject().put("reviewerId", reviewer).put("vote", vote).put("comments", new JsonArray());
+    }
+
+    private static JsonObject check(JsonObject pr, JsonObject rules, String key)
+    {
+        return PrStandard.checks(pr, rules).stream().map(c -> (JsonObject) c).filter(c -> key.equals(c.getString("k")))
+                .findFirst().orElseThrow();
+    }
+
     @Test
     void indianGroupingMatchesToLocaleString()
     {
@@ -236,8 +458,10 @@ class PrStandardTest
 
                 JsonObject port = PrStandard.person((String) id, prs, date(period[1]), date(period[2]), rules);
 
-                // change culture-values-real-stack: the TFS culture fields are not in the prototype
-                List.of("turnaround", "builds", "kinds", "repos", "noWorkItem", "automation", "tests").forEach(port::remove);
+                // change culture-values-real-stack: the TFS culture fields are not in the prototype; change
+                // tfs-live-connector: nor is the minimum review sample (off under the prototype's rules)
+                List.of("turnaround", "builds", "kinds", "repos", "noWorkItem", "automation", "tests", "commentSample",
+                        "stampSample").forEach(port::remove);
 
                 assertSame(id + " " + period[0], prototype, port);
 

@@ -203,7 +203,7 @@ Default title pattern: a Jira key anywhere, plus either the conventional shape o
 ```
 
 **`PrStandard` changes:**
-- **Description check:** for TFS rows it uses `description_headings` against `prDescHeadings`. Seed rows have no headings array, so it falls back to the old booleans mapped as `summary`, `how it was tested` and `risk|rollback`. Seed results stay stable.
+- **Description check:** for TFS rows it uses `description_headings` against `prDescHeadings`. Seed rows have no headings array, so it falls back to the old booleans mapped as `summary`, `how it was tested` and `risk|rollback`, then checked against `prDescHeadings` like a TFS row. Under the launch default (`summary|problem` only) every seed PR with a summary passes, so seed description passes rise (112 to 157 across the team); with the old three headings saved as the rule they match the prototype again.
 - **Build check:** `build_state = na` shows N/A and is left out of the score, like Pending.
 - **Drafts:** `is_draft` rows are dropped before every per-person and team figure, and still listed with a Draft badge.
 - **Minimum sample:** one rule, `prMinSample`, measured two ways.

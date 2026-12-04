@@ -5,11 +5,15 @@ import io.vertx.core.json.JsonObject;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -21,10 +25,27 @@ import java.util.regex.PatternSyntaxException;
  * {@code cmtBreak} (app.js ~1524-1590). Pure functions over plain data.
  *
  * <p>A pull request is {@code {id, authorId, title, suggestedTitle, workItemKey, status, openedAt,
- * linesChanged, hasSummary, hasTesting, hasRisk, buildPassed, firstReviewHours, reviews: [{reviewerId,
- * vote, comments: [{body, isResolved}]}]}}; {@code buildPassed} null means no build result yet. Rules
- * are {@code prTitle}, {@code prMaxLines}, {@code prMinAppr}, {@code prCmtMin}, {@code prItem},
- * {@code prDesc} and {@code prThreads}.
+ * linesChanged, filesChanged, hasSummary, hasTesting, hasRisk, buildPassed, buildState, isDraft, sizeApproximate,
+ * descriptionHeadings, firstReviewHours, reviews: [{reviewerId, vote, comments: [{body, isResolved}]}]}};
+ * {@code buildPassed} null means no build result yet. Rules are {@code prTitle}, {@code prMaxLines},
+ * {@code prMinAppr}, {@code prCmtMin}, {@code prItem}, {@code prDesc}, {@code prDescHeadings}, {@code prMinSample}
+ * and {@code prThreads}.
+ *
+ * <p>Change tfs-live-connector (design.md decision 8) adds live TFS rows:
+ * <ul>
+ *   <li>a draft ({@code isDraft}) is left out of every figure;</li>
+ *   <li>{@code buildState} {@code na} (no build policy on the target branch) makes the build check N/A: {@code ok}
+ *       null like Pending, marked {@code na}, and left out of the score;</li>
+ *   <li>an approximate size ({@code sizeApproximate}, more files than the counting cap) fails the size check and
+ *       counts as big for rubber-stamp;</li>
+ *   <li>the description check reads {@code descriptionHeadings} against {@code prDescHeadings}; a seed row has no
+ *       headings and is judged on its booleans as the headings summary, how it was tested and risk / rollback;</li>
+ *   <li>below {@code prMinSample} comments written the comment mix, and below it reviews given the rubber-stamp
+ *       count, read "insufficient" and feed no figure.</li>
+ * </ul>
+ * A rule missing from the rule set reads the prototype's behaviour (the three-part template, no minimum sample), so
+ * the prototype oracle still holds; a rule set from the database always carries the catalogue defaults
+ * ({@code RuleCatalogue.withDefaults}).
  */
 public final class PrStandard
 {
@@ -59,6 +80,18 @@ public final class PrStandard
     private static final Pattern NEEDS_LENGTH = Pattern.compile("^(issue|suggestion|todo)$", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern BLOCKING = Pattern.compile("^(issue|todo)|\\(blocking\\)", Pattern.CASE_INSENSITIVE);
+
+    /** The prototype's description template, read when a rule set has no {@code prDescHeadings}. */
+    private static final JsonArray TEMPLATE_HEADINGS = new JsonArray().add("summary").add("how it was tested").add("risk|rollback");
+
+    /** {@code buildState} of a PR whose target branch has no build policy. */
+    public static final String BUILD_NA = "na";
+
+    /** {@code state} of a minimum-sample figure below the minimum. */
+    public static final String INSUFFICIENT = "insufficient";
+
+    /** Vote of a reviewer who has not voted: not a review given. */
+    private static final String NO_VOTE = "No vote";
 
     private PrStandard()
     {
@@ -132,22 +165,7 @@ public final class PrStandard
             }
         }
 
-        List<String> missing = new ArrayList<>();
-
-        if (!pr.getBoolean("hasSummary", false))
-        {
-            missing.add("Summary");
-        }
-
-        if (!pr.getBoolean("hasTesting", false))
-        {
-            missing.add("How it was tested");
-        }
-
-        if (!pr.getBoolean("hasRisk", false))
-        {
-            missing.add("Risk / rollback");
-        }
+        List<String> missing = missingHeadings(pr, rules);
 
         int maxLines = rules.getInteger("prMaxLines", 400);
 
@@ -155,7 +173,7 @@ public final class PrStandard
 
         int lines = pr.getInteger("linesChanged", 0);
 
-        Boolean build = pr.getBoolean("buildPassed");
+        Boolean build = buildResult(pr);
 
         JsonArray out = new JsonArray();
 
@@ -175,14 +193,31 @@ public final class PrStandard
             out.add(check("desc", "Description template complete", missing.isEmpty(), "Missing: " + String.join(", ", missing)));
         }
 
-        out.add(check("size", "Size ≤ " + maxLines + " lines", lines <= maxLines, indian(lines) + " lines — split into smaller PRs"));
+        if (approximate(pr))
+        {
+            int files = pr.getInteger("filesChanged", 0);
+
+            out.add(check("size", "Size ≤ " + maxLines + " lines", false, indian(files) + " files — size approximate: "
+                    + "more files than Pulse counts lines for. Split into smaller PRs"));
+        }
+        else
+        {
+            out.add(check("size", "Size ≤ " + maxLines + " lines", lines <= maxLines, indian(lines) + " lines — split into smaller PRs"));
+        }
 
         out.add(check("appr", "≥ " + minApprovals + " approval" + (minApprovals > 1 ? "s" : ""),
                 active ? null : approvals >= minApprovals,
                 active ? "In review" : approvals + " approval" + (approvals == 1 ? "" : "s") + " before merge"));
 
-        out.add(check("build", "Build / pipeline passed",
-                active && (build == null || build) ? null : Boolean.TRUE.equals(build), "Merged with a failed or skipped build"));
+        if (BUILD_NA.equals(pr.getString("buildState")))
+        {
+            out.add(check("build", "Build / pipeline passed", null, "No build policy on the target branch").put("na", true));
+        }
+        else
+        {
+            out.add(check("build", "Build / pipeline passed",
+                    active && (build == null || build) ? null : Boolean.TRUE.equals(build), "Merged with a failed or skipped build"));
+        }
 
         if (rules.getBoolean("prThreads", true))
         {
@@ -224,7 +259,12 @@ public final class PrStandard
      * {@code prStats} of one person over PRs opened between {@code from} and {@code to} (null for All):
      * {@code {mine, merged, active, comp, title, size, big, rv, cm, std, stdPct, stamps, firstRev}} where
      * {@code mine} and {@code rv} (PRs they reviewed) are PR ids and {@code cm} the comments they wrote.
-     * Abandoned PRs are not theirs to count but still count as reviewed.
+     * Abandoned PRs are not theirs to count but still count as reviewed. Drafts count nowhere.
+     *
+     * <p>{@code commentSample} and {@code stampSample} are {@code {state, count, min, unit}}: comments written and
+     * reviews given (votes on others' PRs) against {@code prMinSample}. Below it the state is
+     * {@value #INSUFFICIENT}: {@code stdPct} is null (the comment mix feeds no score) and the rubber-stamp count
+     * is not to be shown, though {@code stamps} still holds it.
      */
     public static JsonObject person(String personId, Collection<JsonObject> prs, LocalDate from, LocalDate to, JsonObject rules)
     {
@@ -236,11 +276,13 @@ public final class PrStandard
 
         int stamps = 0;
 
+        int given = 0;
+
         List<Double> turnaround = new ArrayList<>();
 
         for (JsonObject pr : prs)
         {
-            if (!within(pr, from, to))
+            if (draft(pr) || !within(pr, from, to))
             {
                 continue;
             }
@@ -261,6 +303,11 @@ public final class PrStandard
 
                 reviewed.add(pr.getString("id"));
 
+                if (!personId.equals(pr.getString("authorId")) && voted(review))
+                {
+                    given++;
+                }
+
                 Long opened = pr.getLong("openedEpoch");
 
                 Long decided = review.getLong("reviewedEpoch");
@@ -274,7 +321,7 @@ public final class PrStandard
 
                 comments.forEach(c -> written.add(((JsonObject) c).getString("body")));
 
-                if (approved(review) && comments.isEmpty() && pr.getInteger("linesChanged", 0) > RUBBER_STAMP_LINES)
+                if (rubberStamp(pr, review))
                 {
                     stamps++;
                 }
@@ -283,19 +330,27 @@ public final class PrStandard
 
         int standard = countStandard(written, rules);
 
+        JsonObject commentSample = sample(written.size(), rules, "comments");
+
+        boolean enoughComments = !INSUFFICIENT.equals(commentSample.getString("state"));
+
+        int maxLines = rules.getInteger("prMaxLines", 400);
+
         return new JsonObject()
                 .put("mine", ids(mine))
                 .put("merged", count(mine, "Completed"))
                 .put("active", count(mine, "Active"))
                 .put("comp", compliance(mine, rules))
                 .put("title", (int) mine.stream().filter(pr -> titleOk(pr.getString("title"), rules)).count())
-                .put("size", SprintMetrics.median(numbers(mine, "linesChanged")))
-                .put("big", (int) mine.stream().filter(pr -> pr.getInteger("linesChanged", 0) > rules.getInteger("prMaxLines", 400)).count())
+                .put("size", SprintMetrics.median(numbers(mine.stream().filter(pr -> !approximate(pr)).toList(), "linesChanged")))
+                .put("big", (int) mine.stream().filter(pr -> big(pr, maxLines)).count())
                 .put("rv", reviewed)
                 .put("cm", written)
                 .put("std", standard)
-                .put("stdPct", written.isEmpty() ? null : (int) Math.round(standard * 100.0 / written.size()))
+                .put("stdPct", written.isEmpty() || !enoughComments ? null : (int) Math.round(standard * 100.0 / written.size()))
                 .put("stamps", stamps)
+                .put("commentSample", commentSample)
+                .put("stampSample", sample(given, rules, "reviews"))
                 .put("firstRev", SprintMetrics.median(numbers(mine, "firstReviewHours")))
                 .put("turnaround", turnaround.isEmpty() ? null : Math.round(SprintMetrics.median(turnaround) * 10) / 10.0)
                 .put("builds", builds(mine))
@@ -342,7 +397,7 @@ public final class PrStandard
 
         for (JsonObject pr : mine)
         {
-            Boolean passed = pr.getBoolean("buildPassed");
+            Boolean passed = BUILD_NA.equals(pr.getString("buildState")) ? null : buildResult(pr);
 
             if (passed != null)
             {
@@ -388,7 +443,9 @@ public final class PrStandard
      * The team view of {@code prTeam} over the given people: PRs and merged, PR standard %, titles to
      * the standard, comments written and to the standard, rubber-stamps, each check's pass count
      * ({@code checkBars}), the comment classes ({@code cmtBreak}) and the merged PRs below the standard,
-     * lowest score first (at most 8). People with no PRs and no reviews are left out.
+     * lowest score first (at most 8). People with no PRs and no reviews are left out. Comments count only from
+     * people with enough comments written, and rubber-stamps only from people with enough reviews given
+     * ({@code prMinSample}).
      */
     public static JsonObject team(Collection<String> personIds, Collection<JsonObject> prs, LocalDate from, LocalDate to,
                                   JsonObject rules)
@@ -418,9 +475,15 @@ public final class PrStandard
 
             stats.getJsonArray("mine").forEach(prId -> all.add(byId.get((String) prId)));
 
-            stats.getJsonArray("cm").forEach(comments::add);
+            if (!INSUFFICIENT.equals(stats.getJsonObject("commentSample").getString("state")))
+            {
+                stats.getJsonArray("cm").forEach(comments::add);
+            }
 
-            stamps += stats.getInteger("stamps");
+            if (!INSUFFICIENT.equals(stats.getJsonObject("stampSample").getString("state")))
+            {
+                stamps += stats.getInteger("stamps");
+            }
         }
 
         int titles = (int) all.stream().filter(pr -> titleOk(pr.getString("title"), rules)).count();
@@ -500,6 +563,146 @@ public final class PrStandard
     private static boolean approved(JsonObject review)
     {
         return review.getString("vote", "").startsWith("Approved");
+    }
+
+    private static boolean voted(JsonObject review)
+    {
+        String vote = review.getString("vote");
+
+        return vote != null && !vote.isBlank() && !NO_VOTE.equals(vote);
+    }
+
+    /** A draft PR: listed, never scored. */
+    public static boolean draft(JsonObject pr)
+    {
+        return pr.getBoolean("isDraft", false);
+    }
+
+    /** The PR's lines could not be counted in full: it is sized by its file count. */
+    public static boolean approximate(JsonObject pr)
+    {
+        return pr.getBoolean("sizeApproximate", false);
+    }
+
+    /** More than {@code lines} lines changed, or an approximate size (far more in practice). */
+    public static boolean big(JsonObject pr, int lines)
+    {
+        return approximate(pr) || pr.getInteger("linesChanged", 0) > lines;
+    }
+
+    /** An approval without comments on a PR bigger than {@link #RUBBER_STAMP_LINES}. */
+    public static boolean rubberStamp(JsonObject pr, JsonObject review)
+    {
+        return approved(review) && review.getJsonArray("comments", new JsonArray()).isEmpty() && big(pr, RUBBER_STAMP_LINES);
+    }
+
+    /**
+     * The build result: from {@code buildState} on a live row (passed, failed, or null while pending or N/A), else
+     * the seeded {@code buildPassed}.
+     */
+    static Boolean buildResult(JsonObject pr)
+    {
+        String state = pr.getString("buildState");
+
+        if (state == null)
+        {
+            return pr.getBoolean("buildPassed");
+        }
+
+        return switch (state)
+        {
+            case "passed" -> Boolean.TRUE;
+            case "failed" -> Boolean.FALSE;
+            default -> null;
+        };
+    }
+
+    /**
+     * The required headings ({@code prDescHeadings}, each {@code a|b} meaning any of) the description lacks, as
+     * labels ("Summary / problem"). A row with no {@code descriptionHeadings} (seed) is read from its booleans as the
+     * headings summary, how it was tested, risk and rollback.
+     */
+    static List<String> missingHeadings(JsonObject pr, JsonObject rules)
+    {
+        Set<String> present = new HashSet<>();
+
+        JsonArray headings = pr.getJsonArray("descriptionHeadings");
+
+        if (headings != null)
+        {
+            headings.forEach(h -> present.add(heading(String.valueOf(h))));
+        }
+        else
+        {
+            if (pr.getBoolean("hasSummary", false))
+            {
+                present.add("summary");
+            }
+
+            if (pr.getBoolean("hasTesting", false))
+            {
+                present.add("how it was tested");
+            }
+
+            if (pr.getBoolean("hasRisk", false))
+            {
+                present.add("risk");
+                present.add("rollback");
+            }
+        }
+
+        List<String> missing = new ArrayList<>();
+
+        for (Object item : rules.getJsonArray("prDescHeadings", TEMPLATE_HEADINGS))
+        {
+            String required = String.valueOf(item);
+
+            boolean met = false;
+
+            for (String option : required.split("\\|"))
+            {
+                met |= present.contains(heading(option));
+            }
+
+            if (!met)
+            {
+                missing.add(headingLabel(required));
+            }
+        }
+
+        return missing;
+    }
+
+    /** A heading as compared: trimmed, lower case, without a trailing colon. */
+    private static String heading(String text)
+    {
+        return text.strip().toLowerCase(Locale.ROOT).replaceAll("\\s*:$", "");
+    }
+
+    /** {@code "risk|rollback"} → {@code "Risk / rollback"}: the template's wording. */
+    static String headingLabel(String required)
+    {
+        String label = String.join(" / ", Arrays.stream(required.split("\\|"))
+                .map(String::strip)
+                .filter(h -> !h.isEmpty())
+                .toList());
+
+        return label.isEmpty() ? label : Character.toUpperCase(label.charAt(0)) + label.substring(1);
+    }
+
+    /**
+     * {@code {state, count, min, unit}} of a minimum-sample figure: {@value #INSUFFICIENT} when {@code count} is below
+     * {@code prMinSample} (0 or no rule: never), else {@code ok}.
+     */
+    static JsonObject sample(int count, JsonObject rules, String unit)
+    {
+        int min = rules.getInteger("prMinSample", 0);
+
+        return new JsonObject()
+                .put("state", min > 0 && count < min ? INSUFFICIENT : "ok")
+                .put("count", count)
+                .put("min", min)
+                .put("unit", unit);
     }
 
     static int approvals(JsonObject pr)

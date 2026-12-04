@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -131,7 +132,16 @@ class WorkloadOracleTest
                 issues.add(issue((JsonObject) task));
             }
 
-            Object port = Workload.live(issues, TODAY, workEnd, rules, elapsed, working(id), 0);
+            JsonObject port = Workload.live(issues, TODAY, workEnd, rules, elapsed, working(id), 0);
+
+            // overdue (the open issues the developer still owes past their due date) is Pulse's own addition for
+            // live Jira; the prototype has no such list, so it is checked on its own and left out of the comparison
+            JsonArray overdue = (JsonArray) port.remove("overdue");
+
+            assertNotNull(overdue, id + ": overdue list");
+
+            assertTrue(port.getJsonArray("open").getList().containsAll(overdue.getList()),
+                    id + ": every overdue issue is open");
 
             assertSame(id, prototype, port, 2);
         }

@@ -6,6 +6,7 @@ import com.pulse.platform.ingest.SeedMapper;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -99,7 +100,7 @@ public final class PullRequestSeedMappers
                         .put("pull_request_id", SeedMapper.ref("pull_requests", x.getString("id")))
                         .put("reviewer_id", SeedMapper.ref("people", r.getString("pid")))
                         .put("vote", r.getString("vote"))
-                        .put("reviewed_at", x.getString("created") + "T11:" + two(j) + ":00" + IST));
+                        .put("reviewed_at", reviewedAt(x, j)));
             }
         }
 
@@ -144,6 +145,20 @@ public final class PullRequestSeedMappers
         }
 
         return out;
+    }
+
+    /**
+     * When reviewer {@code j} decided (change culture-values-real-stack, task 1.2): the first reviewer after the PR's
+     * seeded first-review hours (1 h without them), each further reviewer 2 hours after the previous one; the PR opens
+     * at 10:00 IST on its created day. Feeds "PR review turnaround time".
+     */
+    static String reviewedAt(JsonObject pr, int j)
+    {
+        double first = pr.getValue("firstRev") instanceof Number n ? n.doubleValue() : 1;
+
+        long minutes = Math.round(first * 60) + 120L * j;
+
+        return LocalDate.parse(pr.getString("created")).atTime(10, 0).plusMinutes(minutes) + ":00" + IST;
     }
 
     private static String two(int n)

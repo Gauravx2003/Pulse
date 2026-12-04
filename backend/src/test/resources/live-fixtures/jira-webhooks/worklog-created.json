@@ -1,0 +1,33 @@
+{
+  "timestamp": 1795762200456,
+  "webhookEvent": "worklog_created",
+  "worklog": {
+    "self": "http://jira.example.local:8080/rest/api/2/issue/90810/worklog/100701",
+    "author": {
+      "self": "http://jira.example.local:8080/rest/api/2/user?username=person.a",
+      "name": "person.a",
+      "key": "JIRAUSERa001",
+      "emailAddress": "person.a@example.com",
+      "displayName": "Person A",
+      "active": true,
+      "timeZone": "Asia/Kolkata"
+    },
+    "updateAuthor": {
+      "self": "http://jira.example.local:8080/rest/api/2/user?username=person.a",
+      "name": "person.a",
+      "key": "JIRAUSERa001",
+      "emailAddress": "person.a@example.com",
+      "displayName": "Person A",
+      "active": true,
+      "timeZone": "Asia/Kolkata"
+    },
+    "comment": "",
+    "created": "2026-11-27T11:20:00.456+0530",
+    "updated": "2026-11-27T11:20:00.456+0530",
+    "started": "2026-11-27T10:00:00.000+0530",
+    "timeSpent": "1h",
+    "timeSpentSeconds": 3600,
+    "id": "100701",
+    "issueId": "90810"
+  }
+}

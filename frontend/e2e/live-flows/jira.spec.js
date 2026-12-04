@@ -11,6 +11,8 @@ import { startMockTool } from './mockTool.js';
  *  1. Admin enters the base URL, username and password; the `http` warning shows.
  *  2. Test passes and proposes the field ids; Admin confirms them and saves.
  *  3. Sync now runs, and the issue appears with a Jira badge.
+ *  3b. Priya's late, silent End Time (Dev) push on PROJ-301 shows in Rahul's Do today; Mark legit removes it,
+ *      and her Overview's Jira violations shows it as Legit (change jira-hygiene-and-slippage 7.1).
  *  4. Workload, Discipline, index and the appraisal draft score move, and every screen reads one number.
  *  4b. Hours logged of the closed sprint 146 ("Atlas 2.4.0") come from the Start/End (Dev) fields (change jira-derived-hours
  *      5.1): Team utilization and Effort read 15 h for Priya; arjun.m's 16 h count only once he is linked (5).
@@ -76,9 +78,13 @@ async function teamRow(page, name) {
 
   await expect(row).toBeVisible();
 
-  const [, , stale, work, , util, , discipline, index] = await row.locator('td').allInnerTexts();
+  // read the cells by their column header, so a column added to the table does not shift them
+  // (innerText follows the header's text-transform, so compare in one case)
+  const headers = (await card(page, 'People').locator('thead th').allInnerTexts()).map((h) => h.trim().toLowerCase());
+  const cells = await row.locator('td').allInnerTexts();
+  const cell = (name) => num(cells[headers.indexOf(name.toLowerCase())]);
 
-  return { stale: num(stale), work: num(work), util: num(util), discipline: num(discipline), index: num(index) };
+  return { stale: cell('Stale'), work: cell('Work'), util: cell('Utilization'), discipline: cell('Discipline'), index: cell('Index') };
 }
 
 /** Picks the period whose label contains `text` in the screen's Period choice. */
@@ -92,8 +98,8 @@ async function choosePeriod(page, text) {
 
 /**
  * A person's hours logged in the closed Jira sprint 146 on Team utilization (Manager). The screens label it
- * by its Jira name (change jira-sprint-names), so the closed-period table is "People · Atlas 2.4.0", with
- * Hours logged in its sixth column.
+ * by its Jira name (change jira-sprint-names), so the closed-period table is "People · Atlas 2.4.0", read by its
+ * Hours logged column.
  */
 async function closedSprintHours(page, name) {
   await page.goto('/team-utilization');
@@ -106,7 +112,10 @@ async function closedSprintHours(page, name) {
 
   await expect(row).toBeVisible();
 
-  const logged = num((await row.locator('td').allInnerTexts())[5]);
+  // by its column header (innerText follows the header's text-transform, so compare in one case)
+  const headers = (await table.locator('thead th').allInnerTexts()).map((h) => h.trim().toLowerCase());
+  const cells = await row.locator('td').allInnerTexts();
+  const logged = num(cells[headers.indexOf('hours logged')]);
 
   // back to the live sprint, so the next screens read it again
   await choosePeriod(page, LIVE_SPRINT);
@@ -144,6 +153,10 @@ test.beforeAll(async () => {
   sql(`INSERT INTO culture_ratings (person_id, quarter, value_name, rater_group, rating)
        SELECT person_id, '2026-Q4', value_name, rater_group, rating FROM culture_ratings WHERE quarter = '2026-Q3'
        ON CONFLICT (person_id, quarter, value_name, rater_group) DO NOTHING`);
+
+  // live data has Jira and no TFS pull requests (TFS is not connected): the demo's seeded PRs go, so the TFS
+  // culture parameters read "Source not connected" (change culture-values-real-stack)
+  sql('DELETE FROM pull_requests');
 
   mock = await startMockTool('jira-e2e');
 });
@@ -276,6 +289,62 @@ test('Jira Server: connect, sync, figures, link, 409, 401 and disconnect', async
     await expect(row.getByRole('link', { name: /^Open in Jira PUL-201/ })).toHaveAttribute('href', `${mock.baseUrl}/browse/PUL-201`);
   });
 
+  await test.step('3b · A late, silent End Time push shows in Do today; Mark legit clears it', async () => {
+    // jira-hygiene-and-slippage 7.1. PROJ-301 promised End Time (Dev) 18 Nov and moved it to 25 Nov on 20 Nov,
+    // two days late and with no comment that day. The hygiene refresh runs on its own after the sync, so the
+    // Action center is reloaded until the push is stored.
+    await as(page, DEMO.manager);
+
+    const push = () => card(page, 'Do today').locator('.todo-item').filter({ hasText: 'PROJ-301' });
+
+    await expect(async () => {
+      await page.goto('/actions');
+      await expect(push()).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+
+    const item = push();
+
+    await expect(item).toContainText(PRIYA);
+    await expect(item).toContainText('High');
+    await expect(item).toContainText('18 Nov → 25 Nov');
+    await expect(item).toContainText('late, silent');
+
+    await item.getByRole('button', { name: /^Mark legit/ }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Mark legit' });
+
+    await dialog.getByLabel('Note (optional)').fill('Scope grew after QA feedback');
+    await dialog.getByRole('button', { name: 'Mark legit' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marked legit' })).toBeVisible();
+    await expect(push()).toHaveCount(0);
+
+    // the review is stored: a fresh read keeps the item out
+    await page.reload();
+    await expect(card(page, 'Do today')).toBeVisible();
+    await expect(push()).toHaveCount(0);
+
+    // Priya's own Overview lists the push as Legit, with no review buttons for her
+    await as(page, DEMO.employee);
+    await page.goto('/overview');
+
+    // the card opens on Unexcused; a push marked legit is under the Legit tab
+    await card(page, 'Jira violations').getByRole('tab', { name: /^Legit/ }).click();
+
+    const row = card(page, 'Jira violations')
+      .getByRole('list', { name: 'Jira violations' })
+      .locator(':scope > li')
+      .filter({ hasText: 'End date pushed' })
+      .filter({ hasText: 'PROJ-301' });
+
+    // (PROJ-301 is also listed in Priya's WIP row of 23-26 Nov, a separate violation)
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('18 Nov → 25 Nov · push 1 · late, silent');
+    await expect(row).toContainText('Legit by Rahul Nair');
+    // the manager's note is in the summary's tooltip, with the full detail
+    await expect(row.locator('.summary')).toHaveAttribute('title', /Scope grew after QA feedback/);
+    await expect(row.getByRole('button', { name: 'Mark legit' })).toHaveCount(0);
+  });
+
   await test.step('4 · Workload, Discipline, index and the appraisal draft score move consistently', async () => {
     // Overview (Priya): the Jira sprint is the live sprint; 16 h + 6 h remaining over 6 focus hours a day,
     // and PUL-207 (no update since 23 Nov) is stale
@@ -353,6 +422,21 @@ test('Jira Server: connect, sync, figures, link, 409, 401 and disconnect', async
     await expect(effort).toBeVisible();
     expect(num(await stat(effort, 'Hours logged').innerText()), 'Effort · Atlas 2.4.0 · Priya').toBeCloseTo(15, 1);
     await choosePeriod(page, LIVE_SPRINT);
+
+    await as(page, DEMO.manager);
+  });
+
+  await test.step('4c · Culture values: Decision Making is measured from Jira, and TFS is not connected', async () => {
+    // change culture-values-real-stack 6.1
+    await as(page, DEMO.employee);
+    await page.goto('/culture?value=Decision%20Making');
+
+    const params = card(page, 'How Decision Making is calculated').getByRole('table', { name: 'Data parameters' });
+
+    await expect(params.getByRole('row', { name: /Blocker & clarification resolution time/ })).toContainText('Jira · quarter');
+    await expect(params.getByRole('row', { name: /Scope & estimate stability/ })).toContainText('Jira changelog');
+    await expect(params.getByRole('row', { name: /PR review turnaround time/ })).toContainText('Source not connected');
+    await expect(params).not.toContainText('Confluence');
 
     await as(page, DEMO.manager);
   });

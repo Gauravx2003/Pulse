@@ -22,9 +22,13 @@ import java.util.UUID;
  *   <li>{@code people.cultureInputs {person, period (quarter)}}: {@code {"<param key>": {raw}}} for
  *       {@code office_presence} (office policy %, left out when rule {@code att.inCulture} is off),
  *       {@code customer_visit_rating} (average CSAT of the quarter's visits with feedback),
- *       {@code training_rating} (the overall training rating), {@code kudos_received} (kudos given to the
- *       person in the quarter) and {@code incidents_handled} (done "incident" extra-mile items of the
- *       quarter plus reported Escalation visits that started in it). A parameter with no data is left
+ *       {@code training_rating} (the overall training rating), and since change culture-values-real-stack
+ *       {@code one_on_one_actions_overdue} (the person's own 1:1 actions due in the quarter that are still open
+ *       past their due date or were done after it; missing without a 1:1 held in the quarter),
+ *       {@code prod_escapes_handled} (Production bugs the person fixed, High-priority support tickets they
+ *       resolved, and reported Escalation visits, all in the quarter) and {@code confirmed_extra_mile_impact}
+ *       (manager-confirmed untracked and proactive-fix items of the quarter). Kudos count in Collaboration's
+ *       "Cross-component work &amp; kudos" through {@code people.kudosReceived}. A parameter with no data is left
  *       out; {@code core.cultureData} treats it as missing.</li>
  *   <li>{@code people.disciplineOverride {person}}: the latest Discipline override that is not cleared,
  *       {@code {score, reason}}, or null (task 19.1, V370).</li>
@@ -42,7 +46,7 @@ public final class CultureInputsFormulas implements FormulaModule
 
     private static final Set<String> TOPICS = Set.of(AttendanceFormulas.ATTENDANCE, CalcService.importTopic("attendance"),
             VisitFormulas.VISITS, CalcService.importTopic("visits"), TrainingFormulas.TRAINING, ReviewFormulas.REVIEWS, KUDOS,
-            "work.extraItems", CalcService.PEOPLE);
+            "work.extraItems", CalcService.PEOPLE, PeopleSignalsFormulas.ONE_ON_ONES, "work.bugs");
 
     @Override
     public String id()
@@ -71,8 +75,9 @@ public final class CultureInputsFormulas implements FormulaModule
             LocalDate to = LocalDate.parse(period.getString("to"));
 
             Future<JsonObject> tables = ctx.sql().queryOne("""
-                    SELECT to_regclass('visits') IS NOT NULL AS visits, to_regclass('kudos') IS NOT NULL AS kudos,
-                           to_regclass('extra_items') IS NOT NULL AS extra, to_regclass('training_assignments') IS NOT NULL
+                    SELECT to_regclass('visits') IS NOT NULL AS visits, to_regclass('one_on_one_actions') IS NOT NULL AS actions,
+                           to_regclass('extra_items') IS NOT NULL AS extra, to_regclass('bugs_current') IS NOT NULL
+                           AND to_regclass('support_tickets_current') IS NOT NULL AS bugs, to_regclass('training_assignments') IS NOT NULL
                            AND to_regclass('review_cycles') IS NOT NULL AS training
                     """, Tuple.tuple());
 
@@ -92,20 +97,35 @@ public final class CultureInputsFormulas implements FormulaModule
                         WHERE person_id = $1 AND purpose = 'Escalation' AND reported_on IS NOT NULL AND from_on BETWEEN $2 AND $3
                         """, Tuple.of(person, from, to));
 
-                Future<JsonObject> incidents = !t.getBoolean("extra") ? Future.succeededFuture(null) : ctx.sql().queryOne("""
-                        SELECT count(*)::int AS n FROM extra_items
-                        WHERE person_id = $1 AND kind = 'incident' AND is_done AND occurred_on BETWEEN $2 AND $3
+                LocalDate today = ctx.today();
+
+                LocalDate last = to.isBefore(today) ? to : today;
+
+                Future<JsonObject> actions = !t.getBoolean("actions") ? Future.succeededFuture(null) : ctx.sql().queryOne("""
+                        SELECT EXISTS (SELECT 1 FROM one_on_ones WHERE person_id = $1 AND held_on BETWEEN $2 AND $3) AS held,
+                               (SELECT count(*)::int FROM one_on_one_actions a JOIN people p ON p.id = $1
+                                WHERE a.person_id = $1 AND a.owner_id = p.user_id AND a.due_on BETWEEN $2 AND $3
+                                  AND ((NOT a.done AND a.due_on < $4)
+                                       OR (a.done AND (a.updated_at AT TIME ZONE 'Asia/Kolkata')::date > a.due_on))) AS late
+                        """, Tuple.of(person, from, last, today));
+
+                Future<JsonObject> prod = !t.getBoolean("bugs") ? Future.succeededFuture(null) : ctx.sql().queryOne("""
+                        SELECT (SELECT count(*)::int FROM bugs_current
+                                WHERE fixed_by_id = $1 AND environment = 'Production' AND resolved_on BETWEEN $2 AND $3)
+                             + (SELECT count(*)::int FROM support_tickets_current
+                                WHERE person_id = $1 AND priority = 'High' AND resolved_on BETWEEN $2 AND $3) AS n
                         """, Tuple.of(person, from, to));
 
-                Future<JsonObject> kudos = !t.getBoolean("kudos") ? Future.succeededFuture(null) : ctx.sql().queryOne("""
-                        SELECT count(*)::int AS n FROM kudos
-                        WHERE person_id = $1 AND (given_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                Future<JsonObject> confirmed = !t.getBoolean("extra") ? Future.succeededFuture(null) : ctx.sql().queryOne("""
+                        SELECT count(*)::int AS n FROM extra_items
+                        WHERE person_id = $1 AND kind IN ('untracked', 'proactivefix') AND state = 'confirmed'
+                          AND occurred_on BETWEEN $2 AND $3
                         """, Tuple.of(person, from, to));
 
                 Future<Object> training = !t.getBoolean("training") ? Future.succeededFuture(null)
                         : ctx.get("people.trainingOverall", new JsonObject().put("person", params.getString("person"))).map(ResultGuard::unguard);
 
-                return Future.all(List.of(csat, escalations, incidents, kudos, training)).map(done ->
+                return Future.all(List.of(csat, escalations, actions, prod, confirmed, training)).map(done ->
                 {
                     JsonObject inputs = new JsonObject();
 
@@ -126,17 +146,22 @@ public final class CultureInputsFormulas implements FormulaModule
                         inputs.put("training_rating", raw(score));
                     }
 
-                    if (kudos.result() != null)
+                    if (actions.result() != null && actions.result().getBoolean("held", false))
                     {
-                        inputs.put("kudos_received", raw(kudos.result().getInteger("n")));
+                        inputs.put("one_on_one_actions_overdue", raw(actions.result().getInteger("late")));
                     }
 
-                    if (escalations.result() != null || incidents.result() != null)
+                    if (escalations.result() != null || prod.result() != null)
                     {
                         int n = (escalations.result() == null ? 0 : escalations.result().getInteger("n"))
-                                + (incidents.result() == null ? 0 : incidents.result().getInteger("n"));
+                                + (prod.result() == null ? 0 : prod.result().getInteger("n"));
 
-                        inputs.put("incidents_handled", raw(n));
+                        inputs.put("prod_escapes_handled", raw(n));
+                    }
+
+                    if (confirmed.result() != null)
+                    {
+                        inputs.put("confirmed_extra_mile_impact", raw(confirmed.result().getInteger("n")));
                     }
 
                     return (Object) inputs;

@@ -28,17 +28,17 @@
           <div class="pl-caption">{{ row.how }}</div>
         </template>
         <template #cell-source="{ row }">
-          <span class="pl-caption">{{ row.sourceLabel ?? row.source }}</span>
-          <Badge v-if="row.isSimulated" text="Reported input" tone="info" />
+          <span class="pl-caption">{{ row.source }}</span>
         </template>
         <template #cell-score="{ row }">
-          <span v-if="row.score == null" class="pl-caption">{{ row.notApplicable ? `${row.note ?? 'No data'} · left out` : 'Left out' }}</span>
+          <span v-if="row.sourceMissing" class="pl-caption">Source not connected · left out</span>
+          <span v-else-if="row.score == null" class="pl-caption">{{ row.notApplicable ? `${row.note ?? 'No data'} · left out` : 'Left out' }}</span>
           <Badge v-else :text="`${row.score} / 5`" :tone="scoreTone(row.score, detail.tones?.score)" />
         </template>
       </PlTable>
       <p class="pl-caption">
-        Each parameter is turned into 1–5 with its bands, then averaged by weight. Parameters with no data this period (for example pull
-        requests, kudos or pulse, which are not connected yet) are left out and the other weights re-normalised.
+        Each parameter is turned into 1–5 with its bands, then averaged by weight. Parameters with no data this period, or whose source
+        (such as TFS) is not connected yet, are left out and the other weights re-normalised.
       </p>
     </PlCard>
     <PlCard title="Evidence log" subtitle="Kudos and confirmed extra-mile work for this value">
@@ -100,17 +100,17 @@
             <div class="pl-caption">{{ row.how }}</div>
           </template>
           <template #cell-source="{ row }">
-            <span class="pl-caption">{{ row.sourceLabel ?? row.source }}</span>
-            <Badge v-if="row.isSimulated" text="Reported input" tone="info" />
+            <span class="pl-caption">{{ row.source }}</span>
           </template>
           <template #cell-score="{ row }">
-            <span v-if="row.score == null" class="pl-caption">{{ row.notApplicable ? `${row.note ?? 'Not applicable'} · left out` : 'Left out' }}</span>
+            <span v-if="row.sourceMissing" class="pl-caption">Source not connected · left out</span>
+            <span v-else-if="row.score == null" class="pl-caption">{{ row.notApplicable ? `${row.note ?? 'Not applicable'} · left out` : 'Left out' }}</span>
             <Badge v-else :text="`${row.score} / 5`" :tone="scoreTone(row.score, detail.tones?.score)" />
           </template>
         </PlTable>
         <p class="pl-caption">
-          Each parameter is turned into 1–5 with its bands, then averaged by weight. Parameters with no data or no opportunity this period are left
-          out and the other weights re-normalised.
+          Each parameter is turned into 1–5 with its bands, then averaged by weight. Parameters with no data or no opportunity this period, or
+          whose source (such as TFS) is not connected yet, are left out and the other weights re-normalised.
         </p>
       </template>
 

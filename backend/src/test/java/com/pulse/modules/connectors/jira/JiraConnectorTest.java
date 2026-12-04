@@ -8,9 +8,11 @@ import com.pulse.platform.live.BaseUrls;
 import com.pulse.platform.live.GuardedHttp;
 import com.pulse.platform.live.LiveConfig;
 import com.pulse.platform.live.LiveContext;
+import com.pulse.platform.live.WebhookCapable;
 import com.pulse.platform.live.testkit.LiveMockServer;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
@@ -18,11 +20,14 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +40,7 @@ import static com.pulse.modules.connectors.jira.JiraConnectorContractTest.SECRET
 import static com.pulse.modules.connectors.jira.JiraConnectorContractTest.USERNAME;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -308,6 +314,25 @@ class JiraConnectorTest
                 .filter(r -> "dev.user1".equals(r.getString("accountId"))).findFirst().orElseThrow();
 
         assertTrue(linked.getString("personId") != null, "an email match links the account");
+    }
+
+    /** Change culture-values-real-stack, task 2.1: labels and component names land on the issue row (V397). */
+    @Test
+    void anIssueKeepsItsLabelsAndComponentNames() throws Exception
+    {
+        Map<String, Map<String, JsonObject>> store = sync(config(), null);
+
+        JsonObject issue = store.get("issues").get("PROJ-10730");
+
+        assertEquals(new JsonArray().add("App").add("UI").add("apm").add("improvement"), issue.getJsonArray("labels"));
+
+        assertEquals(new JsonArray().add("APM").add("App").add("UI"), issue.getJsonArray("components"));
+
+        assertEquals(new JsonArray(), JiraMapper.labels(new JsonObject()), "no labels field: none");
+
+        assertEquals(new JsonArray().add("Core"), JiraMapper.components(new JsonObject().put("components",
+                new JsonArray().add(new JsonObject().put("name", " Core ")).add(new JsonObject().put("name", "")))),
+                "names trimmed, blanks dropped");
     }
 
     @Test
@@ -782,8 +807,7 @@ class JiraConnectorTest
     @Test
     void theMappingVersionCoversDeadlinesWaitingStatusNamesAndFieldIds()
     {
-        assertEquals(13, new JiraConnector().mappingVersion(),
-                "13: a support ticket taken for someone else is Requested by its Reporter");
+        assertEquals(14, new JiraConnector().mappingVersion(), "14: labels and components");
     }
 
     // ------------------------------------------------------------------ future sprints (change jira-future-sprints)
@@ -923,5 +947,116 @@ class JiraConnectorTest
         assertNull(sprint.getString("endDate"));
         assertNotEquals(null, sprint.getString("goal"));
         assertNull(JiraMapper.parseSprint("not a sprint"));
+    }
+
+    // ------------------------------------------------------------------ webhooks (change jira-scheduled-sync-and-webhooks 5.1)
+
+    private static final List<String> WEBHOOK_FIXTURES = List.of("issue-updated.json", "worklog-created.json",
+            "comment-created.json", "sprint-started.json", "issue-deleted.json");
+
+    /** A delivery body from {@code live-fixtures/jira-webhooks/}. */
+    private static Buffer webhook(String file) throws IOException
+    {
+        try (InputStream in = Thread.currentThread().getContextClassLoader()
+                .getResourceAsStream(LiveMockServer.FIXTURES_ROOT + "jira-webhooks/" + file))
+        {
+            assertTrue(in != null, "fixture " + file);
+
+            return Buffer.buffer(in.readAllBytes());
+        }
+    }
+
+    @Test
+    void jiraIsWebhookCapableWithTheHubSignature()
+    {
+        WebhookCapable hooks = assertInstanceOf(WebhookCapable.class, new JiraConnector());
+
+        assertEquals("X-Hub-Signature", hooks.signatureHeader());
+    }
+
+    @Test
+    void webhookTypeIsTheJiraEventName() throws Exception
+    {
+        JiraConnector connector = new JiraConnector();
+
+        Map<String, String> types = Map.of("issue-updated.json", "jira:issue_updated", "worklog-created.json",
+                "worklog_created", "comment-created.json", "comment_created", "sprint-started.json", "sprint_started",
+                "issue-deleted.json", "jira:issue_deleted");
+
+        types.forEach((file, type) ->
+        {
+            try
+            {
+                assertEquals(type, connector.webhookEvent(new JsonObject(), webhook(file)).getString("type"), file);
+            }
+            catch (IOException e)
+            {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    @Test
+    void sameDeliveryGivesTheSameIdAndDifferentChangesDifferentIds() throws Exception
+    {
+        JiraConnector connector = new JiraConnector();
+
+        Set<String> ids = new HashSet<>();
+
+        for (String file : WEBHOOK_FIXTURES)
+        {
+            String first = connector.webhookEvent(new JsonObject(), webhook(file)).getString("eventId");
+
+            String retried = connector.webhookEvent(new JsonObject(), webhook(file)).getString("eventId");
+
+            assertEquals(first, retried, file + ": a retried delivery keeps its id");
+            assertTrue(first.matches("[0-9a-f]{64}"), file + ": the SHA-256 of the parts, in hex");
+
+            ids.add(first);
+        }
+
+        assertEquals(WEBHOOK_FIXTURES.size(), ids.size(), "five different changes, five ids");
+
+        // the same issue changed again (another changelog id) is another event
+        JsonObject again = new JsonObject(webhook("issue-updated.json"));
+
+        again.getJsonObject("changelog").put("id", "331002");
+
+        assertNotEquals(connector.webhookEvent(new JsonObject(), webhook("issue-updated.json")).getString("eventId"),
+                connector.webhookEvent(new JsonObject(), again.toBuffer()).getString("eventId"));
+
+        // the formatting of the body does not matter, only the parts of the id
+        assertEquals(connector.webhookEvent(new JsonObject(), webhook("worklog-created.json")).getString("eventId"),
+                connector.webhookEvent(new JsonObject(), new JsonObject(webhook("worklog-created.json")).toBuffer())
+                        .getString("eventId"));
+    }
+
+    @Test
+    void theIdentifierHeaderWinsWhenJiraSendsIt() throws Exception
+    {
+        JiraConnector connector = new JiraConnector();
+
+        JsonObject headers = new JsonObject().put("x-atlassian-webhook-identifier", "  wh-6f2c1a  ");
+
+        JsonObject event = connector.webhookEvent(headers, webhook("issue-updated.json"));
+
+        assertEquals("wh-6f2c1a", event.getString("eventId"));
+        assertEquals("jira:issue_updated", event.getString("type"));
+
+        assertEquals(connector.webhookEvent(new JsonObject(), webhook("issue-updated.json")).getString("eventId"),
+                connector.webhookEvent(new JsonObject().put("x-atlassian-webhook-identifier", " "),
+                        webhook("issue-updated.json")).getString("eventId"),
+                "a blank header falls back to the hash");
+    }
+
+    @Test
+    void aBodyThatIsNotAJiraEventIsRefused()
+    {
+        JiraConnector connector = new JiraConnector();
+
+        assertThrows(RuntimeException.class, () -> connector.webhookEvent(new JsonObject(), Buffer.buffer("not json")));
+        assertThrows(RuntimeException.class, () -> connector.webhookEvent(new JsonObject(), Buffer.buffer("[1, 2]")));
+        assertThrows(IllegalArgumentException.class,
+                () -> connector.webhookEvent(new JsonObject(), new JsonObject().put("timestamp", 1).toBuffer()));
     }
 }

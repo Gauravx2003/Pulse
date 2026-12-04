@@ -117,7 +117,7 @@ const ruleRows = computed(() => {
 
   return [
     { code: 'a', measure: 'Daily update compliance', how: 'Days with a status change, comment, worklog or linked commit on your tickets ÷ working days with a ticket In Progress', value: `${x.compliance}%`, target: `≥ ${t.compliance}% (5 at ≥ ${t.complianceTop}%)`, ok: x.compliance >= t.compliance },
-    { code: 'b', measure: 'Stale tickets', how: 'Assigned tickets with no recent update', value: String(x.stale), target: '0', ok: x.stale === 0 },
+    { code: 'b', measure: 'Stale tickets', how: 'In Progress or In Review tickets with no recent update (In QA and Waiting never count)', value: String(x.stale), target: '0', ok: x.stale === 0 },
     ...[
       {
         code: 'c',
@@ -159,7 +159,7 @@ const ruleRows = computed(() => {
         code: 'g',
         measure: 'Process adherence',
         known: known(x.process),
-        how: () => 'Definition of done, PR standard and stand-up attendance (the parts with data)',
+        how: () => 'Definition of done, TFS PR standard and stand-up attendance (the parts with data)',
         value: () => `${x.process}%`,
         target: `≥ ${t.process}%`,
         ok: () => x.process >= t.process,

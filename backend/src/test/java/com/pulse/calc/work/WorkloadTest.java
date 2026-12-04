@@ -472,6 +472,27 @@ class WorkloadTest
         assertFalse(Workload.inQa(qa.copy().put("status", "Done")), "a done issue is not in QA");
     }
 
+    /**
+     * Change culture-values-real-stack (spec "Discipline rule b and g inputs"): of 3 idle issues, 2 in QA and 1 In
+     * Progress past the stale threshold, Discipline rule b counts 1, as {@code work.disciplineInputs} counts the live
+     * issues flagged Stale.
+     */
+    @Test
+    void ruleBCountsOnlyTheIdleIssueStillWithTheDeveloper()
+    {
+        JsonObject qa = new JsonObject().put("key", "A-11").put("status", "In Progress").put("statusName", "In QA")
+                .put("startedOn", "2026-09-01").put("lastActivity", "2026-09-01T10:00");
+
+        List<JsonObject> idle = List.of(qa, qa.copy().put("key", "A-12"), qa.copy().put("key", "A-13").put("statusName", "In Progress"));
+
+        LocalDate today = LocalDate.parse("2026-09-28");
+
+        long stale = idle.stream().map(i -> i.copy().put("flags", Workload.flags(i, today, RULES, 50, WORKING)))
+                .filter(i -> Workload.hasFlag(i, "Stale")).count();
+
+        assertEquals(1, stale);
+    }
+
     @Test
     void anIssueWaitingOnTheCustomerIsNeverOverdueStaleNorCapacity()
     {

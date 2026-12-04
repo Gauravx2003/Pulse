@@ -115,21 +115,11 @@ public final class CoreFormulas implements FormulaModule
     {
         return quarter(ctx, params).compose(q ->
         {
-            Tuple t = Tuple.of(person(params), q);
-
-            Future<JsonArray> signals = ctx.sql().queryList("SELECT param_key AS key, raw_value AS raw, display_value AS display, "
-                    + "source_label AS \"sourceLabel\", is_simulated AS \"isSimulated\" FROM culture_signals "
-                    + "WHERE person_id = $1 AND quarter = $2", t);
-
             Future<Object> work = ctx.optional("work.cultureInputs", params);
             Future<Object> people = ctx.optional("people.cultureInputs", params);
 
-            return Future.all(signals, work, people).map(all ->
+            return Future.all(work, people).map(all ->
             {
-                JsonObject bySignal = new JsonObject();
-
-                signals.result().forEach(o -> bySignal.put(((JsonObject) o).getString("key"), o));
-
                 JsonObject inputs = new JsonObject();
 
                 if (work.result() instanceof JsonObject w)
@@ -148,7 +138,7 @@ public final class CoreFormulas implements FormulaModule
 
                 for (String value : CultureParameters.VALUES)
                 {
-                    out.add(CultureScore.valData(value, inputs, bySignal, rules));
+                    out.add(CultureScore.valData(value, inputs, rules));
                 }
 
                 return out;

@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,9 +33,7 @@ class CultureInputsPortTest
     private static final Map<String, String> PARAMS = Map.of(
             "Office and on-site presence", "office_presence",
             "Customer visit rating", "customer_visit_rating",
-            "Training rating", "training_rating",
-            "Kudos received", "kudos_received",
-            "Incidents and escalations handled", "incidents_handled");
+            "Training rating", "training_rating");
 
     private static TestApi api;
 
@@ -109,7 +108,133 @@ class CultureInputsPortTest
             }
         }
 
-        assertTrue(compared >= 5 * 6, "compared " + compared);
+        assertTrue(compared >= 3 * 6, "compared " + compared);
+    }
+
+    /** Change culture-values-real-stack, task 4.1: own 1:1 actions past due, open or closed late. */
+    @Test
+    void oneOnOneActionsClosedLateOrStillOpenPastDue() throws Exception
+    {
+        String person = api.queryOne("SELECT id::text AS id FROM people WHERE source = 'seed' AND user_id IS NOT NULL"
+                + " ORDER BY external_id LIMIT 1").getString("id");
+
+        api.exec("DELETE FROM one_on_ones WHERE person_id = '" + person + "' AND held_on BETWEEN '2026-07-01' AND '2026-09-30'");
+
+        assertFalse(inputs(person).containsKey("one_on_one_actions_overdue"), "no 1:1 held in the quarter: no data");
+
+        api.exec("INSERT INTO one_on_ones (person_id, manager_id, held_on) SELECT '" + person + "', id, '2026-08-03'"
+                + " FROM users WHERE id <> (SELECT user_id FROM people WHERE id = '" + person + "') LIMIT 1");
+
+        int before = late(person);
+
+        // on time; done late; open past due; open, not due yet; someone else's
+        action(person, "own", "2026-08-10", true, "2026-08-09");
+        action(person, "own", "2026-08-10", true, "2026-08-12");
+        action(person, "own", "2026-08-20", false, "2026-08-05");
+        action(person, "own", "2026-09-30", false, "2026-08-05");
+        action(person, "other", "2026-08-10", false, "2026-08-05");
+
+        assertEquals(before + 2, late(person));
+    }
+
+    /** Change culture-values-real-stack, task 4.2: Production bugs fixed, High support tickets resolved, escalations. */
+    @Test
+    void prodEscapesCountEachSourceOnce() throws Exception
+    {
+        String priya = seedPerson("ps");
+
+        int before = count(inputs(priya), "prod_escapes_handled");
+
+        api.exec("INSERT INTO bugs (key, title, severity, status, environment, fixed_by_id, reported_on, resolved_on, source, external_id)"
+                + " VALUES ('PROJ-31', 'Fixture', 'High', 'Resolved', 'Production', '" + priya + "', '2026-08-01', '2026-08-03', 'seed', 'PROJ-31'),"
+                + " ('PROJ-32', 'Fixture', 'High', 'Resolved', 'Staging', '" + priya + "', '2026-08-01', '2026-08-03', 'seed', 'PROJ-32')");
+
+        api.exec("INSERT INTO support_tickets (key, title, priority, person_id, status, opened_on, resolved_on, source, external_id)"
+                + " VALUES ('PROJ-33', 'Fixture', 'High', '" + priya + "', 'Resolved', '2026-08-01', '2026-08-02', 'jira', 'PROJ-33'),"
+                + " ('PROJ-34', 'Fixture', 'Low', '" + priya + "', 'Resolved', '2026-08-01', '2026-08-02', 'jira', 'PROJ-34')");
+
+        JsonObject sources = api.queryOne("SELECT (SELECT count(*) FROM bugs_current WHERE fixed_by_id = '" + priya + "'"
+                + " AND environment = 'Production' AND resolved_on BETWEEN '2026-07-01' AND '2026-09-30') AS bugs,"
+                + " (SELECT count(*) FROM support_tickets_current WHERE person_id = '" + priya + "' AND priority = 'High'"
+                + " AND resolved_on BETWEEN '2026-07-01' AND '2026-09-30') AS tickets,"
+                + " (SELECT count(*) FROM visits WHERE person_id = '" + priya + "' AND purpose = 'Escalation' AND reported_on IS NOT NULL"
+                + " AND from_on BETWEEN '2026-07-01' AND '2026-09-30') AS visits");
+
+        int after = count(inputs(priya), "prod_escapes_handled");
+
+        // the Staging bug and the Low ticket are left out; each counted row once
+        assertEquals(sources.getInteger("bugs") + sources.getInteger("tickets") + sources.getInteger("visits"), after, sources.encode());
+
+        assertTrue(after > before, "the Production bug and the High ticket count");
+    }
+
+    /** Change culture-values-real-stack, task 4.3: confirmed untracked and proactive-fix items; retired keys gone. */
+    @Test
+    void confirmedExtraMileImpactCountsOnlyConfirmedItems() throws Exception
+    {
+        String priya = seedPerson("ps");
+
+        JsonObject inputs = inputs(priya);
+
+        assertFalse(inputs.containsKey("kudos_received"), "kudos count in Cross-component work & kudos");
+
+        assertFalse(inputs.containsKey("incidents_handled"), "replaced by PROD escapes");
+
+        int before = count(inputs, "confirmed_extra_mile_impact");
+
+        extra(priya, "untracked", "confirmed");
+        extra(priya, "proactivefix", "confirmed");
+        extra(priya, "untracked", "pending");
+        extra(priya, "midsprint", "confirmed");
+
+        assertEquals(before + 2, count(inputs(priya), "confirmed_extra_mile_impact"));
+    }
+
+    private static String seedPerson(String key) throws Exception
+    {
+        return api.queryOne("SELECT id::text AS id FROM people WHERE source = 'seed' AND external_id = '" + key + "'").getString("id");
+    }
+
+    private static JsonObject inputs(String person) throws Exception
+    {
+        return (JsonObject) ResultGuard.unguard(TestApi.await(calc().get("people.cultureInputs",
+                new JsonObject().put("person", person).put("period", "q:2026-Q3"))));
+    }
+
+    /** A fresh service: the shared one caches results across the inserts of a test. */
+    private static CalcService calc()
+    {
+        return new CalcService(api.sql(), PulseClock.of(Clock.systemUTC(), "2026-09-28", false), FormulaRegistry.discover());
+    }
+
+    private static int late(String person) throws Exception
+    {
+        return count(inputs(person), "one_on_one_actions_overdue");
+    }
+
+    private static int count(JsonObject inputs, String key)
+    {
+        JsonObject p = inputs.getJsonObject(key);
+
+        return p == null || !(p.getValue("raw") instanceof Number n) ? 0 : n.intValue();
+    }
+
+    private static void action(String person, String owner, String due, boolean done, String updated) throws Exception
+    {
+        String ownerId = "own".equals(owner) ? "(SELECT user_id FROM people WHERE id = '" + person + "')"
+                : "(SELECT id FROM users WHERE id IS DISTINCT FROM (SELECT user_id FROM people WHERE id = '" + person + "') LIMIT 1)";
+
+        api.exec("INSERT INTO one_on_one_actions (one_on_one_id, person_id, text, owner_id, due_on, done, updated_at)"
+                + " SELECT o.id, '" + person + "', 'Fixture', " + ownerId + ", '" + due + "', " + done + ", '" + updated + " 12:00+05:30'"
+                + " FROM one_on_ones o WHERE o.person_id = '" + person + "' ORDER BY o.held_on DESC LIMIT 1");
+    }
+
+    private static void extra(String person, String kind, String state) throws Exception
+    {
+        api.exec("INSERT INTO extra_items (detection_key, person_id, kind, ref, title, requested_by, detection_note, evidence_source,"
+                + " occurred_on, is_done, state, decided_at) VALUES ('" + kind + ":" + state + ":" + java.util.UUID.randomUUID() + "', '"
+                + person + "', '" + kind + "', 'PROJ-40', 'Fixture', 'Self-initiated', 'Fixture', 'Jira', '2026-08-04', true, '" + state
+                + "', " + ("pending".equals(state) ? "NULL" : "now()") + ")");
     }
 
     @Test

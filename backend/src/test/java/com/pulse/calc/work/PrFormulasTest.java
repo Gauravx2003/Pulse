@@ -122,6 +122,14 @@ class PrFormulasTest
 
                 port.remove("period");
 
+                // change culture-values-real-stack: the TFS culture fields are not in the prototype
+                port.remove("turnaround");
+
+                for (String key : List.of("builds", "kinds", "repos", "noWorkItem", "automation", "tests"))
+                {
+                    assertTrue(port.remove(key) != null, id + " " + period[0] + ": " + key);
+                }
+
                 port.put("mine", numbers(port.getJsonArray("mine")));
 
                 port.put("rv", numbers(port.getJsonArray("rv")));
@@ -135,6 +143,48 @@ class PrFormulasTest
         }
 
         assertTrue(compared > 100, "every person and period: " + compared);
+    }
+
+    /**
+     * Change culture-values-real-stack, task 1.2: the demo PRs give the TFS culture parameters something to score: a build
+     * result, a review decision time, a title type and a repository.
+     */
+    @Test
+    void theDemoPrsFeedTheTfsCultureFields() throws Exception
+    {
+        int builds = 0;
+
+        int turnaround = 0;
+
+        int kinds = 0;
+
+        int repos = 0;
+
+        for (String id : PEOPLE.values())
+        {
+            JsonObject stats = (JsonObject) await(calc.get(PrFormulas.PERSON,
+                    new JsonObject().put("person", id).put("period", "all")));
+
+            builds += stats.getJsonObject("builds").getInteger("judged");
+
+            JsonObject judged = stats.getJsonObject("builds");
+
+            assertTrue(judged.getInteger("clean") <= judged.getInteger("judged"), judged.encode());
+
+            turnaround += stats.getValue("turnaround") instanceof Number n && n.doubleValue() >= 0 ? 1 : 0;
+
+            kinds += stats.getJsonObject("kinds").size();
+
+            repos += stats.getJsonArray("repos").size();
+        }
+
+        assertTrue(builds > 0, "PRs with a build result");
+
+        assertTrue(turnaround > 0, "reviewers with a decision time");
+
+        assertTrue(kinds > 0, "merged PRs with a title type");
+
+        assertTrue(repos > 0, "repositories of merged PRs");
     }
 
     @Test

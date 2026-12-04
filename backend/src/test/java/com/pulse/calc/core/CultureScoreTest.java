@@ -7,12 +7,10 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -20,33 +18,24 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Task 4.4: culture value scores against the spec and against the oracle {@code valData},
- * {@code valueBonus} and the later {@code cult} (app.js ~2202, ~445, ~2251), for every seeded person.
+ * Culture value scores (task 4.4; change culture-values-real-stack, tasks 5.1 and 5.2): the parameter table of
+ * {@link CultureParameters}, the band scores, the zero rules, "Source not connected", the extra-mile bonus against the
+ * oracle {@code valueBonus} (app.js ~445) and the value score from its parts.
  *
- * <p>Fixture: the 12 simulated parameters come from the seeded {@code seed/extracted/culture_signals.json}
- * (what S120 loads into {@code culture_signals}); the 23 measured parameters, the extra-mile points and
- * the Discipline score come from the prototype, until their own ports (Tracks 2 and 3, tasks 4.5–4.7)
- * and CalcService (task 4.10) supply them from the seeded tables.
+ * <p>The data parameters are no longer the prototype's: since change culture-values-real-stack they are measured from
+ * Jira, TFS and Pulse only, so {@code valData} and {@code cult} are checked against the spec, not the oracle.
  */
 class CultureScoreTest
 {
-    /** The prototype's valData in the shape of the port's payload. */
-    private static final String VALDATA = "(function(id,v){var r=valData(person(id),v);return {score:r.score,weight:r.w,"
-            + "parameters:r.params.map(function(x){return {name:x.name,source:x.src,how:x.how,"
-            + "raw:x.raw===undefined?null:x.raw,display:x.disp,bands:x.th,higherIsBetter:x.hib,weight:x.w,unit:x.u,"
-            + "score:x.score,notApplicable:!!x.na}})}})";
-
-    private static final Pattern OF = Pattern.compile("(?:% of | of | in )(\\d+)");
-
-    private static final Pattern HIGH = Pattern.compile("\\((\\d+) high\\)");
+    /** Tools the company does not use: no source label may name one. */
+    private static final List<String> RETIRED = List.of("confluence", "pagerduty", "slack", "github", "idea board",
+            "code attribution", "blame", "onboarding checklist", "reported with the tool");
 
     private static Oracle oracle;
 
     private static JsonArray ids;
 
     private static JsonObject rules;
-
-    private static final Map<String, JsonObject> SIGNALS = new HashMap<>();
 
     @BeforeAll
     static void start() throws Exception
@@ -63,20 +52,6 @@ class CultureScoreTest
                 .put("bonusCap", r.getValue("bonusCap"))
                 .put("staleDays", r.getValue("staleDays"))
                 .put("officeDays", r.getJsonObject("att").getValue("officeDays"));
-
-        JsonArray rows = new JsonArray(Files.readString(Path.of("..", "seed", "extracted", "culture_signals.json")));
-
-        for (Object o : rows)
-        {
-            JsonObject row = (JsonObject) o;
-
-            SIGNALS.computeIfAbsent(row.getString("person"), k -> new JsonObject())
-                    .put(row.getString("param_key"), new JsonObject()
-                            .put("raw", row.getValue("raw_value"))
-                            .put("display", row.getString("display_value"))
-                            .put("sourceLabel", row.getString("source_label"))
-                            .put("isSimulated", row.getBoolean("is_simulated")));
-        }
     }
 
     @AfterAll
@@ -85,44 +60,218 @@ class CultureScoreTest
         oracle.close();
     }
 
-    // ------------------------------------------------------------------ oracle
+    // ------------------------------------------------------------------ the parameter table
 
     @Test
-    void valDataMatchesTheOracleForEveryPersonAndValue()
+    void weightsTotalOneHundredPerValueAndKeysAreUnique()
     {
-        for (Object o : ids)
+        Set<String> keys = new HashSet<>();
+
+        for (String value : CultureParameters.VALUES)
         {
-            String id = (String) o;
+            JsonArray defs = CultureParameters.of(value);
 
-            for (String value : CultureParameters.VALUES)
+            if (CultureParameters.MORAL_AND_ETHICS.equals(value) || CultureParameters.DISCIPLINE.equals(value))
             {
-                JsonObject inputs = inputs(id, value);
+                assertTrue(defs.isEmpty(), value + " has no data parameters");
 
-                oracle.compare(VALDATA, Oracle.args(id, value), 2, in ->
+                continue;
+            }
+
+            int total = defs.stream().mapToInt(d -> ((JsonObject) d).getInteger("weight")).sum();
+
+            assertEquals(100, total, value);
+
+            defs.forEach(d -> assertTrue(keys.add(((JsonObject) d).getString("key")), "unique key " + d));
+        }
+
+        assertEquals(32, keys.size(), "the parameters of design.md §2");
+    }
+
+    @Test
+    void sourcesNameOnlyJiraTfsAndPulse()
+    {
+        for (String value : CultureParameters.VALUES)
+        {
+            for (Object d : CultureParameters.of(value))
+            {
+                JsonObject def = (JsonObject) d;
+
+                String text = (def.getString("source") + " " + def.getString("how")).toLowerCase(Locale.ROOT);
+
+                for (String tool : RETIRED)
                 {
-                    JsonObject port = CultureScore.valData(value, inputs, SIGNALS.get(id), rules);
+                    assertFalse(text.contains(tool), def.getString("key") + " names " + tool + ": " + text);
+                }
 
-                    JsonArray params = new JsonArray();
+                assertFalse("signal".equals(def.getString("format")), def.getString("key") + " is measured, not seeded");
 
-                    for (Object p : port.getJsonArray("parameters"))
-                    {
-                        JsonObject x = (JsonObject) p;
+                String source = def.getString("source");
 
-                        params.add(new JsonObject()
-                                .put("name", x.getValue("name")).put("source", x.getValue("source"))
-                                .put("how", x.getValue("how")).put("raw", x.getValue("raw"))
-                                .put("display", x.getValue("display")).put("bands", x.getValue("bands"))
-                                .put("higherIsBetter", x.getValue("higherIsBetter")).put("weight", x.getValue("weight"))
-                                .put("unit", x.getValue("unit")).put("score", x.getValue("score"))
-                                .put("notApplicable", x.getValue("notApplicable")));
-                    }
-
-                    return new JsonObject().put("score", port.getValue("score")).put("weight", port.getValue("weight"))
-                            .put("parameters", params);
-                });
+                assertTrue(source.startsWith("Jira") || source.startsWith("TFS") || source.startsWith("Pulse")
+                        || source.startsWith("Attendance") || source.startsWith("Weekly pulse"), def.getString("key") + ": " + source);
             }
         }
     }
+
+    @Test
+    void decisionMakingHasItsThreeMeasuredParameters()
+    {
+        assertEquals(List.of("Blocker & clarification resolution time", "PR review turnaround time", "Scope & estimate stability"),
+                CultureParameters.of("Decision Making").stream().map(d -> ((JsonObject) d).getString("name")).toList());
+    }
+
+    // ------------------------------------------------------------------ scoring
+
+    @Test
+    void selfPickedBugFixesAtZeroScoresOne()
+    {
+        JsonObject value = CultureScore.valData("Problem Solving", new JsonObject()
+                .put("others_bugs_fixed_proactively", new JsonObject().put("raw", 0)), rules);
+
+        JsonObject picked = parameter(value, "others_bugs_fixed_proactively");
+
+        assertFalse(picked.getBoolean("notApplicable"), "0 counts in Problem Solving");
+        assertEquals(1, picked.getInteger("score"));
+        assertEquals("0", picked.getString("display"));
+        assertEquals(1.0, value.getDouble("score"), 0.0);
+    }
+
+    @Test
+    void aZeroCountWithNoOpportunityIsLeftOut()
+    {
+        JsonObject value = CultureScore.valData("Risk Appetite", new JsonObject()
+                .put("spikes_pocs_delivered", new JsonObject().put("raw", 0))
+                .put("early_risks_raised", new JsonObject().put("raw", 3)), rules);
+
+        JsonObject spikes = parameter(value, "spikes_pocs_delivered");
+
+        assertTrue(spikes.getBoolean("notApplicable"));
+        assertEquals("0 — no opportunity", spikes.getString("display"));
+        assertEquals(30, value.getInteger("weight"), "only Early risks applies");
+        assertEquals(4.0, value.getDouble("score"), 0.0);
+    }
+
+    @Test
+    void aTfsParameterWithoutItsSourceIsLeftOutAndMarked()
+    {
+        JsonObject value = CultureScore.valData("Decision Making", new JsonObject()
+                .put("blocker_resolution_days", new JsonObject().put("raw", 1.5))
+                .put("pr_review_turnaround_hours", new JsonObject().putNull("raw").put("note", CultureScore.SOURCE_NOT_CONNECTED))
+                .put("scope_estimate_churn", new JsonObject().put("raw", 15)), rules);
+
+        JsonObject turnaround = parameter(value, "pr_review_turnaround_hours");
+
+        assertTrue(turnaround.getBoolean("notApplicable"));
+        assertTrue(turnaround.getBoolean("sourceMissing"));
+        assertEquals("Source not connected", turnaround.getString("display"));
+        assertNull(turnaround.getValue("score"), "never a 0 or a band 1");
+
+        // blockers 1.5 d → 4 (≤ 2), churn 15% → 4 (≤ 20): weights 40 and 25 re-normalized
+        assertEquals(65, value.getInteger("weight"));
+        assertEquals(4.0, value.getDouble("score"), 0.0);
+        assertFalse(parameter(value, "blocker_resolution_days").getBoolean("sourceMissing"));
+    }
+
+    @Test
+    void reviewTurnaroundIsLowerIsBetterInHours()
+    {
+        JsonObject value = CultureScore.valData("Decision Making", new JsonObject()
+                .put("pr_review_turnaround_hours", new JsonObject().put("raw", 10)), rules);
+
+        JsonObject turnaround = parameter(value, "pr_review_turnaround_hours");
+
+        assertEquals(4, turnaround.getInteger("score"), "10 h is within ≤ 12 h");
+        assertEquals("10 h", turnaround.getString("display"));
+    }
+
+    @Test
+    void moralAndEthicsUsesOnlyThe360Rating()
+    {
+        JsonObject detail = CultureScore.detail(CultureParameters.MORAL_AND_ETHICS, 4.8, new JsonObject(),
+                CultureScore.valData("Outcome Ownership", new JsonObject(), rules), 0.1, 3, new JsonArray(), rules);
+
+        assertEquals(0, detail.getJsonObject("parts").getInteger("dataShare"));
+        assertNull(detail.getJsonObject("parts").getValue("dataScore"));
+        assertEquals(4.9, detail.getDouble("score"), 0.0);
+        assertTrue(CultureScore.valData(CultureParameters.MORAL_AND_ETHICS, null, rules).getJsonArray("parameters").isEmpty());
+    }
+
+    @Test
+    void resilienceRenormalisesWithoutEscapes()
+    {
+        JsonObject inputs = new JsonObject()
+                .put("delivery_overloaded_sprints", new JsonObject().put("raw", 90).put("of", 2)) // 5 × 40
+                .put("prod_escapes_handled", new JsonObject().put("raw", 0))                     // 0 = no opportunity
+                .put("mood_heavy_weeks", new JsonObject().put("raw", 3.2));                      // 3 × 25
+
+        JsonObject r = CultureScore.valData("Resilience", inputs, rules);
+
+        assertTrue(parameter(r, "prod_escapes_handled").getBoolean("notApplicable"));
+        assertEquals(65, r.getInteger("weight"));
+        assertEquals(Num.round((5 * 40 + 3 * 25) / 65.0, 2), r.getDouble("score"), 0.0);
+        assertEquals("90% in 2 sprints", parameter(r, "delivery_overloaded_sprints").getString("display"));
+
+        JsonObject none = CultureScore.valData("Resilience", new JsonObject(), rules);
+
+        assertNull(none.getValue("score"));
+        assertEquals("—", parameter(none, "mood_heavy_weeks").getString("display"));
+    }
+
+    @Test
+    void detailPayloadReproducesTheScoreFromItsOwnInputs()
+    {
+        for (String value : CultureParameters.VALUES)
+        {
+            JsonObject inputs = new JsonObject();
+
+            int n = 0;
+
+            for (Object d : CultureParameters.of(value))
+            {
+                JsonObject def = (JsonObject) d;
+
+                // a spread of raw values across the bands
+                inputs.put(def.getString("key"), new JsonObject().put("raw", def.getJsonArray("bands").getValue(n++ % 4)).put("of", 3));
+            }
+
+            JsonObject data = CultureScore.valData(value, inputs, rules);
+
+            JsonObject detail = CultureScore.detail(value, 3.6, new JsonObject(), data, 0.1, 3.4, new JsonArray(), rules);
+
+            JsonObject parts = detail.getJsonObject("parts");
+
+            double expected = CultureParameters.DISCIPLINE.equals(value) ? parts.getDouble("discipline")
+                    : Math.min(5, Num.fixed(parts.getDouble("rating360") * (1 - parts.getDouble("dataShare") / 100)
+                            + (parts.getValue("dataScore") == null ? 0 : parts.getDouble("dataScore")) * parts.getDouble("dataShare") / 100
+                            + parts.getDouble("bonus"), 2));
+
+            assertEquals(expected, detail.getDouble("score"), 0.0, value + " from its parts");
+
+            double w = 0;
+
+            double s = 0;
+
+            for (Object p : data.getJsonArray("parameters"))
+            {
+                JsonObject x = (JsonObject) p;
+
+                if (!x.getBoolean("notApplicable"))
+                {
+                    w += x.getInteger("weight");
+
+                    s += x.getInteger("score") * x.getInteger("weight");
+                }
+            }
+
+            if (w > 0)
+            {
+                assertEquals(data.getDouble("score"), Num.round(s / w, 2), 0.0, value + " data score");
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ bonus
 
     @Test
     void valueBonusMatchesTheOracleForEveryPerson()
@@ -131,204 +280,12 @@ class CultureScoreTest
         {
             String id = (String) o;
 
-            JsonArray items = extraItems(id);
+            JsonArray items = (JsonArray) oracle.eval("EXTRA.filter(function(x){return x.pid === '" + id + "'}).map(function(x){"
+                    + "return {state: x.state, points: itemPts(x), values: x.values}})");
 
             oracle.compare("valueBonus", Oracle.args(Oracle.js("person('" + id + "')")), 2,
                     in -> CultureScore.valueBonus(items, rules));
         }
-    }
-
-    @Test
-    void cultMatchesTheOracleExactlyForEveryPerson()
-    {
-        for (Object o : ids)
-        {
-            String id = (String) o;
-
-            JsonArray port = cult(id);
-
-            oracle.compare("cult", Oracle.args(Oracle.js("person('" + id + "')")), 2, in -> port);
-
-            JsonArray expected = (JsonArray) oracle.call("cult", Oracle.js("person('" + id + "')"));
-
-            for (int i = 0; i < 11; i++)
-            {
-                assertEquals(((Number) expected.getValue(i)).doubleValue(), port.getDouble(i), 0.0,
-                        id + " " + CultureParameters.VALUES.get(i));
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ payload
-
-    @Test
-    void detailPayloadReproducesTheScoreFromItsOwnInputs()
-    {
-        for (Object o : ids)
-        {
-            String id = (String) o;
-
-            JsonArray scores = cult(id);
-
-            JsonArray ratings = (JsonArray) oracle.eval("person('" + id + "').culture");
-
-            JsonObject raters = (JsonObject) oracle.eval("person('" + id + "').raters || {}");
-
-            JsonArray bonus = CultureScore.valueBonus(extraItems(id), rules);
-
-            double discipline = discipline(id);
-
-            for (int i = 0; i < 11; i++)
-            {
-                String value = CultureParameters.VALUES.get(i);
-
-                JsonObject groups = new JsonObject();
-
-                int k = i;
-
-                raters.forEach(e ->
-                {
-                    JsonArray g = (JsonArray) e.getValue();
-
-                    if (k < g.size())
-                    {
-                        groups.put(e.getKey(), g.getValue(k));
-                    }
-                });
-
-                JsonArray items = new JsonArray();
-
-                extraItems(id).stream().map(JsonObject.class::cast)
-                        .filter(x -> "confirmed".equals(x.getString("state")) && x.getJsonArray("values").contains(value))
-                        .forEach(items::add);
-
-                JsonObject detail = CultureScore.detail(value, ratings.getDouble(i), groups,
-                        CultureScore.valData(value, inputs(id, value), SIGNALS.get(id), rules),
-                        bonus.getDouble(i), discipline, items, rules);
-
-                assertEquals(scores.getDouble(i), detail.getDouble("score"), 0.0, id + " " + value);
-
-                JsonObject parts = detail.getJsonObject("parts");
-
-                double fromParts;
-
-                if (CultureParameters.DISCIPLINE.equals(value))
-                {
-                    fromParts = parts.getDouble("discipline");
-                }
-                else
-                {
-                    double share = parts.getDouble("dataShare") / 100;
-
-                    double data = parts.getValue("dataScore") == null ? 0 : parts.getDouble("dataScore");
-
-                    fromParts = Math.min(5, Num.fixed(parts.getDouble("rating360") * (1 - share) + data * share
-                            + parts.getDouble("bonus"), 2));
-                }
-
-                assertEquals(detail.getDouble("score"), fromParts, 0.0, id + " " + value + " from its parts");
-
-                // Each parameter's score is its band score, and the data score is their weighted average.
-                if (parts.getValue("dataScore") != null)
-                {
-                    double w = 0;
-                    double s = 0;
-
-                    for (Object p : detail.getJsonArray("parameters"))
-                    {
-                        JsonObject x = (JsonObject) p;
-
-                        if (!x.getBoolean("notApplicable"))
-                        {
-                            assertEquals(CultureScore.bandScore(x.getDouble("raw"), x.getJsonArray("bands"),
-                                    x.getBoolean("higherIsBetter")), x.getInteger("score"));
-
-                            w += x.getInteger("weight");
-                            s += x.getInteger("score") * x.getInteger("weight");
-                        }
-                    }
-
-                    assertEquals(parts.getDouble("dataScore"), Num.round(s / w, 2), 0.0, id + " " + value + " data score");
-                }
-            }
-        }
-    }
-
-    @Test
-    void theTwelveReportedParametersShowTheirSourceLabelAndAreSimulated()
-    {
-        assertEquals(12, CultureParameters.signalKeys().size());
-
-        for (Object o : ids)
-        {
-            String id = (String) o;
-
-            int seen = 0;
-
-            for (String value : CultureParameters.VALUES)
-            {
-                for (Object p : CultureScore.valData(value, inputs(id, value), SIGNALS.get(id), rules).getJsonArray("parameters"))
-                {
-                    JsonObject x = (JsonObject) p;
-
-                    if (CultureParameters.signalKeys().contains(x.getString("key")))
-                    {
-                        seen++;
-
-                        assertTrue(x.getBoolean("isSimulated"), id + " " + x.getString("key"));
-                        assertEquals(SIGNALS.get(id).getJsonObject(x.getString("key")).getString("sourceLabel"),
-                                x.getString("sourceLabel"));
-                    }
-                    else
-                    {
-                        assertFalse(x.getBoolean("isSimulated"), id + " " + x.getString("key"));
-                        assertEquals(x.getString("source"), x.getString("sourceLabel"));
-                    }
-                }
-            }
-
-            assertEquals(12, seen, id);
-        }
-    }
-
-    // ------------------------------------------------------------------ rules
-
-    @Test
-    void moralAndEthicsUsesOnlyThe360Rating()
-    {
-        JsonObject detail = CultureScore.detail(CultureParameters.MORAL_AND_ETHICS, 4.8, new JsonObject(),
-                CultureScore.valData("Outcome Ownership", new JsonObject(), new JsonObject(), rules), 0.1, 3,
-                new JsonArray(), rules);
-
-        assertEquals(0, detail.getJsonObject("parts").getInteger("dataShare"));
-        assertNull(detail.getJsonObject("parts").getValue("dataScore"));
-        assertEquals(4.9, detail.getDouble("score"), 0.0);
-        assertTrue(CultureScore.valData(CultureParameters.MORAL_AND_ETHICS, null, null, rules).getJsonArray("parameters").isEmpty());
-    }
-
-    @Test
-    void noOpportunityParametersAreLeftOutAndWeightsRenormalised()
-    {
-        JsonObject inputs = new JsonObject()
-                .put("incidents_handled", new JsonObject().put("raw", 0))                       // 0 = no opportunity
-                .put("delivery_overloaded_sprints", new JsonObject().put("raw", 90).put("of", 2)) // 5 × 40
-                .put("mood_heavy_weeks", new JsonObject().put("raw", 3.2));                    // 3 × 25
-
-        JsonObject r = CultureScore.valData("Resilience", inputs, null, rules);
-
-        JsonObject incidents = r.getJsonArray("parameters").getJsonObject(0);
-
-        assertTrue(incidents.getBoolean("notApplicable"));
-        assertNull(incidents.getValue("score"));
-        assertEquals("0 — no opportunity", incidents.getString("display"));
-        assertEquals(65, r.getInteger("weight"));
-        assertEquals(Num.round((5 * 40 + 3 * 25) / 65.0, 2), r.getDouble("score"), 0.0);
-        assertEquals("90% in 2 sprints", r.getJsonArray("parameters").getJsonObject(1).getString("display"));
-
-        JsonObject none = CultureScore.valData("Resilience", new JsonObject(), null, rules);
-
-        assertNull(none.getValue("score"));
-        assertEquals("—", none.getJsonArray("parameters").getJsonObject(1).getString("display"));
     }
 
     @Test
@@ -377,81 +334,9 @@ class CultureScoreTest
         assertEquals(1, CultureScore.bandScore(5, lower, false));
     }
 
-    // ------------------------------------------------------------------ fixture
-
-    /** The port's culture scores for a person, built from the fixture. */
-    private static JsonArray cult(String id)
+    private static JsonObject parameter(JsonObject value, String key)
     {
-        JsonArray ratings = (JsonArray) oracle.eval("person('" + id + "').culture");
-
-        JsonArray data = new JsonArray();
-
-        for (String value : CultureParameters.VALUES)
-        {
-            data.add(CultureScore.valData(value, inputs(id, value), SIGNALS.get(id), rules).getValue("score"));
-        }
-
-        return CultureScore.cult(ratings, data, CultureScore.valueBonus(extraItems(id), rules), discipline(id), rules);
-    }
-
-    /**
-     * The measured inputs of a value, from the prototype's own computation: {@code raw} plus the
-     * "of N" and "N high" counts shown in its display text.
-     */
-    private static JsonObject inputs(String id, String value)
-    {
-        JsonArray params = (JsonArray) oracle.eval("valData(person('" + id + "'), '" + value.replace("'", "\\'")
-                + "').params.map(function(x){return {name: x.name, raw: x.raw === undefined ? null : x.raw, disp: x.disp}})");
-
-        JsonObject out = new JsonObject();
-
-        JsonArray defs = CultureParameters.of(value);
-
-        for (int i = 0; i < params.size(); i++)
-        {
-            JsonObject p = params.getJsonObject(i);
-
-            JsonObject def = defs.getJsonObject(i);
-
-            assertEquals(def.getString("name"), p.getString("name"), "parameter order of " + value);
-
-            if ("signal".equals(def.getString("format")))
-            {
-                continue;
-            }
-
-            JsonObject in = new JsonObject().put("raw", p.getValue("raw"));
-
-            Matcher of = OF.matcher(p.getString("disp"));
-
-            if (of.find())
-            {
-                in.put("of", Integer.parseInt(of.group(1)));
-            }
-
-            Matcher high = HIGH.matcher(p.getString("disp"));
-
-            if (high.find())
-            {
-                in.put("high", Integer.parseInt(high.group(1)));
-            }
-
-            out.put(def.getString("key"), in);
-        }
-
-        return out;
-    }
-
-    /** The person's extra-mile items with their points (calc/work's itemPts, from the prototype for now). */
-    private static JsonArray extraItems(String id)
-    {
-        return (JsonArray) oracle.eval("EXTRA.filter(function(x){return x.pid === '" + id + "'}).map(function(x){"
-                + "return {state: x.state, points: itemPts(x), values: x.values, ref: x.ref, title: x.title, kind: x.kind}})");
-    }
-
-    /** The Discipline score (task 4.5), from the prototype for now. */
-    private static double discipline(String id)
-    {
-        return ((Number) oracle.eval("discScore(person('" + id + "')).score")).doubleValue();
+        return value.getJsonArray("parameters").stream().map(JsonObject.class::cast)
+                .filter(p -> key.equals(p.getString("key"))).findFirst().orElseThrow();
     }
 }

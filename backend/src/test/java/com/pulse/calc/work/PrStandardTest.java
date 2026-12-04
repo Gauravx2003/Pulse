@@ -61,6 +61,43 @@ class PrStandardTest
     }
 
     @Test
+    void titleTypeAndTheTfsCultureFields()
+    {
+        assertEquals("refactor", PrStandard.titleType("PROJ-1 refactor(alarms): split the rule loader"));
+        assertEquals("perf", PrStandard.titleType("perf: cache the tenant map"));
+        assertEquals("ci", PrStandard.titleType("PROJ-2 CI(build): run tests on merge"));
+        assertNull(PrStandard.titleType("fixed stuff."));
+
+        JsonObject reviewer = new JsonObject().put("reviewerId", "b").put("vote", "Approved")
+                .put("reviewedEpoch", 1_000L + 3 * 3600).put("comments", new JsonArray());
+
+        JsonObject merged = new JsonObject().put("id", "1").put("authorId", "a").put("status", "Completed").put("repo", "core")
+                .put("title", "PROJ-1 refactor(x): split the loader").put("workItemKey", "PROJ-1").put("buildPassed", false)
+                .put("openedAt", "2026-09-01").put("openedEpoch", 1_000L).put("linesChanged", 80)
+                .put("reviews", new JsonArray().add(reviewer));
+
+        JsonObject tool = new JsonObject().put("id", "2").put("authorId", "a").put("status", "Completed").put("repo", "scripts")
+                .put("title", "chore: add a deploy script").put("buildPassed", true)
+                .put("openedAt", "2026-09-02").put("linesChanged", 40).put("reviews", new JsonArray());
+
+        LocalDate from = LocalDate.parse("2026-09-01");
+
+        LocalDate to = LocalDate.parse("2026-09-30");
+
+        JsonObject author = PrStandard.person("a", List.of(merged, tool), from, to, new JsonObject());
+
+        assertEquals(new JsonObject().put("judged", 2).put("clean", 1), author.getJsonObject("builds"));
+        assertEquals(new JsonObject().put("refactor", 1).put("chore", 1), author.getJsonObject("kinds"));
+        assertEquals(new JsonArray().add("core").add("scripts"), author.getJsonArray("repos"));
+        assertEquals(1, author.getInteger("noWorkItem"));
+        assertEquals(1, author.getInteger("automation"), "the chore with no work item, once");
+        assertEquals(0, author.getInteger("tests"));
+        assertNull(author.getValue("turnaround"), "the author reviewed nothing");
+
+        assertEquals(3.0, PrStandard.person("b", List.of(merged, tool), from, to, new JsonObject()).getDouble("turnaround"));
+    }
+
+    @Test
     void anOpenPrWithoutABuildIsPendingAndLeftOutOfTheScore()
     {
         JsonObject pr = new JsonObject().put("id", "#1").put("status", "Active").put("title", "PLAT-1 fix(x): handle empty tenants")
@@ -198,6 +235,9 @@ class PrStandardTest
                         + "cm:s.cm,std:s.std,stdPct:s.stdPct,stamps:s.stamps,firstRev:s.firstRev}})(prStats('" + id + "'," + period[0] + "))");
 
                 JsonObject port = PrStandard.person((String) id, prs, date(period[1]), date(period[2]), rules);
+
+                // change culture-values-real-stack: the TFS culture fields are not in the prototype
+                List.of("turnaround", "builds", "kinds", "repos", "noWorkItem", "automation", "tests").forEach(port::remove);
 
                 assertSame(id + " " + period[0], prototype, port);
 

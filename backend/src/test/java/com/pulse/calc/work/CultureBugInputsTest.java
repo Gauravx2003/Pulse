@@ -11,8 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The bug and support culture parameters (change bugs-support-live-redesign, spec culture/culture-values):
- * "Outcome Ownership without attribution", "Live bug fixes" and "No self-picked fix", from {@code work.bugStats}
+ * The bug and support culture parameters (change bugs-support-live-redesign, spec culture/culture-values; change
+ * culture-values-real-stack): "Live bug fixes", "No self-picked fix" and no bug data, from {@code work.bugStats}
  * figures through {@link WorkCultureFormulas#bugInputs} and {@link CultureScore#valData}.
  */
 class CultureBugInputsTest
@@ -20,54 +20,32 @@ class CultureBugInputsTest
     private static final JsonObject RULES = RuleCatalogue.defaults();
 
     @Test
-    void outcomeOwnershipWithoutAttribution()
+    void noBugDataAtAllIsSourceNotConnected()
     {
-        JsonObject inputs = inputs(stats(0, 0, 0, 0))
-                .put("commitment_met", new JsonObject().put("raw", 90))
-                .put("issues_carried_over", new JsonObject().put("raw", 1))
-                .put("customer_visit_rating", new JsonObject().put("raw", 4.5));
-
-        JsonObject signals = new JsonObject().put("manager_follow_ups", new JsonObject().put("raw", 1).put("display", "1"));
-
-        JsonObject value = CultureScore.valData("Outcome Ownership", inputs, signals, RULES);
-
-        JsonObject own = parameter(value, "open_bugs_own_code");
-
-        assertTrue(own.getBoolean("notApplicable"));
-        assertEquals(WorkCultureFormulas.NO_CODE_ATTRIBUTION, own.getString("note"));
-        assertNull(own.getValue("score"));
-
-        // the other four re-normalize to 100%: 35 + 20 + 10 + 15 = 80 of weight, scored 4, 4, 4, 4
-        assertEquals(80, value.getInteger("weight"));
-        assertEquals(4.0, value.getDouble("score"), 1e-9);
-    }
-
-    @Test
-    void ownCodeIsNeverMeasuredEvenWithOpenBugs()
-    {
-        JsonObject inputs = inputs(stats(10, 1, 0, 0).put("open", 5).put("high", 2));
-
-        assertNull(inputs.getJsonObject("open_bugs_own_code").getValue("raw"), "5 open bugs assigned, still not measured");
-        assertEquals(WorkCultureFormulas.NO_CODE_ATTRIBUTION, inputs.getJsonObject("open_bugs_own_code").getString("note"));
-
         JsonObject none = new JsonObject();
 
         WorkCultureFormulas.bugInputs(none, null);
 
-        assertEquals(WorkCultureFormulas.NO_CODE_ATTRIBUTION, none.getJsonObject("open_bugs_own_code").getString("note"),
-                "also with no bug data at all");
+        for (String key : new String[] {"bugs_fixed_without_reopening", "others_bugs_fixed_proactively", "support_tickets_resolved"})
+        {
+            assertNull(none.getJsonObject(key).getValue("raw"), key);
+            assertEquals(WorkCultureFormulas.SOURCE, none.getJsonObject(key).getString("note"), key);
+        }
+
+        // change culture-values-real-stack: "Open bugs traced to own code" is retired, so it is never an input
+        assertFalse(inputs(stats(10, 1, 0, 0)).containsKey("open_bugs_own_code"));
     }
 
     @Test
     void liveBugFixes()
     {
-        JsonObject value = CultureScore.valData("Problem Solving", inputs(stats(10, 1, 2, 3)), null, RULES);
+        JsonObject value = CultureScore.valData("Problem Solving", inputs(stats(10, 1, 2, 3)), RULES);
 
         JsonObject reopen = parameter(value, "bugs_fixed_without_reopening");
 
         assertEquals(90, reopen.getInteger("raw"));
         assertEquals("90% of 10", reopen.getString("display"));
-        assertEquals("Jira · quarter", reopen.getString("source"));
+        assertEquals("Jira Bugs · quarter", reopen.getString("source"));
 
         JsonObject picked = parameter(value, "others_bugs_fixed_proactively");
 
@@ -80,15 +58,17 @@ class CultureBugInputsTest
     @Test
     void noSelfPickedFix()
     {
-        JsonObject value = CultureScore.valData("Problem Solving", inputs(stats(10, 0, 0, 0)), null, RULES);
+        JsonObject value = CultureScore.valData("Problem Solving", inputs(stats(10, 0, 0, 0)), RULES);
 
         JsonObject picked = parameter(value, "others_bugs_fixed_proactively");
 
-        assertTrue(picked.getBoolean("notApplicable"), "not applicable at zero");
-        assertEquals("0 — no opportunity", picked.getString("display"));
+        // change culture-values-real-stack: none scores 1 and counts, instead of "no opportunity"
+        assertFalse(picked.getBoolean("notApplicable"), "applies at zero");
+        assertEquals(1, picked.getInteger("score"));
+        assertEquals("0", picked.getString("display"));
 
-        // only "Bugs fixed without reopening" applies: Root-cause analyses (a signal) and support tickets (0) do not
-        assertEquals(35, value.getInteger("weight"));
+        // "Bugs fixed without reopening" (40) and self-picked (30) apply; support tickets at 0 do not
+        assertEquals(70, value.getInteger("weight"));
         assertFalse(parameter(value, "bugs_fixed_without_reopening").getBoolean("notApplicable"));
     }
 

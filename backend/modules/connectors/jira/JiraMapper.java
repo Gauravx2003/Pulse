@@ -241,7 +241,47 @@ final class JiraMapper
                 .put("reopened", reopenCount(hit) > 0)
                 .put("was_stale", false)
                 .put("html_url", baseUrl + "/browse/" + key)
-                .put("description", fields.getValue("description") instanceof String text ? text : null);
+                .put("description", fields.getValue("description") instanceof String text ? text : null)
+                .put("labels", labels(fields))
+                .put("components", components(fields));
+    }
+
+    /** The issue's labels as Jira holds them, blanks dropped; empty when it has none (V397). */
+    static JsonArray labels(JsonObject fields)
+    {
+        JsonArray out = new JsonArray();
+
+        if (fields.getValue("labels") instanceof JsonArray labels)
+        {
+            for (Object label : labels)
+            {
+                if (label instanceof String text && !text.isBlank())
+                {
+                    out.add(text.strip());
+                }
+            }
+        }
+
+        return out;
+    }
+
+    /** The names of the issue's components, blanks dropped; empty when it has none (V397). */
+    static JsonArray components(JsonObject fields)
+    {
+        JsonArray out = new JsonArray();
+
+        if (fields.getValue("components") instanceof JsonArray components)
+        {
+            for (Object component : components)
+            {
+                if (component instanceof JsonObject c && c.getValue("name") instanceof String name && !name.isBlank())
+                {
+                    out.add(name.strip());
+                }
+            }
+        }
+
+        return out;
     }
 
     /**

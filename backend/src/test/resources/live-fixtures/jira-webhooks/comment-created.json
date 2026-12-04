@@ -1,0 +1,34 @@
+{
+  "timestamp": 1795762800789,
+  "webhookEvent": "comment_created",
+  "comment": {
+    "self": "http://jira.example.local:8080/rest/api/2/issue/90810/comment/201101",
+    "id": "201101",
+    "author": {
+      "self": "http://jira.example.local:8080/rest/api/2/user?username=person.b",
+      "name": "person.b",
+      "key": "JIRAUSERb001",
+      "emailAddress": "person.b@example.com",
+      "displayName": "Person B",
+      "active": true,
+      "timeZone": "Asia/Kolkata"
+    },
+    "body": "Moved the end date: the export also needs the audit columns.",
+    "updateAuthor": {
+      "self": "http://jira.example.local:8080/rest/api/2/user?username=person.b",
+      "name": "person.b",
+      "key": "JIRAUSERb001",
+      "emailAddress": "person.b@example.com",
+      "displayName": "Person B",
+      "active": true,
+      "timeZone": "Asia/Kolkata"
+    },
+    "created": "2026-11-27T11:30:00.789+0530",
+    "updated": "2026-11-27T11:30:00.789+0530"
+  },
+  "issue": {
+    "id": "90810",
+    "self": "http://jira.example.local:8080/rest/api/2/issue/90810",
+    "key": "PROJ-310"
+  }
+}

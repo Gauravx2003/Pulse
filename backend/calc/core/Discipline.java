@@ -16,14 +16,15 @@ import java.util.Set;
  * <ul>
  *   <li>a. base band from daily-update compliance: ≥ d5 (95) → 5, ≥ d4 (85) → 4, ≥ d3 (70) → 3,
  *       ≥ d2 (50) → 2, else 1;</li>
- *   <li>b. stale tickets: 3 or more −0.5; any while the base is 5 −0.5;</li>
+ *   <li>b. stale tickets (In Progress or In Review only, never In QA or Waiting): 3 or more −0.5; any while the
+ *       base is 5 −0.5;</li>
  *   <li>c. re-planning before the due date: under 50% −0.5, under 80% −0.25;</li>
  *   <li>(c–g: a rule whose source is not connected yet arrives as null and is left out, a neutral 0; rule g averages
  *       the parts that are known);</li>
  *   <li>d. status accuracy under 90% −0.25;</li>
  *   <li>e. time logging: under 70% same-day or 3+ bulk entries −0.25;</li>
  *   <li>f. blockers raised within a day under 70% −0.25;</li>
- *   <li>g. process adherence (DoD, PR review, stand-up average) under 85% −0.25;</li>
+ *   <li>g. process adherence (DoD, PR review from the TFS PR standard %, stand-up average) under 85% −0.25;</li>
  *   <li>h. attendance score (task 4.6, when rule {@code att.inCulture} is on): under 70% −0.5, under 85%
  *       −0.25, and −0.25 for any day absent without leave;</li>
  *   <li>i. Jira hygiene (change jira-hygiene-and-slippage, when rule {@code hygiene.inDiscipline} is on): unexcused

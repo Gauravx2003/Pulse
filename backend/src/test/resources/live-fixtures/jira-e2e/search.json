@@ -2,7 +2,7 @@
   "expand": "schema,names",
   "startAt": 0,
   "maxResults": 100,
-  "total": 12,
+  "total": 13,
   "issues": [
     {
       "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
@@ -664,7 +664,17 @@
         "customfield_10200": null,
         "customfield_10201": null,
         "customfield_11000": null,
-        "customfield_10701": null
+        "customfield_10701": null,
+        "labels": [
+          "risk"
+        ],
+        "components": [
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10100",
+            "id": "10100",
+            "name": "Alarms"
+          }
+        ]
       }
     },
     {
@@ -924,7 +934,20 @@
         "customfield_10200": null,
         "customfield_10201": null,
         "customfield_11000": null,
-        "customfield_10701": null
+        "customfield_10701": null,
+        "labels": [],
+        "components": [
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10100",
+            "id": "10100",
+            "name": "Alarms"
+          },
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10101",
+            "id": "10101",
+            "name": "Reports"
+          }
+        ]
       }
     },
     {
@@ -1217,7 +1240,17 @@
         "customfield_10200": null,
         "customfield_10201": null,
         "customfield_11000": null,
-        "customfield_10701": null
+        "customfield_10701": null,
+        "labels": [
+          "template"
+        ],
+        "components": [
+          {
+            "self": "{{baseUrl}}/rest/api/2/component/10101",
+            "id": "10101",
+            "name": "Reports"
+          }
+        ]
       }
     },
     {
@@ -1359,9 +1392,9 @@
       "fields": {
         "summary": "Spike: alert grouping rules",
         "issuetype": {
-          "self": "{{baseUrl}}/rest/api/2/issuetype/1",
-          "id": "1",
-          "name": "Task",
+          "self": "{{baseUrl}}/rest/api/2/issuetype/10200",
+          "id": "10200",
+          "name": "Spike",
           "subtask": false
         },
         "project": {
@@ -1820,6 +1853,217 @@
           "description": "Work has been completed on this issue.",
           "name": "Done"
         }
+      }
+    },
+    {
+      "expand": "operations,versionedRepresentations,editmeta,changelog,renderedFields",
+      "id": "91301",
+      "self": "{{baseUrl}}/rest/api/2/issue/91301",
+      "key": "PROJ-301",
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 4,
+        "total": 4,
+        "histories": [
+          {
+            "id": "330101",
+            "author": {
+              "self": "{{baseUrl}}/rest/api/2/user?username=priya.shah",
+              "name": "priya.shah",
+              "key": "JIRAUSER2101",
+              "avatarUrls": {
+                "48x48": "{{baseUrl}}/secure/useravatar?avatarId=10122"
+              },
+              "displayName": "Priya Shah",
+              "active": true,
+              "timeZone": "Asia/Kolkata",
+              "emailAddress": "Priya@Pulse.Demo"
+            },
+            "created": "2026-11-10T09:40:00.000+0530",
+            "items": [
+              {
+                "field": "Start Time (Dev)",
+                "fieldtype": "custom",
+                "from": null,
+                "fromString": null,
+                "to": "2026-11-10T10:00:00+0530",
+                "toString": "10/Nov/26 10:00 AM"
+              },
+              {
+                "field": "End Time (Dev)",
+                "fieldtype": "custom",
+                "from": null,
+                "fromString": null,
+                "to": "2026-11-18T18:00:00+0530",
+                "toString": "18/Nov/26 6:00 PM"
+              }
+            ]
+          },
+          {
+            "id": "330102",
+            "author": {
+              "self": "{{baseUrl}}/rest/api/2/user?username=priya.shah",
+              "name": "priya.shah",
+              "key": "JIRAUSER2101",
+              "avatarUrls": {
+                "48x48": "{{baseUrl}}/secure/useravatar?avatarId=10122"
+              },
+              "displayName": "Priya Shah",
+              "active": true,
+              "timeZone": "Asia/Kolkata",
+              "emailAddress": "Priya@Pulse.Demo"
+            },
+            "created": "2026-11-10T10:00:00.000+0530",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "from": null,
+                "fromString": "To Do",
+                "to": null,
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "id": "330103",
+            "author": {
+              "self": "{{baseUrl}}/rest/api/2/user?username=priya.shah",
+              "name": "priya.shah",
+              "key": "JIRAUSER2101",
+              "avatarUrls": {
+                "48x48": "{{baseUrl}}/secure/useravatar?avatarId=10122"
+              },
+              "displayName": "Priya Shah",
+              "active": true,
+              "timeZone": "Asia/Kolkata",
+              "emailAddress": "Priya@Pulse.Demo"
+            },
+            "created": "2026-11-20T11:00:00.000+0530",
+            "items": [
+              {
+                "field": "End Time (Dev)",
+                "fieldtype": "custom",
+                "from": "2026-11-18T18:00:00+0530",
+                "fromString": "18/Nov/26 6:00 PM",
+                "to": "2026-11-25T18:00:00+0530",
+                "toString": "25/Nov/26 6:00 PM"
+              }
+            ]
+          },
+          {
+            "id": "330104",
+            "author": {
+              "self": "{{baseUrl}}/rest/api/2/user?username=priya.shah",
+              "name": "priya.shah",
+              "key": "JIRAUSER2101",
+              "avatarUrls": {
+                "48x48": "{{baseUrl}}/secure/useravatar?avatarId=10122"
+              },
+              "displayName": "Priya Shah",
+              "active": true,
+              "timeZone": "Asia/Kolkata",
+              "emailAddress": "Priya@Pulse.Demo"
+            },
+            "created": "2026-11-24T16:00:00.000+0530",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "from": null,
+                "fromString": "In Progress",
+                "to": null,
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      "fields": {
+        "summary": "Export audit trail for alarm rules",
+        "issuetype": {
+          "self": "{{baseUrl}}/rest/api/2/issuetype/1",
+          "id": "1",
+          "name": "Bug",
+          "subtask": false
+        },
+        "project": {
+          "self": "{{baseUrl}}/rest/api/2/project/10200",
+          "id": "10200",
+          "key": "PUL",
+          "name": "Pulse Demo"
+        },
+        "status": {
+          "self": "{{baseUrl}}/rest/api/2/status/1",
+          "description": "",
+          "name": "Done",
+          "id": "1",
+          "statusCategory": {
+            "self": "{{baseUrl}}/rest/api/2/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        },
+        "assignee": {
+          "self": "{{baseUrl}}/rest/api/2/user?username=priya.shah",
+          "name": "priya.shah",
+          "key": "JIRAUSER2101",
+          "avatarUrls": {
+            "48x48": "{{baseUrl}}/secure/useravatar?avatarId=10122"
+          },
+          "displayName": "Priya Shah",
+          "active": true,
+          "timeZone": "Asia/Kolkata",
+          "emailAddress": "Priya@Pulse.Demo"
+        },
+        "creator": {
+          "self": "{{baseUrl}}/rest/api/2/user?username=priya.shah",
+          "name": "priya.shah",
+          "key": "JIRAUSER2101",
+          "avatarUrls": {
+            "48x48": "{{baseUrl}}/secure/useravatar?avatarId=10122"
+          },
+          "displayName": "Priya Shah",
+          "active": true,
+          "timeZone": "Asia/Kolkata",
+          "emailAddress": "Priya@Pulse.Demo"
+        },
+        "reporter": {
+          "self": "{{baseUrl}}/rest/api/2/user?username=priya.shah",
+          "name": "priya.shah",
+          "key": "JIRAUSER2101",
+          "avatarUrls": {
+            "48x48": "{{baseUrl}}/secure/useravatar?avatarId=10122"
+          },
+          "displayName": "Priya Shah",
+          "active": true,
+          "timeZone": "Asia/Kolkata",
+          "emailAddress": "Priya@Pulse.Demo"
+        },
+        "created": "2026-11-10T09:30:00.000+0530",
+        "updated": "2026-11-24T16:00:00.000+0530",
+        "duedate": null,
+        "resolutiondate": "2026-11-24T16:00:00.000+0530",
+        "timeoriginalestimate": null,
+        "timeestimate": null,
+        "timespent": 7200,
+        "description": null,
+        "comment": {
+          "comments": [],
+          "maxResults": 0,
+          "total": 0,
+          "startAt": 0
+        },
+        "customfield_10111": null,
+        "customfield_10108": [
+          "com.atlassian.greenhopper.service.sprint.Sprint@6a1f3c2e[id=147,rapidViewId=1,state=ACTIVE,name=Atlas 2.4.1,startDate=2026-11-23T10:00:00.000+05:30,endDate=2026-12-04T19:00:00.000+05:30,completeDate=<null>,activatedDate=2026-11-23T10:05:00.000+05:30,sequence=147,goal=<null>,autoStartStop=false,synced=false]"
+        ],
+        "customfield_10200": "2026-11-10T10:00:00.000+0530",
+        "customfield_10201": "2026-11-25T18:00:00.000+0530",
+        "customfield_11000": null,
+        "customfield_10701": null
       }
     }
   ]

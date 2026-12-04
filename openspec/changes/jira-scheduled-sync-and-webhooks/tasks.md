@@ -119,7 +119,7 @@ Coding rules are those of `pulse-v2-live-connectors` design decision 0:
 
 ## 5. Jira webhook capability (Track 3)
 
-- [ ] 5.1 `JiraConnector implements WebhookCapable`:
+- [x] 5.1 `JiraConnector implements WebhookCapable`:
   - **event id:** the `X-Atlassian-Webhook-Identifier` header, otherwise the SHA-256 of `webhookEvent|timestamp|issue.id|changelog.id|worklog.id|comment.id`
   - **type:** `webhookEvent`
   - **signature header:** `X-Hub-Signature`

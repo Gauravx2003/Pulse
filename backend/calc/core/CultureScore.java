@@ -33,6 +33,9 @@ public final class CultureScore
     public static final Map<String, Integer> RATER_WEIGHTS = Map.of("Manager", 40, "Internal team", 25, "Peers", 25,
             "Peers (combined)", 25, "Cross-department", 15, "Self", 20);
 
+    /** The input note of a parameter whose source holds no data at all (calc/work {@code WorkCultureFormulas.SOURCE}). */
+    public static final String SOURCE_NOT_CONNECTED = "source";
+
     private CultureScore()
     {
     }
@@ -61,38 +64,34 @@ public final class CultureScore
     /**
      * {@code PRM}: one scored parameter for the detail payload.
      *
-     * @param def    a definition from {@link CultureParameters}
-     * @param input  for a measured parameter: {@code {raw, of?, high?, note?}} ({@code of}: the "of N" count,
-     *               {@code high}: high-severity bugs, {@code note}: why it is not measured); null means no data
-     * @param signal for a {@code signal} parameter: the {@code culture_signals} row
-     *               {@code {raw, display, sourceLabel, isSimulated}}; null means no data
-     * @param rules  {@code staleDays} and {@code officeDays} fill the {@code how} text
+     * @param def   a definition from {@link CultureParameters}
+     * @param input {@code {raw, of?, note?}} ({@code of}: the "of N" count; {@code note}: {@code "source"} when the
+     *              parameter's source holds no data at all, "Source not connected"); null means no data
+     * @param rules {@code staleDays} and {@code officeDays} fill the {@code how} text
      * @return {@code {key, name, source, how, raw, display, bands, higherIsBetter, weight, unit, score,
-     *         notApplicable, note, sourceLabel, isSimulated}}; {@code score} is null when not applicable
+     *         notApplicable, sourceMissing, note}}; {@code score} is null when not applicable
      */
-    public static JsonObject parameter(JsonObject def, JsonObject input, JsonObject signal, JsonObject rules)
+    public static JsonObject parameter(JsonObject def, JsonObject input, JsonObject rules)
     {
-        boolean isSignal = "signal".equals(def.getString("format"));
+        Double raw = input == null || input.getValue("raw") == null ? null : input.getDouble("raw");
 
-        JsonObject from = isSignal ? signal : input;
-
-        Double raw = from == null || from.getValue("raw") == null ? null : from.getDouble("raw");
-
-        boolean zeroNoOpportunity = def.getBoolean("zeroIsNoOpportunity");
+        boolean zeroNoOpportunity = def.getBoolean("zeroIsNoOpportunity", false);
 
         boolean na = raw == null || zeroNoOpportunity && raw == 0;
 
-        String note = !isSignal && input != null ? input.getString("note") : null;
+        String note = input == null ? null : input.getString("note");
+
+        boolean sourceMissing = raw == null && SOURCE_NOT_CONNECTED.equals(note);
 
         String display;
 
-        if (na)
+        if (sourceMissing)
+        {
+            display = "Source not connected";
+        }
+        else if (na)
         {
             display = zeroNoOpportunity && raw != null && raw == 0 ? "0 — no opportunity" : "—";
-        }
-        else if (isSignal)
-        {
-            display = signal.getString("display");
         }
         else
         {
@@ -102,6 +101,10 @@ public final class CultureScore
         String how = def.getString("how")
                 .replace("{staleDays}", Num.text(rules.getDouble("staleDays", 2d)))
                 .replace("{officeDays}", Num.text(rules.getDouble("officeDays", 3d)));
+
+        Integer score = na ? null
+                : def.getBoolean("zeroScoresOne", false) && raw == 0 ? 1
+                : bandScore(raw, def.getJsonArray("bands"), def.getBoolean("higherIsBetter"));
 
         return new JsonObject()
                 .put("key", def.getString("key"))
@@ -114,23 +117,20 @@ public final class CultureScore
                 .put("higherIsBetter", def.getBoolean("higherIsBetter"))
                 .put("weight", def.getInteger("weight"))
                 .put("unit", def.getString("unit"))
-                .put("score", na ? null : bandScore(raw, def.getJsonArray("bands"), def.getBoolean("higherIsBetter")))
+                .put("score", score)
                 .put("notApplicable", na)
-                .put("note", note)
-                .put("sourceLabel", isSignal && signal != null && signal.getString("sourceLabel") != null
-                        ? signal.getString("sourceLabel") : def.getString("source"))
-                .put("isSimulated", isSignal && signal != null && signal.getBoolean("isSimulated", true));
+                .put("sourceMissing", sourceMissing)
+                .put("note", sourceMissing ? null : note);
     }
 
     /**
      * {@code valData}: the scored data parameters of one value and their weighted data score.
      *
-     * @param inputs  measured raw values by parameter key ({@code {raw, of?, high?}})
-     * @param signals {@code culture_signals} rows by parameter key ({@code {raw, display, sourceLabel, isSimulated}})
+     * @param inputs measured raw values by parameter key ({@code {raw, of?, note?}})
      * @return {@code {value, parameters, score, weight}}: {@code score} (2 decimals) is null when no
      *         parameter applies; {@code weight} is the total weight of the parameters that apply
      */
-    public static JsonObject valData(String value, JsonObject inputs, JsonObject signals, JsonObject rules)
+    public static JsonObject valData(String value, JsonObject inputs, JsonObject rules)
     {
         JsonArray parameters = new JsonArray();
 
@@ -144,8 +144,7 @@ public final class CultureScore
 
             String key = def.getString("key");
 
-            JsonObject p = parameter(def, inputs == null ? null : inputs.getJsonObject(key),
-                    signals == null ? null : signals.getJsonObject(key), rules);
+            JsonObject p = parameter(def, inputs == null ? null : inputs.getJsonObject(key), rules);
 
             parameters.add(p);
 
@@ -353,15 +352,9 @@ public final class CultureScore
             case "pct" -> Num.round(raw) + "%";
             case "of5" -> Num.fixedText(raw, 1) + " / 5";
             case "days" -> Num.text(raw) + " d";
+            case "hours" -> Num.text(raw) + " h";
             case "lines" -> Num.round(raw) + " lines";
-            case "openBugs" ->
-            {
-                int high = input.getInteger("high", 0);
-
-                yield Num.text(raw) + (high > 0 ? " (" + high + " high)" : "");
-            }
             case "pctOf" -> Num.text(raw) + "% of " + input.getInteger("of", 0);
-            case "of" -> Num.text(raw) + " of " + input.getInteger("of", 0);
             case "pctInSprints" ->
             {
                 int n = input.getInteger("of", 0);

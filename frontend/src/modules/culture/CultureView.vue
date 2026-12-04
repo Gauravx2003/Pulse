@@ -178,7 +178,7 @@ const ruleRows = computed(() =>
     data: `${v.dataShare}%`,
     parameters:
       v.value === 'Discipline'
-        ? 'a Daily update compliance (base) · b Stale tickets · c Re-planning · d Status accuracy · e Time logging · f Early blockers · g Process adherence · h Attendance & leave'
+        ? 'a Daily update compliance (base) · b Stale tickets (In Progress / In Review only) · c Re-planning · d Status accuracy · e Time logging · f Early blockers · g Process adherence (TFS PR standard) · h Attendance & leave'
         : v.value === 'Moral & Ethics'
           ? 'None — 360° with examples only'
           : v.parameters.map((p) => `${p.name} ${p.weight}% (${p.source})`).join(' · '),

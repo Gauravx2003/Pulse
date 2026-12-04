@@ -10,7 +10,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,10 +24,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Tracks 2 and 3 in place, against the oracle for every seeded person in the live quarter.
  *
  * <ul>
- *   <li>{@code core.culture} equals the prototype's later {@code cult} (app.js ~2251) exactly, all 11 values;</li>
- *   <li>{@code core.cultureData} matches {@code valData} (app.js ~2202) value by value and parameter by
- *       parameter, and the 12 reported parameters come from {@code culture_signals} with their source
- *       label and {@code is_simulated = true};</li>
+ *   <li>{@code core.culture} equals the prototype's later {@code cult} (app.js ~2251) exactly, all 11 values, with
+ *       the prototype's {@code valData} answering the port's data scores ({@link Oracle#useCultureData}): since change
+ *       culture-values-real-stack the data parameters are measured from Jira, TFS and Pulse, which the prototype does
+ *       not know;</li>
+ *   <li>{@code core.cultureData} gives every value exactly the parameters of {@link CultureParameters}, none read
+ *       from {@code culture_signals}, and the demo's TFS parameters score from the seeded pull requests;</li>
  *   <li>{@code core.index} matches {@code index} (app.js ~190) under the default weights and two altered
  *       weight sets, one of which does not total 100.</li>
  * </ul>
@@ -56,9 +57,6 @@ class CoreSeedOracleTest
     private static final Map<String, String> PEOPLE = new LinkedHashMap<>();
 
     private static String defaultWeights;
-
-    /** When set, {@link #assertNumber} collects mismatches here instead of failing on the first. */
-    private static List<String> DIFFS;
 
     @BeforeAll
     static void start() throws Exception
@@ -114,6 +112,8 @@ class CoreSeedOracleTest
     @Test
     void cultureEqualsThePrototypeExactlyForEveryPerson() throws Exception
     {
+        useCultureData();
+
         for (Map.Entry<String, String> p : PEOPLE.entrySet())
         {
             JsonArray expected = (JsonArray) oracle.call("cult", Oracle.js("person('" + p.getKey() + "')"));
@@ -131,26 +131,10 @@ class CoreSeedOracleTest
     }
 
     @Test
-    void cultureDataMatchesValDataForEveryPersonValueAndParameter() throws Exception
+    void cultureDataHasExactlyTheParametersOfTheTable() throws Exception
     {
-        DIFFS = new ArrayList<>();
+        int tfsScored = 0;
 
-        try
-        {
-            cultureDataDiffs();
-        }
-        finally
-        {
-            List<String> diffs = DIFFS;
-
-            DIFFS = null;
-
-            assertTrue(diffs.isEmpty(), diffs.size() + " differences:\n" + String.join("\n", diffs));
-        }
-    }
-
-    private static void cultureDataDiffs() throws Exception
-    {
         for (Map.Entry<String, String> p : PEOPLE.entrySet())
         {
             JsonArray port = (JsonArray) get("core.cultureData", p.getValue());
@@ -159,85 +143,47 @@ class CoreSeedOracleTest
             {
                 String value = CultureParameters.VALUES.get(i);
 
-                String what = p.getKey() + " " + value;
+                JsonArray have = port.getJsonObject(i).getJsonArray("parameters");
 
-                JsonObject expected = (JsonObject) oracle.eval("(function(r){return {score:r.score,w:r.w,params:r.params.map(function(x){"
-                        + "return {name:x.name,raw:x.raw===undefined?null:x.raw,score:x.score===undefined?null:x.score,w:x.w,disp:x.disp,na:!!x.na}})}})"
-                        + "(valData(person('" + p.getKey() + "'),'" + value.replace("'", "\\'") + "'))");
+                assertEquals(CultureParameters.of(value).stream().map(d -> ((JsonObject) d).getString("key")).toList(),
+                        have.stream().map(x -> ((JsonObject) x).getString("key")).toList(), p.getKey() + " " + value);
 
-                JsonObject got = port.getJsonObject(i);
-
-                assertNumber(expected.getValue("score"), got.getValue("score"), what + " score");
-
-                JsonArray want = expected.getJsonArray("params");
-
-                JsonArray have = got.getJsonArray("parameters");
-
-                if (CultureParameters.MORAL_AND_ETHICS.equals(value))
+                for (Object o : have)
                 {
-                    assertTrue(have.isEmpty(), what);
+                    JsonObject x = (JsonObject) o;
 
-                    continue;
-                }
+                    assertFalse(x.containsKey("isSimulated"), "no reported inputs: " + x.getString("key"));
 
-                assertEquals(want.size(), have.size(), what + " parameters");
+                    assertFalse(x.getBoolean("sourceMissing"), p.getKey() + " " + x.getString("key") + ": the demo has PRs and bugs");
 
-                for (int k = 0; k < want.size(); k++)
-                {
-                    JsonObject w = want.getJsonObject(k);
-
-                    JsonObject h = have.getJsonObject(k);
-
-                    String param = what + " / " + w.getString("name");
-
-                    assertEquals(w.getString("name"), h.getString("name"), param);
-
-                    differ(w.getBoolean("na"), h.getBoolean("notApplicable"), param + " no opportunity");
-                    differ(w.getString("disp"), h.getString("display"), param + " display");
-
-                    assertNumber(w.getValue("raw"), h.getValue("raw"), param + " raw");
-                    assertNumber(w.getValue("score"), h.getValue("score"), param + " score");
-                    assertNumber(w.getValue("w"), h.getValue("weight"), param + " weight");
+                    if (x.getString("source").startsWith("TFS") && !x.getBoolean("notApplicable"))
+                    {
+                        tfsScored++;
+                    }
                 }
             }
         }
+
+        assertTrue(tfsScored > 0, "the demo keeps TFS values from its seeded pull requests");
+
+        assertEquals(0L, api.count("SELECT count(*) FROM culture_signals"), "S372 removes the seeded signals S120 loaded");
     }
 
-    @Test
-    void theTwelveReportedParametersComeFromCultureSignals() throws Exception
+    /** Lets the oracle's {@code valData} answer the port's data score of every person and value. */
+    private static void useCultureData() throws Exception
     {
         for (Map.Entry<String, String> p : PEOPLE.entrySet())
         {
             JsonArray port = (JsonArray) get("core.cultureData", p.getValue());
 
-            int seen = 0;
+            JsonObject scores = new JsonObject();
 
-            for (Object v : port)
+            for (int i = 0; i < 11; i++)
             {
-                for (Object o : ((JsonObject) v).getJsonArray("parameters"))
-                {
-                    JsonObject x = (JsonObject) o;
-
-                    if (!CultureParameters.signalKeys().contains(x.getString("key")))
-                    {
-                        assertFalse(x.getBoolean("isSimulated"), p.getKey() + " " + x.getString("key"));
-
-                        continue;
-                    }
-
-                    seen++;
-
-                    JsonObject row = api.queryOne("SELECT source_label AS label, raw_value::float8 AS raw FROM culture_signals "
-                            + "WHERE person_id = '" + p.getValue() + "' AND quarter = '2026-Q3' AND param_key = '" + x.getString("key") + "'");
-
-                    assertNotNull(row, p.getKey() + " " + x.getString("key"));
-                    assertTrue(x.getBoolean("isSimulated"), p.getKey() + " " + x.getString("key"));
-                    assertEquals(row.getString("label"), x.getString("sourceLabel"), p.getKey() + " " + x.getString("key"));
-                    assertNumber(row.getValue("raw"), x.getValue("raw"), p.getKey() + " " + x.getString("key") + " raw");
-                }
+                scores.put(CultureParameters.VALUES.get(i), port.getJsonObject(i).getValue("score"));
             }
 
-            assertEquals(12, seen, p.getKey());
+            oracle.useCultureData(p.getKey(), scores);
         }
     }
 
@@ -246,6 +192,8 @@ class CoreSeedOracleTest
     @Test
     void pillarsMatchThePrototypeForEveryPerson() throws Exception
     {
+        useCultureData();
+
         for (Map.Entry<String, String> p : PEOPLE.entrySet())
         {
             JsonObject expected = (JsonObject) oracle.eval("(function(p){return {delivery:p.pillars.delivery,quality:p.pillars.quality,"
@@ -290,6 +238,8 @@ class CoreSeedOracleTest
 
     private static void compareIndex() throws Exception
     {
+        useCultureData();
+
         for (Map.Entry<String, String> p : PEOPLE.entrySet())
         {
             double expected = ((Number) oracle.call("index", Oracle.js("person('" + p.getKey() + "')"))).doubleValue();
@@ -317,29 +267,8 @@ class CoreSeedOracleTest
         calc.invalidate(CalcService.RULES);
     }
 
-    private static void differ(Object expected, Object actual, String what)
-    {
-        if (expected == null ? actual != null : !expected.equals(actual))
-        {
-            DIFFS.add(what + ": expected " + expected + " but was " + actual);
-        }
-    }
-
     private static void assertNumber(Object expected, Object actual, String what)
     {
-        if (DIFFS != null)
-        {
-            boolean same = expected == null || actual == null ? expected == actual
-                    : Math.abs(((Number) expected).doubleValue() - ((Number) actual).doubleValue()) < 1e-9;
-
-            if (!same)
-            {
-                DIFFS.add(what + ": expected " + expected + " but was " + actual);
-            }
-
-            return;
-        }
-
         if (expected == null || actual == null)
         {
             assertEquals(expected, actual, what);

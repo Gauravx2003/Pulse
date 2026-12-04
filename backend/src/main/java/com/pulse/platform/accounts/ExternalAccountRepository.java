@@ -28,15 +28,22 @@ public final class ExternalAccountRepository extends BaseRepository
 
     /**
      * Upsert on (tool, tool_account_id). A new row takes the person whose work email matches
-     * case-insensitively (deleted accounts excluded); an existing row keeps its person and bot flag and
-     * only refreshes the descriptive fields that were given.
+     * case-insensitively (deleted accounts excluded), else the person with that approved e-mail alias
+     * (V196, change tfs-live-connector 7.2), marked {@code linked_by_alias} so removing the alias unlinks it; an
+     * existing row keeps its person and bot flag and only refreshes the descriptive fields that were given.
      */
-    private static final String RESOLVE = "WITH upserted AS ("
-            + "INSERT INTO external_accounts AS ea (tool, tool_account_id, login, display_name, email, person_id) "
-            + "VALUES ($1, $2, $3, $4, $5, "
-            + "(SELECT p.id FROM people p JOIN users u ON u.id = p.user_id "
+    private static final String RESOLVE = "WITH work AS ("
+            + "SELECT p.id FROM people p JOIN users u ON u.id = p.user_id "
             + "WHERE $5::text IS NOT NULL AND lower(u.email) = lower($5::text) AND u.deleted_at IS NULL "
-            + "ORDER BY p.created_at, p.id LIMIT 1)) "
+            + "ORDER BY p.created_at, p.id LIMIT 1), "
+            + "alias AS (SELECT a.person_id AS id FROM person_email_aliases a "
+            + "WHERE $5::text IS NOT NULL AND a.status = 'approved' AND lower(a.email) = lower($5::text) "
+            + "AND NOT EXISTS (SELECT 1 FROM work) LIMIT 1), "
+            + "upserted AS ("
+            + "INSERT INTO external_accounts AS ea (tool, tool_account_id, login, display_name, email, person_id, "
+            + "linked_by_alias) "
+            + "VALUES ($1, $2, $3, $4, $5, COALESCE((SELECT id FROM work), (SELECT id FROM alias)), "
+            + "EXISTS (SELECT 1 FROM alias)) "
             + "ON CONFLICT (tool, tool_account_id) DO UPDATE SET "
             + "login = EXCLUDED.login, "
             + "display_name = COALESCE(EXCLUDED.display_name, ea.display_name), "

@@ -1,0 +1,12 @@
+{
+  "objectId": "0000000000000000000000000000000000000000",
+  "gitObjectType": "blob",
+  "commitId": "d5f8c8820f5265d4c8683077640c152634348a15",
+  "path": "/src/parser/Parser.java",
+  "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/items?path=/src/parser/Parser.java",
+  "contentMetadata": {
+    "fileName": "Parser.java",
+    "isBinary": false
+  },
+  "content": "class Parser\n{\n    String parse(String s)\n    { return s.strip(); }\n}\n"
+}

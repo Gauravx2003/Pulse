@@ -22,3 +22,11 @@ GET /api/v1/users/departments => 200 403 403 403 403 403
 POST /api/v1/users/departments {} => 400 403 403 403 403 403
 PUT /api/v1/users/departments/{id:departments.name=QA} {"name":"QA","version":99999} => 200 403 403 403 403 403
 DELETE /api/v1/users/departments/{id:departments.name=QA} => 422 403 403 403 403 403
+# e-mail aliases (change tfs-live-connector 7.3): HR manages them; anyone signed in proposes their own. A missing e-mail
+# fails validation and an unknown alias is not found, so no data changes.
+GET /api/v1/users/people/{person:priya@pulse.demo}/aliases => 200 403 403 403 403 403
+POST /api/v1/users/people/{person:priya@pulse.demo}/aliases {} => 400 403 403 403 403 403
+DELETE /api/v1/users/people/{person:priya@pulse.demo}/aliases/00000000-0000-4000-8000-000000000000 => 404 403 403 403 403 403
+GET /api/v1/users/me/aliases => 200 200 200 200 200 200
+POST /api/v1/users/me/aliases {} => 400 400 400 400 400 400
+PUT /api/v1/users/aliases/00000000-0000-4000-8000-000000000000/decision {} => 400 403 403 403 403 403

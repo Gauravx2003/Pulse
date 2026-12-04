@@ -1,0 +1,65 @@
+{
+  "value": [
+    {
+      "id": 1,
+      "description": "Update 1",
+      "author": {
+        "displayName": "Person B",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+          }
+        },
+        "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+        "uniqueName": "EXAMPLE\\person.b",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+      },
+      "createdDate": "2026-11-25T04:00:00Z",
+      "updatedDate": "2026-11-25T04:00:00Z",
+      "sourceRefCommit": {
+        "commitId": "594e67d5bc018ef2c49a3353f344ce5c49a509c6"
+      },
+      "targetRefCommit": {
+        "commitId": "383c58ecef19c197d3bbd8242aa419eb78a935a3"
+      },
+      "commonRefCommit": {
+        "commitId": "c2c4e47926fe86e798fd83ead50ffa761a26f5be"
+      },
+      "hasMoreCommits": false,
+      "reason": "create"
+    },
+    {
+      "id": 2,
+      "description": "Update 2",
+      "author": {
+        "displayName": "Person B",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+          }
+        },
+        "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+        "uniqueName": "EXAMPLE\\person.b",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+      },
+      "createdDate": "2026-11-25T04:00:00Z",
+      "updatedDate": "2026-11-25T04:00:00Z",
+      "sourceRefCommit": {
+        "commitId": "d08c851b385dacba84189175a5984a8d7c5164ac"
+      },
+      "targetRefCommit": {
+        "commitId": "383c58ecef19c197d3bbd8242aa419eb78a935a3"
+      },
+      "commonRefCommit": {
+        "commitId": "c2c4e47926fe86e798fd83ead50ffa761a26f5be"
+      },
+      "hasMoreCommits": false,
+      "reason": "push"
+    }
+  ],
+  "count": 2
+}

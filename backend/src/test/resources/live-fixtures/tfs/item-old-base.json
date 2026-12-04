@@ -1,0 +1,12 @@
+{
+  "objectId": "8b38b1c77d7a4d422e67e0d899afd5ec8016ba16",
+  "gitObjectType": "blob",
+  "commitId": "c2c4e47926fe86e798fd83ead50ffa761a26f5be",
+  "path": "/docs/old.md",
+  "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/items?path=/docs/old.md",
+  "contentMetadata": {
+    "fileName": "old.md",
+    "isBinary": false
+  },
+  "content": "# Old notes\n\nNo longer used.\n"
+}

@@ -1,0 +1,330 @@
+package com.pulse.modules.connectors.tfs;
+
+import com.pulse.platform.accounts.ExternalAccountService;
+import com.pulse.platform.live.BaseUrls;
+import com.pulse.platform.live.LiveConnector;
+import com.pulse.platform.live.LiveContext;
+import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Map;
+import java.util.StringJoiner;
+import java.util.function.Function;
+
+/**
+ * The live, read-only Microsoft TFS / Azure DevOps Server connector, REST API 6.0 (change
+ * tfs-live-connector design.md decision 1). Tile id and row source are both {@code tfs}; its rows carry
+ * {@code pull_requests.tool = 'TFS'}.
+ *
+ * <ul>
+ *   <li><b>Config.</b> The collection URL (its path, such as {@code /tfs/DefaultCollection}, is the context
+ *       path), the project, the repositories to read (empty: all) and a one-time backfill in days.</li>
+ *   <li><b>Auth.</b> A personal access token, sent as Basic {@code base64(":" + pat)}: an empty user name.</li>
+ *   <li><b>Origin.</b> Exactly the collection URL's scheme, host and port, with its path as the prefix.</li>
+ *   <li><b>API version.</b> Every URL carries {@code api-version=6.0}: Server 2020 answers 5.0 to 6.0 and
+ *       refuses 7.0.</li>
+ * </ul>
+ */
+public class TfsConnector implements LiveConnector
+{
+    public static final String TOOL = "tfs";
+
+    /** The REST API version every call is pinned to. */
+    static final String API_VERSION = "6.0";
+
+    static final String PAT = "pat";
+
+    /** The most days a one-time backfill may reach back: the 13-month retention. */
+    static final int MAX_BACKFILL_DAYS = 395;
+
+    @Override
+    public String tool()
+    {
+        return TOOL;
+    }
+
+    @Override
+    public String source()
+    {
+        return TOOL;
+    }
+
+    // ------------------------------------------------------------------ form
+
+    @Override
+    public JsonObject configSchema()
+    {
+        return new JsonObject().put("fields", new JsonArray()
+                .add(field("collectionUrl", "Collection URL", "url", true,
+                        "Your Azure DevOps Server collection, e.g. https://tfs.example.local:8443/DefaultCollection."))
+                .add(field("project", "Project", "text", true, "The team project whose repositories are read."))
+                .add(field("repositories", "Repositories", "list", false,
+                        "Only these repositories are read, by name. Empty: every repository of the project."))
+                .add(field("backfillDays", "Backfill days (one time)", "text", false,
+                        "Optional. The next Sync now reads this many days back instead of the usual window, e.g. "
+                                + MAX_BACKFILL_DAYS + " on the first connection. Cleared after that sync.")
+                        .put("pattern", "[1-9][0-9]{0,2}")));
+    }
+
+    private static JsonObject field(String name, String label, String type, boolean required, String help)
+    {
+        return new JsonObject().put("name", name).put("label", label).put("type", type).put("required", required)
+                .put("help", help);
+    }
+
+    @Override
+    public JsonObject secretSpec()
+    {
+        return new JsonObject()
+                .put("name", "secret")
+                .put("label", "Personal access token")
+                .put("help", "User settings → Personal access tokens. Read scopes only: Code, Build, Identity, "
+                        + "Project and Team. Pulse only reads.")
+                .put("authModes", new JsonArray().add(PAT));
+    }
+
+    @Override
+    public JsonArray allowedOrigins(JsonObject config)
+    {
+        return new JsonArray().add(BaseUrls.origin(config.getString("collectionUrl")));
+    }
+
+    @Override
+    public JsonArray requiredScopes()
+    {
+        return new JsonArray();
+    }
+
+    // ------------------------------------------------------------------ requests
+
+    /** The request headers: Basic authorization with an empty user name, and JSON. */
+    static JsonObject headers(LiveContext ctx)
+    {
+        String token = Base64.getEncoder().encodeToString((":" + ctx.secret()).getBytes(StandardCharsets.UTF_8));
+
+        return new JsonObject().put("Authorization", "Basic " + token).put("Accept", "application/json");
+    }
+
+    /** The normalized collection URL, with no trailing slash. */
+    static String collection(LiveContext ctx)
+    {
+        return BaseUrls.normalize(ctx.config().getString("collectionUrl"));
+    }
+
+    /**
+     * The URL of {@code path} under the collection (a path starting with {@code /}, its segments already
+     * encoded), with {@code query} and {@code api-version=6.0} last. Every call the connector makes is built
+     * here, so none goes out without the pinned version.
+     */
+    static String url(LiveContext ctx, String path, Map<String, String> query)
+    {
+        StringJoiner params = new StringJoiner("&", "?", "");
+
+        if (query != null)
+        {
+            query.forEach((k, v) -> params.add(encode(k) + "=" + encode(v)));
+        }
+
+        params.add("api-version=" + API_VERSION);
+
+        return collection(ctx) + path + params;
+    }
+
+    /** {@code /{project}}, the project name encoded as one path segment. */
+    static String project(LiveContext ctx)
+    {
+        return "/" + encode(ctx.config().getString("project", ""));
+    }
+
+    /** A GET of {@code path} under the collection with the PAT; resolves to {@link com.pulse.platform.live.GuardedHttp#get}'s answer. */
+    static Future<JsonObject> get(LiveContext ctx, String path, Map<String, String> query)
+    {
+        return ctx.http().get(url(ctx, path, query), headers(ctx));
+    }
+
+    static String encode(String value)
+    {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    // ------------------------------------------------------------------ test connection and reads
+
+    /**
+     * {@code GET _apis/connectionData}, then {@code GET {project}/_apis/git/repositories}; ok only when both
+     * answer 200. Resolves to the platform's test result with the signed-in account, the server in
+     * {@code scopeNote} (TFS reports no token scopes) and the repositories found as proposals for the
+     * {@code repositories} field. The same values are also under {@code serverVersion} and {@code repositories}.
+     */
+    @Override
+    public Future<JsonObject> testConnection(LiveContext ctx)
+    {
+        return get(ctx, "/_apis/connectionData", null).compose(connection ->
+        {
+            int status = connection.getInteger("status");
+
+            if (status != 200)
+            {
+                return Future.succeededFuture(result(false, status, null, null, new JsonArray(),
+                        connectionHint(status)));
+            }
+
+            JsonObject data = connection.getValue("body") instanceof JsonObject b ? b : new JsonObject();
+
+            JsonObject account = account(data.getJsonObject("authenticatedUser", new JsonObject()));
+
+            String server = serverVersion(data);
+
+            return get(ctx, project(ctx) + "/_apis/git/repositories", null).map(repos ->
+            {
+                int repoStatus = repos.getInteger("status");
+
+                if (repoStatus != 200)
+                {
+                    return result(false, repoStatus, account, server, new JsonArray(),
+                            repositoriesHint(repoStatus, ctx.config().getString("project")));
+                }
+
+                JsonObject body = repos.getValue("body") instanceof JsonObject b ? b : new JsonObject();
+
+                return result(true, 200, account, server, repositories(body), null);
+            });
+        });
+    }
+
+    /** {@code {id, displayName, login}} of {@code connectionData.authenticatedUser}. */
+    static JsonObject account(JsonObject user)
+    {
+        JsonObject login = user.getJsonObject("properties", new JsonObject()).getJsonObject("Account", new JsonObject());
+
+        return new JsonObject()
+                .put("id", user.getString("id"))
+                .put("displayName", user.getString("providerDisplayName"))
+                .put("login", login.getString("$value"));
+    }
+
+    /**
+     * What the connection data says of the server. Its body names no product build, only the deployment type,
+     * so this is the deployment and the REST version the server answered.
+     */
+    static String serverVersion(JsonObject data)
+    {
+        String product = "onPremises".equalsIgnoreCase(data.getString("deploymentType", ""))
+                ? "Azure DevOps Server (on-premises)"
+                : "Azure DevOps";
+
+        return product + ", REST API " + API_VERSION;
+    }
+
+    /** The repositories' names, in the server's order. */
+    static JsonArray repositories(JsonObject body)
+    {
+        JsonArray names = new JsonArray();
+
+        for (Object o : body.getJsonArray("value", new JsonArray()))
+        {
+            if (o instanceof JsonObject repo && repo.getString("name") != null)
+            {
+                names.add(repo.getString("name"));
+            }
+        }
+
+        return names;
+    }
+
+    private static JsonObject result(boolean ok, int status, JsonObject account, String server, JsonArray repositories,
+                                     String hint)
+    {
+        String note = "TFS reports no token scopes. The token needs Code, Build, Identity, and Project and Team (Read).";
+
+        return new JsonObject()
+                .put("ok", ok)
+                .put("status", status)
+                .put("account", account)
+                .put("serverVersion", server)
+                .put("repositories", repositories)
+                .put("scopes", new JsonArray())
+                .put("scopeNote", server == null ? note : server + ". " + note)
+                .put("fields", repositories.isEmpty()
+                        ? new JsonObject()
+                        : new JsonObject().put("repositories", repositories.copy()))
+                .putNull("expiresAt")
+                .put("hint", hint);
+    }
+
+    static String connectionHint(int status)
+    {
+        return switch (status)
+        {
+            case 401 -> "401 Unauthorized: the token is wrong, expired or revoked.";
+            case 203 -> "203: the server answered with a sign-in page instead of data. Check the token.";
+            case 403 -> "403 Forbidden: the token can't read this collection.";
+            case 404 -> "404 Not found: check the collection URL, including its path such as /tfs/DefaultCollection.";
+            default -> status + " from TFS: try again later.";
+        };
+    }
+
+    static String repositoriesHint(int status, String project)
+    {
+        String code = "The token needs Code (Read) to list the repositories.";
+
+        return switch (status)
+        {
+            case 404 -> "The repositories call answered 404: check the project name '" + project + "'. " + code;
+            default -> "The repositories call answered " + status + ". " + code;
+        };
+    }
+
+    // ------------------------------------------------------------------ accounts
+
+    /**
+     * Records the run's people in {@code external_accounts} (design decision 2), one call per account:
+     * <ul>
+     *   <li>each identity ({@code GET _apis/identities} answers, or PR identity references) as a {@code tfs}
+     *       account: GUID, {@code uniqueName}, {@code Mail}; groups are skipped</li>
+     *   <li>each commit author e-mail as a {@code tfs-git} account; merge-only authors are skipped</li>
+     * </ul>
+     * A new account takes the person whose work e-mail matches its e-mail; one that matches nobody stays unmatched
+     * and is listed for an Admin to link. Calls run one after another, so a run never floods the pool.
+     *
+     * @return the account rows, identities first
+     */
+    static Future<JsonArray> resolveAccounts(ExternalAccountService accounts, JsonArray identities, JsonArray commits)
+    {
+        JsonArray rows = new JsonArray();
+
+        Future<Void> chain = Future.succeededFuture();
+
+        for (JsonObject account : TfsMapper.identityAccounts(identities))
+        {
+            chain = chain.compose(v -> accounts.resolve(TOOL, account).map(row ->
+            {
+                rows.add(row);
+
+                return null;
+            }));
+        }
+
+        for (JsonObject account : TfsMapper.gitAccounts(commits))
+        {
+            chain = chain.compose(v -> accounts.resolve(TfsMapper.GIT_TOOL, account).map(row ->
+            {
+                rows.add(row);
+
+                return null;
+            }));
+        }
+
+        return chain.map(v -> rows);
+    }
+
+    /** Pull requests, commits, pushes and identities: task 5.1 of tfs-live-connector. */
+    @Override
+    public Future<JsonObject> fetchPages(LiveContext ctx, String since, Function<JsonObject, Future<Void>> sink)
+    {
+        return Future.failedFuture(new UnsupportedOperationException("TFS sync is not built yet"));
+    }
+}

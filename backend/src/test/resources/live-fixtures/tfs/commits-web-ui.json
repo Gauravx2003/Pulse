@@ -1,0 +1,27 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "commitId": "bcc40fd4fd00c793ac2799ade4303497a4764763",
+      "author": {
+        "name": "Person D",
+        "email": "person.d@example.com",
+        "date": "2026-11-24T05:30:00Z"
+      },
+      "committer": {
+        "name": "Person D",
+        "email": "person.d@example.com",
+        "date": "2026-11-24T05:30:00Z"
+      },
+      "comment": "ABC-127 dashboard tiles",
+      "commentTruncated": false,
+      "changeCounts": {
+        "Add": 1,
+        "Edit": 2,
+        "Delete": 0
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/6f4b2c8d-0e3a-4b7f-9c1d-2a5e8b3f0d12/commits/bcc40fd4fd00c793ac2799ade4303497a4764763",
+      "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/web-ui/commit/bcc40fd4fd00c793ac2799ade4303497a4764763"
+    }
+  ]
+}

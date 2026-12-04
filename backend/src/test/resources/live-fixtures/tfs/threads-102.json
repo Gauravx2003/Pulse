@@ -1,0 +1,396 @@
+{
+  "value": [
+    {
+      "pullRequestThreadContext": null,
+      "id": 1,
+      "publishedDate": "2026-11-25T04:01:00Z",
+      "lastUpdatedDate": "2026-11-25T04:01:00Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Person B",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+              }
+            },
+            "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+            "uniqueName": "EXAMPLE\\person.b",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+          },
+          "content": "ReviewersUpdate by Person B",
+          "publishedDate": "2026-11-25T04:01:00Z",
+          "lastUpdatedDate": "2026-11-25T04:01:00Z",
+          "lastContentUpdatedDate": "2026-11-25T04:01:00Z",
+          "commentType": "system",
+          "usersLiked": []
+        }
+      ],
+      "threadContext": null,
+      "properties": {
+        "CodeReviewThreadType": {
+          "$type": "System.String",
+          "$value": "ReviewersUpdate"
+        }
+      },
+      "identities": {
+        "1": {
+          "displayName": "Person B",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+            }
+          },
+          "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+          "uniqueName": "EXAMPLE\\person.b",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+        }
+      },
+      "isDeleted": false
+    },
+    {
+      "pullRequestThreadContext": null,
+      "id": 2,
+      "publishedDate": "2026-11-25T07:10:00Z",
+      "lastUpdatedDate": "2026-11-25T07:10:00Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Person A",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/a1a1a1a1-0000-4000-8000-00000000000a",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.A"
+              }
+            },
+            "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+            "uniqueName": "EXAMPLE\\person.a",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=a1a1a1a1-0000-4000-8000-00000000000a",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A"
+          },
+          "content": "Please extract this retry loop into a helper.",
+          "publishedDate": "2026-11-25T07:10:00Z",
+          "lastUpdatedDate": "2026-11-25T07:10:00Z",
+          "lastContentUpdatedDate": "2026-11-25T07:10:00Z",
+          "commentType": "text",
+          "usersLiked": []
+        },
+        {
+          "id": 2,
+          "parentCommentId": 1,
+          "author": {
+            "displayName": "Person B",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+              }
+            },
+            "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+            "uniqueName": "EXAMPLE\\person.b",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+          },
+          "content": "Done.",
+          "publishedDate": "2026-11-25T08:00:00Z",
+          "lastUpdatedDate": "2026-11-25T08:00:00Z",
+          "lastContentUpdatedDate": "2026-11-25T08:00:00Z",
+          "commentType": "text",
+          "usersLiked": []
+        }
+      ],
+      "status": "fixed",
+      "threadContext": {
+        "filePath": "/src/main/App.java",
+        "rightFileStart": {
+          "line": 12,
+          "offset": 1
+        },
+        "rightFileEnd": {
+          "line": 12,
+          "offset": 20
+        }
+      },
+      "properties": {},
+      "identities": null,
+      "isDeleted": false
+    },
+    {
+      "pullRequestThreadContext": null,
+      "id": 3,
+      "publishedDate": "2026-11-25T09:00:00Z",
+      "lastUpdatedDate": "2026-11-25T09:00:00Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Person D",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/d4d4d4d4-0000-4000-8000-00000000000d",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.D"
+              }
+            },
+            "id": "d4d4d4d4-0000-4000-8000-00000000000d",
+            "uniqueName": "EXAMPLE\\person.d",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=d4d4d4d4-0000-4000-8000-00000000000d",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0D"
+          },
+          "content": "Blocking: the null check on the session is missing.",
+          "publishedDate": "2026-11-25T09:00:00Z",
+          "lastUpdatedDate": "2026-11-25T09:00:00Z",
+          "lastContentUpdatedDate": "2026-11-25T09:00:00Z",
+          "commentType": "text",
+          "usersLiked": []
+        }
+      ],
+      "status": "active",
+      "threadContext": {
+        "filePath": "/src/main/Helper.java",
+        "rightFileStart": {
+          "line": 12,
+          "offset": 1
+        },
+        "rightFileEnd": {
+          "line": 12,
+          "offset": 20
+        }
+      },
+      "properties": {},
+      "identities": null,
+      "isDeleted": false
+    },
+    {
+      "pullRequestThreadContext": null,
+      "id": 4,
+      "publishedDate": "2026-11-25T09:30:00Z",
+      "lastUpdatedDate": "2026-11-25T09:30:00Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Person D",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/d4d4d4d4-0000-4000-8000-00000000000d",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.D"
+              }
+            },
+            "id": "d4d4d4d4-0000-4000-8000-00000000000d",
+            "uniqueName": "EXAMPLE\\person.d",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=d4d4d4d4-0000-4000-8000-00000000000d",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0D"
+          },
+          "content": "Removed comment",
+          "publishedDate": "2026-11-25T09:30:00Z",
+          "lastUpdatedDate": "2026-11-25T09:30:00Z",
+          "lastContentUpdatedDate": "2026-11-25T09:30:00Z",
+          "commentType": "text",
+          "usersLiked": []
+        }
+      ],
+      "status": "closed",
+      "threadContext": null,
+      "properties": {},
+      "identities": null,
+      "isDeleted": true
+    },
+    {
+      "pullRequestThreadContext": null,
+      "id": 5,
+      "publishedDate": "2026-11-26T05:00:00Z",
+      "lastUpdatedDate": "2026-11-26T05:00:00Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Person A",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/a1a1a1a1-0000-4000-8000-00000000000a",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.A"
+              }
+            },
+            "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+            "uniqueName": "EXAMPLE\\person.a",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=a1a1a1a1-0000-4000-8000-00000000000a",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A"
+          },
+          "content": "Person A voted 10",
+          "publishedDate": "2026-11-26T05:00:00Z",
+          "lastUpdatedDate": "2026-11-26T05:00:00Z",
+          "lastContentUpdatedDate": "2026-11-26T05:00:00Z",
+          "commentType": "system",
+          "usersLiked": []
+        }
+      ],
+      "threadContext": null,
+      "properties": {
+        "CodeReviewThreadType": {
+          "$type": "System.String",
+          "$value": "VoteUpdate"
+        },
+        "CodeReviewVoteResult": {
+          "$type": "System.String",
+          "$value": "10"
+        },
+        "CodeReviewVotedByInitiatorIdentity": {
+          "$type": "System.String",
+          "$value": "1"
+        },
+        "CodeReviewVotedByIdentity": {
+          "$type": "System.String",
+          "$value": "1"
+        }
+      },
+      "identities": {
+        "1": {
+          "displayName": "Person A",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/a1a1a1a1-0000-4000-8000-00000000000a",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.A"
+            }
+          },
+          "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+          "uniqueName": "EXAMPLE\\person.a",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=a1a1a1a1-0000-4000-8000-00000000000a",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A"
+        }
+      },
+      "isDeleted": false
+    },
+    {
+      "pullRequestThreadContext": null,
+      "id": 6,
+      "publishedDate": "2026-11-26T06:00:00Z",
+      "lastUpdatedDate": "2026-11-26T06:00:00Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Person D",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/d4d4d4d4-0000-4000-8000-00000000000d",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.D"
+              }
+            },
+            "id": "d4d4d4d4-0000-4000-8000-00000000000d",
+            "uniqueName": "EXAMPLE\\person.d",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=d4d4d4d4-0000-4000-8000-00000000000d",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0D"
+          },
+          "content": "Person D voted 5",
+          "publishedDate": "2026-11-26T06:00:00Z",
+          "lastUpdatedDate": "2026-11-26T06:00:00Z",
+          "lastContentUpdatedDate": "2026-11-26T06:00:00Z",
+          "commentType": "system",
+          "usersLiked": []
+        }
+      ],
+      "threadContext": null,
+      "properties": {
+        "CodeReviewThreadType": {
+          "$type": "System.String",
+          "$value": "VoteUpdate"
+        },
+        "CodeReviewVoteResult": {
+          "$type": "System.String",
+          "$value": "5"
+        },
+        "CodeReviewVotedByInitiatorIdentity": {
+          "$type": "System.String",
+          "$value": "1"
+        },
+        "CodeReviewVotedByIdentity": {
+          "$type": "System.String",
+          "$value": "1"
+        }
+      },
+      "identities": {
+        "1": {
+          "displayName": "Person D",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/d4d4d4d4-0000-4000-8000-00000000000d",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.D"
+            }
+          },
+          "id": "d4d4d4d4-0000-4000-8000-00000000000d",
+          "uniqueName": "EXAMPLE\\person.d",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=d4d4d4d4-0000-4000-8000-00000000000d",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0D"
+        }
+      },
+      "isDeleted": false
+    },
+    {
+      "pullRequestThreadContext": null,
+      "id": 7,
+      "publishedDate": "2026-11-26T09:15:00Z",
+      "lastUpdatedDate": "2026-11-26T09:15:00Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Person B",
+            "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+            "_links": {
+              "avatar": {
+                "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+              }
+            },
+            "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+            "uniqueName": "EXAMPLE\\person.b",
+            "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+            "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+          },
+          "content": "StatusUpdate by Person B",
+          "publishedDate": "2026-11-26T09:15:00Z",
+          "lastUpdatedDate": "2026-11-26T09:15:00Z",
+          "lastContentUpdatedDate": "2026-11-26T09:15:00Z",
+          "commentType": "system",
+          "usersLiked": []
+        }
+      ],
+      "threadContext": null,
+      "properties": {
+        "CodeReviewThreadType": {
+          "$type": "System.String",
+          "$value": "StatusUpdate"
+        }
+      },
+      "identities": {
+        "1": {
+          "displayName": "Person B",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+            }
+          },
+          "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+          "uniqueName": "EXAMPLE\\person.b",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+        }
+      },
+      "isDeleted": false
+    }
+  ],
+  "count": 7
+}

@@ -173,6 +173,33 @@ class LiveSyncJobsTest
     {
         assertEquals("5 * * * *", runner.job(PlatformJobs.LIVE_HOURLY_POLL).spec().schedule());
         assertEquals("0 1 * * *", runner.job(PlatformJobs.LIVE_NIGHTLY_RECONCILE).spec().schedule());
+        assertEquals("*/15 * * * *", runner.job(PlatformJobs.LIVE_QUARTER_HOURLY_POLL).spec().schedule());
+    }
+
+    /** Change tfs-live-connector 2.3: a tool in the 15-minute mode is polled by that job, and skipped by the hourly one. */
+    @Test
+    void theQuarterHourlyPollTakesToolsInItsModeAndTheHourlyPollSkipsThem() throws Exception
+    {
+        run(PlatformJobs.LIVE_NIGHTLY_RECONCILE);
+
+        api.exec("INSERT INTO integration_settings (tool, sync_mode) VALUES ('jira', 'quarter_hourly') "
+                + "ON CONFLICT (tool) DO UPDATE SET sync_mode = EXCLUDED.sync_mode");
+
+        try
+        {
+            mock.reset();
+
+            assertEquals("not_due", jira(run(PlatformJobs.LIVE_HOURLY_POLL)).getString("outcome"));
+
+            JsonObject quarter = jira(run(PlatformJobs.LIVE_QUARTER_HOURLY_POLL));
+
+            assertEquals("success", quarter.getString("outcome"), quarter.encode());
+            assertEquals("quarter_hourly", trigger(quarter.getString("syncLogId")));
+        }
+        finally
+        {
+            api.exec("UPDATE integration_settings SET sync_mode = 'webhooks_hourly' WHERE tool = 'jira'");
+        }
     }
 
     @Test

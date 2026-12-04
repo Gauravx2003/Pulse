@@ -25,8 +25,11 @@ public final class SyncLogRepository extends BaseRepository
 
     public static final String WEBHOOK = "webhook";
 
+    /** The 15-minute poll (job {@code live.quarter-hourly-poll}, change tfs-live-connector). */
+    public static final String QUARTER_HOURLY = "quarter_hourly";
+
     /** Every value of {@code sync_log.trigger}. */
-    public static final Set<String> TRIGGERS = Set.of(MANUAL, HOURLY, NIGHTLY, WEBHOOK);
+    public static final Set<String> TRIGGERS = Set.of(MANUAL, HOURLY, NIGHTLY, WEBHOOK, QUARTER_HOURLY);
 
     private static final String COLUMNS = "id, tool, started_at, finished_at, outcome, counts, message, "
             + "triggered_by, simulated, trigger";
@@ -39,7 +42,8 @@ public final class SyncLogRepository extends BaseRepository
     /**
      * Opens a run with outcome {@code running}; resolves to the row.
      *
-     * @param trigger what started the run: {@code manual}, {@code hourly}, {@code nightly} or {@code webhook}
+     * @param trigger what started the run: {@code manual}, {@code hourly}, {@code nightly}, {@code webhook} or
+     *                {@code quarter_hourly}
      *                (V191 checks it)
      */
     public Future<JsonObject> start(String tool, UUID triggeredBy, boolean simulated, String trigger)

@@ -52,6 +52,9 @@ public final class LiveSyncDriver
 
     public static final String NIGHTLY_MODE = "nightly";
 
+    /** Polled every 15 minutes and re-read nightly; the hourly poll skips it (change tfs-live-connector). */
+    public static final String QUARTER_HOURLY_MODE = "quarter_hourly";
+
     public static final String NOT_DUE = "not_due";
 
     public static final String SKIPPED = "skipped";
@@ -62,7 +65,8 @@ public final class LiveSyncDriver
     private static final Map<String, Set<String>> ACCEPTS = Map.of(
             WEBHOOKS_HOURLY, Set.of(SyncLogRepository.WEBHOOK, SyncLogRepository.HOURLY, SyncLogRepository.NIGHTLY),
             HOURLY_MODE, Set.of(SyncLogRepository.HOURLY, SyncLogRepository.NIGHTLY),
-            NIGHTLY_MODE, Set.of(SyncLogRepository.NIGHTLY));
+            NIGHTLY_MODE, Set.of(SyncLogRepository.NIGHTLY),
+            QUARTER_HOURLY_MODE, Set.of(SyncLogRepository.QUARTER_HOURLY, SyncLogRepository.NIGHTLY));
 
     private static final Set<String> TRUE = Set.of("true", "1", "yes", "on");
 
@@ -179,7 +183,11 @@ public final class LiveSyncDriver
             return Future.succeededFuture(false);
         }
 
-        return new SyncModeRepository(ctx.sql()).mode(tool).map(mode -> accepts(mode, trigger));
+        LiveConnector connector = ctx.connectors().get(tool);
+
+        String fallback = connector == null ? WEBHOOKS_HOURLY : connector.defaultSyncMode();
+
+        return new SyncModeRepository(ctx.sql()).mode(tool, fallback).map(mode -> accepts(mode, trigger));
     }
 
     /** True when sync mode {@code mode} accepts {@code trigger} (the table above). */

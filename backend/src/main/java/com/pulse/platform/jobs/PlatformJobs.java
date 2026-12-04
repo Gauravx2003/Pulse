@@ -33,6 +33,12 @@ public final class PlatformJobs
      */
     public static final String LIVE_HOURLY_POLL = "live.hourly-poll";
 
+    /**
+     * Every-15-minutes incremental sync of every connected live tool in the {@code quarter_hourly} sync mode (change
+     * tfs-live-connector design.md decision 6). The hourly poll skips those tools.
+     */
+    public static final String LIVE_QUARTER_HOURLY_POLL = "live.quarter-hourly-poll";
+
     /** Nightly full re-read of every connected live tool, whatever its sync mode; before the 02:30 purge. */
     public static final String LIVE_NIGHTLY_RECONCILE = "live.nightly-reconcile";
 
@@ -56,8 +62,12 @@ public final class PlatformJobs
                                 + "than 30 days; scores derived from them stay",
                         PlatformJobs::purge),
                 JobSpec.of(LIVE_HOURLY_POLL, "5 * * * *",
-                        "Syncs each connected live tool from its cursor, unless its sync mode is Nightly only",
+                        "Syncs each connected live tool from its cursor, unless its sync mode is Nightly only or every "
+                                + "15 minutes",
                         ctx -> new LiveSyncDriver(ctx).syncConnected(SyncLogRepository.HOURLY, false)),
+                JobSpec.of(LIVE_QUARTER_HOURLY_POLL, "*/15 * * * *",
+                        "Syncs each connected live tool whose sync mode is Every 15 minutes from its cursor",
+                        ctx -> new LiveSyncDriver(ctx).syncConnected(SyncLogRepository.QUARTER_HOURLY, false)),
                 JobSpec.of(LIVE_NIGHTLY_RECONCILE, "0 1 * * *",
                         "Re-reads everything in each connected live tool's scope, whatever its sync mode",
                         ctx -> new LiveSyncDriver(ctx).syncConnected(SyncLogRepository.NIGHTLY, true)));

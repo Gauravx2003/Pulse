@@ -11,6 +11,7 @@ import io.vertx.core.http.RequestOptions;
 import io.vertx.core.json.Json;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import io.vertx.core.net.PemTrustOptions;
 import io.vertx.core.net.SocketAddress;
 import io.vertx.core.streams.WriteStream;
 import io.vertx.ext.web.client.HttpResponse;
@@ -95,8 +96,20 @@ public class GuardedHttp implements AutoCloseable
     }
 
     /**
+     * A client for {@code tool} that also trusts the PEM file configured for it ({@link TlsTrust}, change
+     * tfs-live-connector), loaded off the event loop; with none configured, the plain client.
+     */
+    public static Future<GuardedHttp> create(Vertx vertx, String tool, JsonArray allowedOrigins, JsonObject appConfig)
+    {
+        return TlsTrust.load(vertx, appConfig, tool).map(pems ->
+                new GuardedHttp(vertx, tool, allowedOrigins, pems == null ? new JsonObject()
+                        : new JsonObject().put("trustPems", pems), InetAddress::getAllByName));
+    }
+
+    /**
      * As above with limits from {@code options}: {@code connectTimeoutMs}, {@code readTimeoutMs},
-     * {@code maxBytes} (each at most the standard value), and a resolver (tests).
+     * {@code maxBytes} (each at most the standard value), {@code trustPems} (PEM blocks to trust instead of the
+     * JVM defaults, from {@link TlsTrust#load}, which includes them), and a resolver (tests).
      */
     public GuardedHttp(Vertx vertx, String tool, JsonArray allowedOrigins, JsonObject options, Resolver resolver)
     {
@@ -114,7 +127,7 @@ public class GuardedHttp implements AutoCloseable
 
         this.maxBytes = Math.min(o.getLong("maxBytes", MAX_BYTES), MAX_BYTES);
 
-        this.client = WebClient.create(vertx, new WebClientOptions()
+        WebClientOptions clientOptions = new WebClientOptions()
                 .setFollowRedirects(false)
                 .setConnectTimeout(connectTimeoutMs)
                 .setIdleTimeout(0)
@@ -122,7 +135,21 @@ public class GuardedHttp implements AutoCloseable
                 .setForceSni(true)
                 .setTryUseCompression(false)
                 .setKeepAlive(true)
-                .setUserAgent("Pulse live connector"));
+                .setUserAgent("Pulse live connector");
+
+        JsonArray pems = o.getJsonArray("trustPems");
+
+        if (pems != null && !pems.isEmpty())
+        {
+            // the JVM defaults and the Admin's file, both already in the list (TlsTrust); never trustAll
+            PemTrustOptions trust = new PemTrustOptions();
+
+            pems.forEach(pem -> trust.addCertValue(Buffer.buffer(pem.toString())));
+
+            clientOptions.setTrustOptions(trust);
+        }
+
+        this.client = WebClient.create(vertx, clientOptions);
     }
 
     /** The declared origins, normalized: {@code [{scheme, host, port, pathPrefix}]}. */
@@ -486,7 +513,27 @@ public class GuardedHttp implements AutoCloseable
             return LiveHttpException.failed(LiveHttpException.TIMEOUT, "No answer in time");
         }
 
+        if (untrusted(err))
+        {
+            return LiveHttpException.failed(LiveHttpException.TLS_UNTRUSTED, "Certificate not trusted");
+        }
+
         return LiveHttpException.failed(LiveHttpException.CONNECTION, "Connection failed");
+    }
+
+    /** Whether the failure is a TLS handshake refusing the server's certificate or its host name. */
+    static boolean untrusted(Throwable err)
+    {
+        for (Throwable t = err; t != null; t = t.getCause() == t ? null : t.getCause())
+        {
+            if (t instanceof javax.net.ssl.SSLHandshakeException || t instanceof java.security.cert.CertificateException
+                    || t instanceof javax.net.ssl.SSLPeerUnverifiedException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // ------------------------------------------------------------------ size cap

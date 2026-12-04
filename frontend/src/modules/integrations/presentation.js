@@ -7,6 +7,7 @@ export const SYNC_MODE_LABELS = {
   webhooks_hourly: 'Webhooks + hourly',
   hourly: 'Hourly poll only',
   nightly: 'Nightly only',
+  quarter_hourly: 'Every 15 minutes',
 };
 
 /** What each sync mode does for a live tool (change jira-scheduled-sync-and-webhooks, design decision 1). */
@@ -15,6 +16,8 @@ export const SYNC_MODE_HELP = {
     'Webhook events sync it within about a minute, once its webhook is registered. An hourly poll at minute 5 picks up anything missed, and a full re-read runs nightly at 01:00.',
   hourly: 'An hourly poll at minute 5, and a full re-read nightly at 01:00. Webhook events are ignored.',
   nightly: 'A full re-read nightly at 01:00 only. Use Sync now for anything sooner.',
+  quarter_hourly:
+    'A poll every 15 minutes, and a full re-read nightly at 01:00. Webhook events are ignored. For a tool that sends no webhooks, such as TFS.',
 };
 
 /**
@@ -37,6 +40,7 @@ export const TRIGGER_LABELS = {
   hourly: 'Hourly poll',
   nightly: 'Nightly reconcile',
   webhook: 'Webhook',
+  quarter_hourly: '15-minute poll',
 };
 
 export function triggerLabel(trigger) {

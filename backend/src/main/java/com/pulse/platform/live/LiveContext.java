@@ -1,8 +1,11 @@
 package com.pulse.platform.live;
 
 import com.pulse.platform.accounts.ExternalAccountService;
+import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -18,6 +21,8 @@ import java.util.Objects;
  *   <li>{@link #http()}: the guarded client bound to {@code allowedOrigins(config)}; the only way to
  *       reach the network.</li>
  *   <li>{@link #accounts()}: person matching; call {@code resolve} for every assignee and author.</li>
+ *   <li>{@link #lookup}: read-only access to columns of rows the connector stored earlier (change
+ *       tfs-live-connector), so it can skip work whose input did not change.</li>
  * </ul>
  */
 public interface LiveContext extends AutoCloseable
@@ -33,6 +38,23 @@ public interface LiveContext extends AutoCloseable
 
     ExternalAccountService accounts();
 
+    /** The platform's read of stored rows behind {@link #lookup}. */
+    @FunctionalInterface
+    interface Lookup
+    {
+        Future<JsonArray> rows(String entity, String source, List<String> externalIds, List<String> columns);
+    }
+
+    /**
+     * Columns of rows this tool stored earlier (its own source only), by external id: {@code [{external_id,
+     * <column>...}]}, nothing for an id never stored. Read only. Without a lookup (tests, Test connection) it answers
+     * nothing, which a connector must treat as "not stored yet".
+     */
+    default Future<JsonArray> lookup(String entity, List<String> externalIds, List<String> columns)
+    {
+        return Future.succeededFuture(new JsonArray());
+    }
+
     /** Releases the HTTP client. Idempotent. */
     @Override
     default void close()
@@ -43,6 +65,13 @@ public interface LiveContext extends AutoCloseable
     /** A context over the given parts; the platform (and tests, with a fake service) build it this way. */
     static LiveContext of(String tool, JsonObject config, String secret, GuardedHttp http,
                           ExternalAccountService accounts)
+    {
+        return of(tool, config, secret, http, accounts, null);
+    }
+
+    /** As above, with {@code lookup} reading stored rows under the source {@code tool} (null: none stored). */
+    static LiveContext of(String tool, JsonObject config, String secret, GuardedHttp http,
+                          ExternalAccountService accounts, Lookup lookup)
     {
         Objects.requireNonNull(tool, "tool");
         Objects.requireNonNull(http, "http");
@@ -80,6 +109,13 @@ public interface LiveContext extends AutoCloseable
             public ExternalAccountService accounts()
             {
                 return accounts;
+            }
+
+            @Override
+            public Future<JsonArray> lookup(String entity, List<String> externalIds, List<String> columns)
+            {
+                return lookup == null ? Future.succeededFuture(new JsonArray())
+                        : lookup.rows(entity, tool, externalIds, columns);
             }
 
             @Override

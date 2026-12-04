@@ -46,7 +46,7 @@ final class IntegrationsService
 {
     static final String JIRA = "jira";
 
-    static final List<String> SYNC_MODES = List.of("webhooks_hourly", "hourly", "nightly");
+    static final List<String> SYNC_MODES = List.of("webhooks_hourly", "hourly", "nightly", "quarter_hourly");
 
     /** A token that expires within this many days puts its tile in the "Token expires in N days" state. */
     static final int EXPIRY_WARNING_DAYS = 14;
@@ -149,7 +149,7 @@ final class IntegrationsService
                     .put("scopeWarning", broad.isEmpty() ? null
                             : "Write scope is not needed: Pulse only reads (" + String.join(", ",
                             broad.stream().map(String::valueOf).toList()) + ")")
-                    .put("syncMode", settings.getString("sync_mode", SYNC_MODES.get(0)))
+                    .put("syncMode", settings.getString("sync_mode", defaultSyncMode(id)))
                     .put("syncModes", new JsonArray(SYNC_MODES))
                     .put("config", JIRA.equals(id) ? jiraConfig(settings) : null)
                     .put("syncLog", all.<JsonArray>resultAt(0))
@@ -680,6 +680,14 @@ final class IntegrationsService
         }
 
         return t;
+    }
+
+    /** The sync mode of a tool never saved in Settings: its live connector's default, else the first mode. */
+    private String defaultSyncMode(String tool)
+    {
+        LiveConnector live = ctx.connectors().get(tool);
+
+        return live == null ? SYNC_MODES.get(0) : live.defaultSyncMode();
     }
 
     private static JsonObject jiraConfig(JsonObject settings)

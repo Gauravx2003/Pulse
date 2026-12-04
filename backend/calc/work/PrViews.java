@@ -57,9 +57,14 @@ public final class PrViews
     {
     }
 
+    /** A Jira issue key anywhere in a title. */
+    private static final Pattern JIRA_KEY = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
+
     /**
      * A title that meets the standard for one that does not, or null when it already does: the seeded
-     * suggestion when it meets the standard, otherwise {@code WORKITEM type: summary} with the linked
+     * suggestion when it meets the standard; for a title with no Jira key, {@code KEY | <original title>} with the
+     * linked work item when that meets the standard (change tfs-live-connector: the team's pipe convention);
+     * otherwise {@code WORKITEM type: summary} with the linked
      * work item (or {@value #NO_WORK_ITEM}), a type read from the words of the title, and the summary
      * without a full stop, padded or cut to 10–72 characters.
      */
@@ -75,6 +80,16 @@ public final class PrViews
         if (suggested != null && PrStandard.titleOk(suggested, rules))
         {
             return suggested;
+        }
+
+        if (workItemKey != null && !workItemKey.isBlank() && !JIRA_KEY.matcher(text).find())
+        {
+            String piped = workItemKey + " | " + text.strip();
+
+            if (PrStandard.titleOk(piped, rules))
+            {
+                return piped;
+            }
         }
 
         Matcher m = PREFIX.matcher(text);
@@ -164,7 +179,14 @@ public final class PrViews
 
         for (JsonObject pr : prs)
         {
-            if (personId.equals(pr.getString("authorId")))
+            boolean draft = PrStandard.draft(pr);
+
+            if (personId.equals(pr.getString("authorId")) && draft)
+            {
+                // listed with a Draft badge, never scored (change tfs-live-connector)
+                mine.add(row(pr).put("checks", new JsonArray()).put("score", (Object) null).put("suggestedTitle", (Object) null));
+            }
+            else if (personId.equals(pr.getString("authorId")))
             {
                 JsonArray dots = new JsonArray();
 
@@ -187,8 +209,7 @@ public final class PrViews
                         counts[0] += ok ? 1 : 0;
                     }
 
-                    dots.add(new JsonObject().put("k", key).put("l", check.getString("l"))
-                            .put("state", ok == null ? "pending" : ok ? "pass" : "fail"));
+                    dots.add(new JsonObject().put("k", key).put("l", check.getString("l")).put("state", state(check)));
                 }
 
                 mine.add(row(pr)
@@ -202,7 +223,7 @@ public final class PrViews
             {
                 JsonObject review = (JsonObject) item;
 
-                if (!personId.equals(review.getString("reviewerId")))
+                if (draft || !personId.equals(review.getString("reviewerId")))
                 {
                     continue;
                 }
@@ -248,6 +269,19 @@ public final class PrViews
                 .put("reviews", reviews);
     }
 
+    /** A check's state: pass, fail, pending, or na when it does not apply (a build with no build policy). */
+    public static String state(JsonObject check)
+    {
+        Boolean ok = check.getBoolean("ok");
+
+        if (ok == null)
+        {
+            return check.getBoolean("na", false) ? "na" : "pending";
+        }
+
+        return ok ? "pass" : "fail";
+    }
+
     private static JsonObject row(JsonObject pr)
     {
         return new JsonObject()
@@ -259,6 +293,10 @@ public final class PrViews
                 .put("status", pr.getString("status"))
                 .put("openedAt", pr.getString("openedAt"))
                 .put("linesChanged", pr.getValue("linesChanged"))
+                .put("filesChanged", pr.getValue("filesChanged"))
+                .put("sizeApproximate", PrStandard.approximate(pr))
+                .put("isDraft", PrStandard.draft(pr))
+                .put("buildState", pr.getString("buildState"))
                 .put("approvals", PrStandard.approvals(pr))
                 .put("url", pr.getString("url"));
     }

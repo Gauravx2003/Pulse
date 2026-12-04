@@ -47,7 +47,8 @@ class BaseSeedTest {
         ScriptCatalog platform = ScriptCatalog.load(BaseSeedTest.class.getClassLoader(), List.of(ScriptCatalog.PLATFORM));
         await(MigrationRunner.migrate(owner, platform));
         List<SqlScript> seeded = await(MigrationRunner.seed(owner, platform, true));
-        assertEquals(List.of(100, 110, 120, 130, 150), seeded.stream().map(SqlScript::version).toList());
+        // S101 (change tfs-live-connector): the TFS launch defaults of the PR standard, a base seed after S100
+        assertEquals(List.of(100, 101, 110, 120, 130, 150), seeded.stream().map(SqlScript::version).toList());
     }
 
     @AfterAll

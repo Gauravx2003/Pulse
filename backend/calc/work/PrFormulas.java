@@ -22,6 +22,9 @@ import java.util.UUID;
  * read with their reviews and each reviewer's comments; a comment belongs to the review it names, or to
  * its author's review on that PR. The standard (title rule, size limit, approvals, comment length and
  * which checks are on) comes from the rules in force.
+ *
+ * <p>Rows are read through the {@code *_with_people} views (V399, change tfs-live-connector): a seed row keeps its
+ * person columns, a live TFS row resolves its account ids to people through {@code external_accounts}.
  */
 public final class PrFormulas implements FormulaModule
 {
@@ -55,6 +58,8 @@ public final class PrFormulas implements FormulaModule
                    to_char(p.merged_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "mergedAt",
                    p.lines_changed AS "linesChanged", p.files_changed AS "filesChanged", p.has_summary AS "hasSummary", p.has_testing AS "hasTesting",
                    p.has_risk AS "hasRisk", p.build_passed AS "buildPassed", p.first_review_hours AS "firstReviewHours",
+                   p.build_state AS "buildState", p.is_draft AS "isDraft", p.size_approximate AS "sizeApproximate",
+                   to_json(p.description_headings) AS "descriptionHeadings",
                    extract(epoch FROM p.opened_at)::bigint AS "openedEpoch",
                    coalesce((SELECT json_agg(json_build_object(
                                  'reviewerId', r.reviewer_id, 'vote', r.vote,
@@ -62,14 +67,14 @@ public final class PrFormulas implements FormulaModule
                                  'reviewerName', (SELECT v.name FROM people v WHERE v.id = r.reviewer_id),
                                  'comments', coalesce((SELECT json_agg(json_build_object('body', c.body, 'isResolved', c.is_resolved)
                                                                 ORDER BY c.commented_at, c.id)
-                                                       FROM pr_comments c
+                                                       FROM pr_comments_with_people c
                                                        WHERE c.pull_request_id = p.id
                                                          AND (c.review_id = r.id
                                                               OR (c.review_id IS NULL AND c.author_id = r.reviewer_id))),
                                                       '[]'::json))
                                  ORDER BY r.reviewed_at NULLS LAST, r.id)
-                             FROM pr_reviews r WHERE r.pull_request_id = p.id), '[]'::json) AS reviews
-            FROM pull_requests p LEFT JOIN people a ON a.id = p.author_id
+                             FROM pr_reviews_with_people r WHERE r.pull_request_id = p.id), '[]'::json) AS reviews
+            FROM pull_requests_with_people p LEFT JOIN people a ON a.id = p.author_id
             """;
 
     @Override
@@ -119,18 +124,26 @@ public final class PrFormulas implements FormulaModule
 
     /**
      * {@code work.prStandard {}}: the checks with whether each is on, and the title pattern, size limit,
-     * approvals, comment length, first-review SLA and target of the rules in force.
+     * approvals, required description headings, minimum review sample, comment length, first-review SLA and target
+     * of the rules in force.
      */
     private static Future<Object> standard(CalcContext ctx, JsonObject params)
     {
         JsonObject r = ctx.rules();
 
+        JsonArray headings = new JsonArray();
+
+        r.getJsonArray("prDescHeadings", new JsonArray()).forEach(h -> headings.add(PrStandard.headingLabel(String.valueOf(h))));
+
+        int approvals = r.getInteger("prMinAppr", 2);
+
         JsonArray checks = new JsonArray()
                 .add(check("title", "Title follows the standard", true))
                 .add(check("item", "Linked work item", r.getBoolean("prItem", true)))
-                .add(check("desc", "Description template", r.getBoolean("prDesc", true)))
+                .add(check("desc", headings.isEmpty() ? "Description template"
+                        : "Description headings: " + String.join(" · ", headings.getList()), r.getBoolean("prDesc", true)))
                 .add(check("size", "Size within " + r.getInteger("prMaxLines", 400) + " lines", true))
-                .add(check("appr", r.getInteger("prMinAppr", 2) + " approvals", true))
+                .add(check("appr", approvals + " approval" + (approvals == 1 ? "" : "s"), true))
                 .add(check("build", "Build passed", true))
                 .add(check("threads", "Blocking threads resolved", r.getBoolean("prThreads", true)));
 
@@ -138,7 +151,9 @@ public final class PrFormulas implements FormulaModule
                 .put("checks", checks)
                 .put("titlePattern", PrStandard.titleRule(r).pattern())
                 .put("maxLines", r.getInteger("prMaxLines", 400))
-                .put("minApprovals", r.getInteger("prMinAppr", 2))
+                .put("minApprovals", approvals)
+                .put("descriptionHeadings", headings)
+                .put("minSample", r.getInteger("prMinSample", 0))
                 .put("commentMin", r.getInteger("prCmtMin", 20))
                 .put("firstReviewSlaHours", r.getInteger("prSla", 24))
                 .put("target", r.getInteger("prTarget", 85))
@@ -155,7 +170,7 @@ public final class PrFormulas implements FormulaModule
         return WorkSql.rows(ctx, PR_ROW + """
                          WHERE ($1::date IS NULL OR (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date >= $1)
                            AND ($2::date IS NULL OR (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date <= $2)
-                           AND (p.author_id = $3 OR EXISTS (SELECT 1 FROM pr_reviews r
+                           AND (p.author_id = $3 OR EXISTS (SELECT 1 FROM pr_reviews_with_people r
                                                             WHERE r.pull_request_id = p.id AND r.reviewer_id = $3))
                         ORDER BY p.opened_at, p.id""",
                 Tuple.tuple().addLocalDate(range[0]).addLocalDate(range[1]).addUUID(person));
@@ -199,8 +214,8 @@ public final class PrFormulas implements FormulaModule
     }
 
     /**
-     * {@code work.prDetail {pr}}: one PR's checks with their reasons and a {@code state} of pass, fail or
-     * pending (a pending check's {@code ok} reads as not applicable), its score and each reviewer's
+     * {@code work.prDetail {pr}}: one PR's checks with their reasons and a {@code state} of pass, fail,
+     * pending or na (no build policy; a pending or na check's {@code ok} is null), its score (null for a draft) and each reviewer's
      * comments with their class; null when it does not exist.
      */
     private static Future<Object> detail(CalcContext ctx, JsonObject params)
@@ -236,14 +251,13 @@ public final class PrFormulas implements FormulaModule
                 reviews.add(review.put("comments", classed));
             }
 
+            boolean draft = PrStandard.draft(pr);
+
             boolean stamp = false;
 
             for (Object item : reviews)
             {
-                JsonObject review = (JsonObject) item;
-
-                stamp |= review.getString("vote", "").startsWith("Approved") && review.getJsonArray("comments").isEmpty()
-                        && pr.getInteger("linesChanged", 0) > PrStandard.RUBBER_STAMP_LINES;
+                stamp |= !draft && PrStandard.rubberStamp(pr, (JsonObject) item);
             }
 
             JsonArray checks = new JsonArray();
@@ -252,15 +266,13 @@ public final class PrFormulas implements FormulaModule
             {
                 JsonObject check = ((JsonObject) item).copy();
 
-                Boolean ok = check.getBoolean("ok");
-
-                checks.add(check.put("state", ok == null ? "pending" : ok ? "pass" : "fail"));
+                checks.add(check.put("state", PrViews.state(check)));
             }
 
             return new JsonObject()
                     .put("id", pr.getString("id"))
                     .put("checks", checks)
-                    .put("score", PrStandard.score(pr, rules))
+                    .put("score", draft ? null : (Object) PrStandard.score(pr, rules))
                     .put("titleOk", PrStandard.titleOk(pr.getString("title"), rules))
                     .put("overFirstReviewSla", Workload.orZero(Workload.number(pr, "firstReviewHours"))
                             > rules.getDouble("prSla", 24.0))
@@ -278,6 +290,9 @@ public final class PrFormulas implements FormulaModule
                             .put("mergedAt", pr.getString("mergedAt"))
                             .put("linesChanged", pr.getValue("linesChanged"))
                             .put("filesChanged", pr.getValue("filesChanged"))
+                            .put("sizeApproximate", PrStandard.approximate(pr))
+                            .put("isDraft", draft)
+                            .put("buildState", pr.getString("buildState"))
                             .put("firstReviewHours", pr.getValue("firstReviewHours"))
                             .put("workItemKey", pr.getString("workItemKey"))
                             .put("url", pr.getString("url")))

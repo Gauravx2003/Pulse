@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
 import java.util.Map;
+import java.util.Set;
 
 import static com.pulse.testsupport.TestApi.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -91,12 +92,23 @@ class RulesRoutesTest
     @Order(2)
     void freshInstallEqualsDocumentedDefaults() throws Exception
     {
-        JsonObject seeded = api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 1").getJsonObject("rule_set");
+        JsonObject seeded = api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 2").getJsonObject("rule_set");
 
         // the working-day window came after the seed (change jira-derived-hours): it reads its default
-        assertFalse(seeded.containsKey("workday"), "the seeded version 1 predates the working-day window");
+        assertFalse(seeded.containsKey("workday"), "the seeded rule set predates the working-day window");
         assertEquals(RuleCatalogue.defaults(), RuleCatalogue.withDefaults(seeded),
-                "seed version 1 must equal the catalogue defaults, with later rules at their default");
+                "the seeded rule set must equal the catalogue defaults, with later rules at their default");
+
+        // change tfs-live-connector (S101): version 2 moves the two PR defaults S100 wrote as version 1
+        JsonObject s101 = api.queryOne("SELECT diff, reason FROM rule_versions WHERE version = 2");
+
+        assertEquals(new JsonObject().put("before", 2).put("after", 1), s101.getJsonObject("diff").getJsonObject("prMinAppr"));
+        assertEquals(RuleCatalogue.PR_TITLE_DEFAULT, s101.getJsonObject("diff").getJsonObject("prTitle").getString("after"));
+        assertEquals(Set.of("prMinAppr", "prTitle"), s101.getJsonObject("diff").fieldNames(), "nothing else moved");
+        assertEquals(2, api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 1").getJsonObject("rule_set")
+                .getInteger("prMinAppr"), "version 1 is kept as S100 wrote it");
+        assertEquals(1, api.queryOne("SELECT value FROM rules WHERE key = 'prMinAppr'").getInteger("value"),
+                "the current value moved with it");
 
         JsonObject workday = rulesInForce().getJsonObject("workday");
 
@@ -223,6 +235,49 @@ class RulesRoutesTest
         assertEquals("09:45", rulesInForce().getJsonObject("att").getString("lateAfter"));
     }
 
+    /** Change tfs-live-connector, task 6.1: the PR card's launch defaults and the description headings list. */
+    @Test
+    @Order(3)
+    void thePrCardHasTheLaunchDefaultsAndAnEditableHeadingsList() throws Exception
+    {
+        JsonObject card = api.get("/api/v1/rules/groups/" + RuleCatalogue.PR_STANDARD, admin).bodyAsJsonObject();
+
+        Map<String, Object> values = new java.util.HashMap<>();
+
+        card.getJsonArray("fields").forEach(f -> values.put(((JsonObject) f).getString("path"), ((JsonObject) f).getValue("value")));
+
+        assertEquals(1, values.get("prMinAppr"));
+        assertEquals(10, values.get("prMinSample"));
+        assertEquals(new JsonArray().add("summary|problem"), values.get("prDescHeadings"));
+        assertEquals(RuleCatalogue.PR_TITLE_DEFAULT, values.get("prTitle"));
+
+        HttpResponse<Buffer> empty = save(RuleCatalogue.PR_STANDARD, new JsonObject().put("prDescHeadings", new JsonArray()));
+
+        assertEquals(400, empty.statusCode(), "an empty list: turn the description check off instead");
+        assertEquals("values.prDescHeadings", TestApi.error(empty).getString("field"));
+
+        HttpResponse<Buffer> blank = save(RuleCatalogue.PR_STANDARD,
+                new JsonObject().put("prDescHeadings", new JsonArray().add("summary").add(" | ")));
+
+        assertEquals(400, blank.statusCode(), "an entry with no heading");
+
+        HttpResponse<Buffer> sample = save(RuleCatalogue.PR_STANDARD, new JsonObject().put("prMinSample", 51));
+
+        assertEquals(400, sample.statusCode(), "the minimum sample is 0–50");
+
+        HttpResponse<Buffer> ok = save(RuleCatalogue.PR_STANDARD, new JsonObject()
+                .put("prDescHeadings", new JsonArray().add(" Summary | Problem ").add("How it was tested")));
+
+        assertEquals(200, ok.statusCode(), ok.bodyAsString());
+        assertEquals(new JsonArray().add("summary|problem").add("how it was tested"), rulesInForce().getJsonArray("prDescHeadings"),
+                "stored trimmed and in lower case");
+
+        HttpResponse<Buffer> back = save(RuleCatalogue.PR_STANDARD,
+                new JsonObject().put("prDescHeadings", new JsonArray().add("summary|problem")));
+
+        assertEquals(200, back.statusCode(), back.bodyAsString());
+    }
+
     @Test
     @Order(6)
     void unsafeTitlePatternsAreRejectedWithAnExplanation() throws Exception
@@ -244,7 +299,7 @@ class RulesRoutesTest
 
         assertEquals(400, tooLong.statusCode(), "the pattern is length-limited");
 
-        String safe = RuleCatalogue.PR_TITLE_DEFAULT.replace("{8,70}", "{8,60}");
+        String safe = RuleCatalogue.PR_TITLE_DEFAULT.replace("{10,72}", "{10,60}");
 
         HttpResponse<Buffer> ok = save(RuleCatalogue.PR_STANDARD, new JsonObject().put("prTitle", safe));
 

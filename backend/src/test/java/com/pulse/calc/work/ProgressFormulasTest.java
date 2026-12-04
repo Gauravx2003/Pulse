@@ -13,6 +13,7 @@ import com.pulse.platform.db.ScriptCatalog;
 import com.pulse.platform.db.SqlExecutor;
 import com.pulse.platform.db.TestDb;
 import com.pulse.testsupport.Oracle;
+import com.pulse.testsupport.PrototypeRules;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
@@ -71,6 +72,9 @@ class ProgressFormulasTest
         prototype.loadWork();
 
         prototype.loadPrs();
+
+        // the prototype's PR standard, not the TFS launch defaults: see PrototypeRules
+        PrototypeRules.pinPrStandard(owner);
 
         prototype.loadExtraItems();
 

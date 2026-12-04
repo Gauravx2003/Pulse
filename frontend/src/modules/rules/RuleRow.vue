@@ -31,6 +31,19 @@
       @change="emit('save', text)"
     />
 
+    <textarea
+      v-else-if="field.type === 'list'"
+      :id="id"
+      v-model="text"
+      class="pl-input pl-mono rule-list"
+      rows="3"
+      spellcheck="false"
+      :disabled="disabled"
+      :aria-invalid="error ? 'true' : undefined"
+      :aria-describedby="describedBy"
+      @change="emit('save', lines(text))"
+    />
+
     <input
       v-else-if="field.type === 'time'"
       :id="id"
@@ -67,7 +80,8 @@
 
 <script setup>
 // One rule (reference 11.4 "Control pattern"): name, help line, then a range slider with the live
-// value, a switch for on/off rules, a text field for the PR title pattern and a time field for
+// value, a switch for on/off rules, a text field for the PR title pattern, a text area with one entry
+// per line for list rules (the required PR description headings) and a time field for
 // "Late after" (a 24-hour HH:MM text field: a native time input follows the browser's 12-hour locale).
 // The value is saved when the control is released (change), not on every step.
 import { computed, ref, watch } from 'vue';
@@ -91,7 +105,7 @@ watch(
   () => props.field.value,
   (v) => {
     number.value = typeof v === 'number' ? v : Number(v) || 0;
-    text.value = v === null || v === undefined ? '' : String(v);
+    text.value = v === null || v === undefined ? '' : Array.isArray(v) ? v.join('\n') : String(v);
   },
   { immediate: true },
 );
@@ -104,6 +118,14 @@ const display = computed(() => {
 
   return `${value}${props.field.unit ?? ''}`;
 });
+
+/** A list rule's entries: one per non-blank line, trimmed. */
+function lines(value) {
+  return value
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
 
 const describedBy = computed(
   () => [props.field.help && `${id}-help`, props.error && `${id}-error`].filter(Boolean).join(' ') || undefined,
@@ -157,8 +179,13 @@ const describedBy = computed(
   width: 80px;
 }
 
-.rule-pattern {
+.rule-pattern,
+.rule-list {
   font-size: 12px;
+}
+
+.rule-list {
+  resize: vertical;
 }
 
 .pl-switch,

@@ -127,14 +127,14 @@
 
 ## 6. PR standard and Rules
 
-- [ ] 6.1 Update `RuleCatalogue`:
+- [x] 6.1 Update `RuleCatalogue`:
   - the new `prTitle` default
   - `prMinAppr` 1
   - `prDescHeadings` (list, default `["summary|problem"]`) replacing the fixed template text
   - `prMinSample` (0–50, default 10)
 
   Verify: the Rules API returns the new defaults, and the Preview standard shows them.
-- [ ] 6.2 Update `PrStandard` and `PrFormulas`:
+- [x] 6.2 Update `PrStandard` and `PrFormulas`:
   - read the `*_with_people` views
   - description check from headings, with the seed-boolean fallback
   - `build_state = na` shows N/A
@@ -145,10 +145,10 @@
 
   Verify:
   - `PrStandard` tests for each spec scenario in `work/pull-requests`: team title passes, Problem heading, N/A build, draft published, very large PR, few comments, silent approver, few reviews.
-- [ ] 6.3 Update seed-dependent tests (for example `Track2SeedTest` and `DisciplineTest`) for the new defaults, and record in the test why each expected value moved.
+- [x] 6.3 Update seed-dependent tests (for example `Track2SeedTest` and `DisciplineTest`) for the new defaults, and record in the test why each expected value moved.
 
   Verify: `mvn test` with `DB_PASSWORD` and `PULSE_REQUIRE_DB=1` is green.
-- [ ] 6.4 Update `RubberStampActionProvider` so it counts only reviewers above the review minimum.
+- [x] 6.4 Update `RubberStampActionProvider` so it counts only reviewers above the review minimum.
 
   Verify: a unit test with one reviewer under and one over the minimum.
 

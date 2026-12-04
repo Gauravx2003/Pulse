@@ -8,6 +8,7 @@ import com.pulse.calc.work.WorkloadFormulas;
 import com.pulse.platform.module.ModuleRegistry;
 import com.pulse.platform.module.PulseModule;
 import com.pulse.testsupport.Oracle;
+import com.pulse.testsupport.PrototypeRules;
 import com.pulse.testsupport.RoleMatrix;
 import com.pulse.testsupport.TestApi;
 import io.vertx.core.buffer.Buffer;
@@ -111,6 +112,9 @@ class FullOracleTest
                 .put("calc.closePeriods", false);
 
         api = TestApi.start(PORT, config, productModules());
+
+        // the prototype's PR standard, not the TFS launch defaults: see PrototypeRules
+        PrototypeRules.pinPrStandard(api.sql());
 
         calc = new CalcService(api.sql(), PulseClock.of(Clock.systemUTC(), TODAY, false), FormulaRegistry.discover());
 

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -25,7 +26,9 @@ import java.util.Map;
  *
  * <p>Field: {@code {path, group, label, help, type, min, max, step, unit, default}}; type is one of
  * {@code integer}, {@code number}, {@code boolean}, {@code pattern} (a regular expression, at most
- * {@link #PATTERN_MAX_LENGTH} characters) or {@code time} ({@code HH:MM}).
+ * {@link #PATTERN_MAX_LENGTH} characters), {@code time} ({@code HH:MM}) or {@code list} (1 to
+ * {@link #LIST_MAX_ITEMS} non-blank texts of at most {@link #LIST_ITEM_MAX_LENGTH} characters, stored trimmed and
+ * in lower case).
  */
 public final class RuleCatalogue
 {
@@ -39,15 +42,29 @@ public final class RuleCatalogue
 
     public static final String TIME = "time";
 
+    /** A list of short texts, such as the required PR description headings. */
+    public static final String LIST = "list";
+
+    /** Most entries a list rule holds. */
+    public static final int LIST_MAX_ITEMS = 10;
+
+    /** Longest entry of a list rule. */
+    public static final int LIST_ITEM_MAX_LENGTH = 100;
+
     /** Longest PR title pattern accepted (spec "Value validation": length-limited). */
     public static final int PATTERN_MAX_LENGTH = 200;
 
     /** The total that weight sets must reach (spec "Weights must total 100"). */
     public static final double WEIGHTS_TOTAL = 100;
 
-    /** The PR title standard of reference section 12 (prototype {@code PR_TITLE_DEFAULT}). */
+    /**
+     * The PR title standard (change tfs-live-connector, design.md decision 8): a Jira key anywhere, in either the
+     * conventional shape {@code KEY type(scope): summary} or the team's pipe shape
+     * {@code Product ver | KEY | Area | summary}. Reference section 12's stricter pattern is one Rules edit away.
+     */
     public static final String PR_TITLE_DEFAULT =
-            "^[A-Z]+-\\d+ (feat|fix|refactor|perf|test|docs|chore)(\\([a-z0-9-]+\\))?: \\S.{8,70}[^.]$";
+            "^(?=.*\\b[A-Z][A-Z0-9]+-\\d+\\b)(?:[A-Z][A-Z0-9]+-\\d+ (?:feat|fix|refactor|perf|test|docs|chore)"
+                    + "(?:\\([^)]+\\))?: .{10,72}|.+\\|.+\\|.+)$";
 
     public static final String STALENESS = "staleness_capacity";
 
@@ -87,8 +104,9 @@ public final class RuleCatalogue
      * Reference section 12 defaults, without the PR title pattern (added in {@link #defaults()}), plus the
      * working-day window (change jira-derived-hours), the activity window (change jira-open-issue-flags), the
      * Jira hygiene group (change jira-hygiene-and-slippage), the phase wait thresholds (change
-     * phase-dwell-time-tracker) and the Quality pillar bands (change bugs-support-live-redesign), which the
-     * seeded version 1 does not hold: a rule set read
+     * phase-dwell-time-tracker), the Quality pillar bands (change bugs-support-live-redesign) and the PR
+     * description headings and minimum review sample (change tfs-live-connector), which the seeded version 1 does
+     * not hold: a rule set read
      * from the database goes through {@link #withDefaults} so a later rule reads its default until saved.
      */
     private static final String DEFAULTS_JSON = """
@@ -103,8 +121,8 @@ public final class RuleCatalogue
              "quality":{"reopenBands":[3,7,12,20],"escapeBands":[5,10,20,30]},
              "pts":{"midsprint":1,"incident":2,"takeover":1,"untracked":1,"help":1,"reviews":0.5,"support":1,
                     "proactivefix":1.5,"visit":1.5,"visitDay":0.5,"visitWeekend":1,"visitEsc":0.5,"visitCsat":1},
-             "visitCap":8,"prMaxLines":400,"prMinAppr":2,"prCmtMin":20,"prSla":24,"prTarget":85,
-             "prItem":true,"prDesc":true,"prThreads":true,
+             "visitCap":8,"prMaxLines":400,"prMinAppr":1,"prCmtMin":20,"prSla":24,"prTarget":85,
+             "prItem":true,"prDesc":true,"prThreads":true,"prDescHeadings":["summary|problem"],"prMinSample":10,
              "trWa":40,"trWm":20,"trWg":20,"trWc":10,"trWp":10,"trPass":70,"trAssessDays":3,"trSignDays":5,
              "dataShare":40,
              "att":{"officeDays":3,"notice":2,"noticeLong":7,"lateAfter":"10:30","grace":3,"inCulture":true},
@@ -280,6 +298,9 @@ public final class RuleCatalogue
             case TIME:
                 return value instanceof String s && validTime(s) ? null : "must be a time as HH:MM, for example 10:30";
 
+            case LIST:
+                return listProblem(value);
+
             case PATTERN:
                 if (!(value instanceof String s) || s.isBlank())
                 {
@@ -323,7 +344,48 @@ public final class RuleCatalogue
             return LocalTime.parse(s.strip(), HH_MM).format(DateTimeFormatter.ofPattern("HH:mm"));
         }
 
+        if (f != null && LIST.equals(f.getString("type")) && value instanceof JsonArray a)
+        {
+            JsonArray out = new JsonArray();
+
+            a.forEach(item -> out.add(listEntry((String) item)));
+
+            return out;
+        }
+
         return value;
+    }
+
+    /**
+     * A list entry as stored: trimmed, lower case, with the spaces around each {@code |} removed
+     * ({@code "Summary | Problem"} is stored as {@code "summary|problem"}).
+     */
+    public static String listEntry(String entry)
+    {
+        return entry.strip().toLowerCase(Locale.ROOT).replaceAll("\\s*\\|\\s*", "|");
+    }
+
+    private static String listProblem(Object value)
+    {
+        if (!(value instanceof JsonArray a) || a.isEmpty() || a.size() > LIST_MAX_ITEMS)
+        {
+            return "must be a list of 1 to " + LIST_MAX_ITEMS + " entries";
+        }
+
+        for (Object item : a)
+        {
+            if (!(item instanceof String s) || s.isBlank() || listEntry(s).replace("|", "").isBlank())
+            {
+                return "must not have an empty entry";
+            }
+
+            if (s.strip().length() > LIST_ITEM_MAX_LENGTH)
+            {
+                return "must have entries of at most " + LIST_ITEM_MAX_LENGTH + " characters";
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -635,12 +697,17 @@ public final class RuleCatalogue
         groups.put(PR_STANDARD, group(PR_STANDARD, "Pull request standard (TFS & GitHub)", RULES_PERMISSION, null,
                 f("prTitle", "Title pattern", "Regular expression every PR title must match", PATTERN, 0, 0, 0, ""),
                 f("prItem", "Require a linked work item", "Jira key or TFS work item", BOOLEAN, 0, 0, 0, ""),
-                f("prDesc", "Require the description template", "Summary · How it was tested · Risk / rollback",
+                f("prDesc", "Require the description template", "The PR description has the required headings",
                         BOOLEAN, 0, 0, 0, ""),
+                f("prDescHeadings", "Required description headings", "One heading per entry; summary|problem accepts "
+                        + "either. PRs without markdown headings are judged on Summary, How it was tested and Risk / "
+                        + "rollback", LIST, 0, 0, 0, ""),
                 f("prThreads", "Blocking threads resolved before merge", "issue, todo and “(blocking)” comments",
                         BOOLEAN, 0, 0, 0, ""),
                 f("prMaxLines", "Max lines changed", "Bigger PRs fail the size check", INTEGER, 100, 1000, 50, ""),
                 f("prMinAppr", "Min approvals", "Before merge", INTEGER, 1, 3, 1, ""),
+                f("prMinSample", "Minimum review sample", "Comments written for the comment mix, reviews given for "
+                        + "rubber-stamp; below it shows Not enough data. 0 turns it off", INTEGER, 0, 50, 1, ""),
                 f("prCmtMin", "Min reason length", "Characters after the label for issue / suggestion / todo",
                         INTEGER, 10, 60, 5, ""),
                 f("prSla", "First review within", "Hours · shown on each PR", INTEGER, 4, 48, 4, " h"),
@@ -800,6 +867,11 @@ public final class RuleCatalogue
         if (INTEGER.equals(type) || NUMBER.equals(type))
         {
             f.put("min", min).put("max", max).put("step", step).put("unit", unit);
+        }
+
+        if (LIST.equals(type))
+        {
+            f.put("maxItems", LIST_MAX_ITEMS).put("maxLength", LIST_ITEM_MAX_LENGTH);
         }
 
         return f;

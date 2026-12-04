@@ -11,6 +11,7 @@ import com.pulse.platform.db.ScriptCatalog;
 import com.pulse.platform.db.SqlExecutor;
 import com.pulse.platform.db.TestDb;
 import com.pulse.testsupport.Oracle;
+import com.pulse.testsupport.PrototypeRules;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
@@ -78,6 +79,9 @@ class PrFormulasTest
 
         new PrototypeWork(oracle, owner).loadPrs();
 
+        // the prototype's PR standard, not the TFS launch defaults: see PrototypeRules
+        PrototypeRules.pinPrStandard(owner);
+
         for (Object item : await(owner.queryList("SELECT id, number FROM pull_requests")))
         {
             JsonObject p = (JsonObject) item;
@@ -126,6 +130,13 @@ class PrFormulasTest
                 port.remove("turnaround");
 
                 for (String key : List.of("builds", "kinds", "repos", "noWorkItem", "automation", "tests"))
+                {
+                    assertTrue(port.remove(key) != null, id + " " + period[0] + ": " + key);
+                }
+
+                // change tfs-live-connector: the minimum-sample states are not in the prototype (prMinSample is
+                // pinned to 0, so both read ok and the figures are unchanged)
+                for (String key : List.of("commentSample", "stampSample"))
                 {
                     assertTrue(port.remove(key) != null, id + " " + period[0] + ": " + key);
                 }

@@ -39,7 +39,8 @@ class DemoSeedFlagTest {
     @Test
     void demoSeedIsSkippedWhenTheFlagIsOffAndAppliesOnceTurnedOn() throws Exception {
         List<SqlScript> off = await(MigrationRunner.seed(owner, platform, false));
-        assertEquals(List.of("S100"), off.stream().map(SqlScript::label).toList());
+        // S101 (change tfs-live-connector) is a base seed too: the TFS launch defaults of the PR standard
+        assertEquals(List.of("S100", "S101"), off.stream().map(SqlScript::label).toList());
         assertEquals(0L, count("SELECT count(*) FROM users"));
         assertEquals(3L, count("SELECT count(*) FROM roles"), "base seed still loads");
         assertEquals(0L, count("SELECT count(*) FROM pulse_schema_history WHERE kind = 'SEED' AND version IN (110, 120, 130)"));

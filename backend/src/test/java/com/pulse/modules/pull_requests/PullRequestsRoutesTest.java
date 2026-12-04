@@ -76,7 +76,8 @@ class PullRequestsRoutesTest
         JsonObject standard = get(API + "/standard", RoleMatrix.EMPLOYEE);
 
         assertEquals(400, standard.getInteger("maxLines"));
-        assertEquals(2, standard.getInteger("minApprovals"));
+        // change tfs-live-connector: S101 moves the launch default from 2 to 1 (the TFS branch policy asks for one)
+        assertEquals(1, standard.getInteger("minApprovals"));
         assertEquals(85, standard.getInteger("target"));
         assertEquals(7, standard.getJsonArray("checks").size());
     }

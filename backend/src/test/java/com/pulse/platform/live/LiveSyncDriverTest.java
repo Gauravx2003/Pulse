@@ -36,15 +36,19 @@ class LiveSyncDriverTest
 
     private static final String CURSOR = "2026-11-21T11:15:00Z";
 
-    private static final List<String> MODES = List.of("webhooks_hourly", "hourly", "nightly");
+    private static final List<String> MODES = List.of("webhooks_hourly", "hourly", "nightly", "quarter_hourly");
 
-    private static final List<String> TRIGGERS = List.of("webhook", "hourly", "nightly", "manual");
+    private static final List<String> TRIGGERS = List.of("webhook", "hourly", "nightly", "manual", "quarter_hourly");
 
-    /** Design decision 1: mode -> trigger -> runs. */
+    /**
+     * Design decision 1, and the 15-minute mode of change tfs-live-connector (decision 6): mode -> trigger -> runs.
+     * Only quarter_hourly takes the 15-minute poll, and it skips the hourly poll and webhooks.
+     */
     private static final Map<String, Map<String, Boolean>> TABLE = Map.of(
-            "webhooks_hourly", Map.of("webhook", true, "hourly", true, "nightly", true, "manual", true),
-            "hourly", Map.of("webhook", false, "hourly", true, "nightly", true, "manual", true),
-            "nightly", Map.of("webhook", false, "hourly", false, "nightly", true, "manual", true));
+            "webhooks_hourly", Map.of("webhook", true, "hourly", true, "nightly", true, "manual", true, "quarter_hourly", false),
+            "hourly", Map.of("webhook", false, "hourly", true, "nightly", true, "manual", true, "quarter_hourly", false),
+            "nightly", Map.of("webhook", false, "hourly", false, "nightly", true, "manual", true, "quarter_hourly", false),
+            "quarter_hourly", Map.of("webhook", false, "hourly", false, "nightly", true, "manual", true, "quarter_hourly", true));
 
     private static TestApi api;
 

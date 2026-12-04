@@ -92,13 +92,11 @@ final class LiveConnectionsService
 
         String expiresAt = LiveConfig.expiresAt(body.getString("expiresAt"));
 
-        LiveContext live;
+        JsonArray origins;
 
         try
         {
-            JsonArray origins = connector.allowedOrigins(config);
-
-            live = LiveContext.of(tool, config, secret, new GuardedHttp(ctx.vertx(), tool, origins), ctx.accounts());
+            origins = connector.allowedOrigins(config);
         }
         catch (IllegalArgumentException e)
         {
@@ -106,26 +104,32 @@ final class LiveConnectionsService
             return Future.failedFuture(ApiException.badRequest("validation_failed", e.getMessage()).field("config"));
         }
 
-        Future<JsonObject> run;
+        // the client also trusts the PEM configured for the tool (live.tls.trust.<tool>), read off the event loop
+        return GuardedHttp.create(ctx.vertx(), tool, origins, ctx.config())
+                .compose(http ->
+                {
+                    LiveContext live = LiveContext.of(tool, config, secret, http, ctx.accounts());
 
-        try
-        {
-            run = connector.testConnection(live);
-        }
-        catch (RuntimeException e)
-        {
-            run = Future.failedFuture(e);
-        }
+                    Future<JsonObject> run;
 
-        return run
+                    try
+                    {
+                        run = connector.testConnection(live);
+                    }
+                    catch (RuntimeException e)
+                    {
+                        run = Future.failedFuture(e);
+                    }
+
+                    return run.eventually(v ->
+                    {
+                        live.close();
+
+                        return Future.succeededFuture();
+                    });
+                })
                 .map(result -> result == null ? failed(null, null, null) : result)
                 .recover(err -> Future.succeededFuture(failure(tool, err)))
-                .eventually(v ->
-                {
-                    live.close();
-
-                    return Future.succeededFuture();
-                })
                 .map(result ->
                 {
                     JsonObject out = response(result, checked.getJsonArray("warnings"), secret);

@@ -12,12 +12,12 @@
 
 ## 1. Schema
 
-- [ ] 1.1 Add platform migration `V196__person_email_aliases.sql` (additive):
+- [x] 1.1 Add platform migration `V196__person_email_aliases.sql` (additive):
   - table `person_email_aliases`: `citext` e-mail unique, status `proposed|approved|rejected`, `proposed_by`, `decided_by`, `decided_at`, `reason`
   - `external_accounts.linked_by_alias boolean NOT NULL DEFAULT false`
 
   Verify: `MigrationRunnerTest` and `check-migration-versions.sh` pass.
-- [ ] 1.2 Add work migration `V399__tfs_pull_requests.sql` (renumber if another migration takes the number first):
+- [x] 1.2 Add work migration `V399__tfs_pull_requests.sql` (renumber if another migration takes the number first):
   - **`pull_requests`:** `is_draft`, `size_approximate`, `build_state` (check `passed|failed|pending|na`), `author_account_id`, `source_branch`, `target_branch`, `description_headings text[]`, `size_commit_id`
   - **account columns:** `pr_reviews.reviewer_account_id`, `pr_comments.author_account_id`, `commit_days.account_id`
   - **views:** `pull_requests_with_people`, `pr_reviews_with_people`, `pr_comments_with_people` and `commit_days_with_people`, resolving through `external_accounts` (design decision 2)
@@ -28,7 +28,7 @@
 
 ## 2. Platform: TLS trust, read lookup and the 15-minute mode
 
-- [ ] 2.1 Add `live.tls.trust.<tool>` to `LiveConfig`, and build `GuardedHttp`'s `WebClientOptions` with `PemTrustOptions` (default CAs plus the PEM, loaded in `executeBlocking`).
+- [x] 2.1 Add `live.tls.trust.<tool>` to `LiveConfig`, and build `GuardedHttp`'s `WebClientOptions` with `PemTrustOptions` (default CAs plus the PEM, loaded in `executeBlocking`).
   - `verifyHost` stays on.
   - Map `SSLHandshakeException` to `LiveHttpException` code `tls_untrusted`.
 
@@ -36,10 +36,10 @@
   - it passes with the PEM configured
   - it fails with `tls_untrusted` without the PEM
   - it fails with the PEM configured but a host name the certificate does not list
-- [ ] 2.2 Add the read-only `LiveContext.lookup(entity, externalIds)` helper, returning stored rows' selected columns (design decision 3).
+- [x] 2.2 Add the read-only `LiveContext.lookup(entity, externalIds)` helper, returning stored rows' selected columns (design decision 3).
 
   Verify: a unit test reads `size_commit_id` for given external ids, and an unknown id returns nothing.
-- [ ] 2.3 Add the `quarter_hourly` sync mode:
+- [x] 2.3 Add the `quarter_hourly` sync mode:
   - `SyncModeRepository` and Settings text
   - the `live.quarter-hourly-poll` `JobSpec` (`*/15 * * * *`)
   - the hourly job skipping tools in that mode

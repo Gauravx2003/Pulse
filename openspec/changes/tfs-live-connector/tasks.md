@@ -154,7 +154,7 @@
 
 ## 7. E-mail aliases
 
-- [ ] 7.1 Add the alias repository and service:
+- [x] 7.1 Add the alias repository and service:
   - add and remove (`users.all`)
   - employee proposal for self only (403 otherwise)
   - decision by a `users.all` holder who is not the proposer
@@ -168,10 +168,10 @@
   - an alias already used by someone else returns 409
   - a self-proposal for someone else returns 403
   - removing an alias keeps a link an Admin set by hand
-- [ ] 7.2 Update `ExternalAccountRepository` so first-seen matching checks work e-mail or an approved alias.
+- [x] 7.2 Update `ExternalAccountRepository` so first-seen matching checks work e-mail or an approved alias.
 
   Verify: a DB test shows a `tfs-git` account under an approved alias is linked on first sight.
-- [ ] 7.3 Mount the routes (`/people/:id/aliases`, `/me/aliases`, `/aliases/:id/decision`) behind the existing policy guards. Failures go through `ctx.fail`.
+- [x] 7.3 Mount the routes (`/people/:id/aliases`, `/me/aliases`, `/aliases/:id/decision`) behind the existing policy guards. Failures go through `ctx.fail`.
 
   Verify: route tests for the status codes in 7.1, and the contract test lists the routes.
 

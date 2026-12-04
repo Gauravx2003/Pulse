@@ -176,6 +176,10 @@ An approximate PR fails the size check and counts as "big" for rubber-stamp. Mor
   - `GET/POST/DELETE /people/:id/aliases`: `users.all`
   - `POST /me/aliases`: any signed-in user, for their own person only, creating a `proposed` row
   - `PUT /aliases/:id/decision`: `users.all`, and the decider cannot be the proposer
+  - `GET /me/aliases`: any signed-in user, their own aliases and proposals, for "My profile" (task 8.3)
+  - `DELETE` takes the alias id: `/people/:id/aliases/:aliasId`
+
+  All of them are under the users module, `/api/v1/users/…`. The audit summary names the alias id, never the address.
 
   Uniqueness violations return 409.
 

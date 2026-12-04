@@ -34,6 +34,13 @@ import java.util.UUID;
  * POST   /roles                            custom role from an existing role
  * PUT    /roles/:id/permissions/:perm      grant or revoke: {granted}
  * DELETE /roles/:id                        delete a custom role nobody holds
+ *
+ * GET    /people/:id/aliases               a person's e-mail aliases and proposals        users.all
+ * POST   /people/:id/aliases               add an approved alias: {email, reason?}
+ * DELETE /people/:id/aliases/:aliasId      remove an alias; the accounts it linked are unlinked
+ * GET    /me/aliases                       the signed-in user's own aliases and proposals  signed in
+ * POST   /me/aliases                       propose an alias for oneself: {email, personId?, reason?}
+ * PUT    /aliases/:id/decision             approve or reject a proposal: {decision, reason?}  users.all
  * </pre>
  */
 final class UsersRoutes
@@ -69,6 +76,22 @@ final class UsersRoutes
             .integer("version", 1, Integer.MAX_VALUE)
             .required("name");
 
+    static final BodySchema ALIAS = BodySchema.object()
+            .string("email", 254)
+            .string("reason", 500)
+            .required("email");
+
+    static final BodySchema PROPOSAL = BodySchema.object()
+            .string("email", 254)
+            .uuid("personId")
+            .string("reason", 500)
+            .required("email");
+
+    static final BodySchema DECISION = BodySchema.object()
+            .oneOf("decision", "approve", "reject")
+            .string("reason", 500)
+            .required("decision");
+
     static final BodySchema TOGGLE = BodySchema.object()
             .bool("granted")
             .required("granted");
@@ -81,6 +104,8 @@ final class UsersRoutes
 
     private final DepartmentsService departments;
 
+    private final AliasService aliases;
+
     private final CalcService calc;
 
     UsersRoutes(ModuleContext ctx)
@@ -90,6 +115,7 @@ final class UsersRoutes
         this.users = new UsersService(ctx);
         this.roles = new RolesService(ctx);
         this.departments = new DepartmentsService(ctx);
+        this.aliases = new AliasService(ctx);
     }
 
     void mount(Router router)
@@ -121,6 +147,24 @@ final class UsersRoutes
                 .handler(this::renameDepartment);
 
         router.delete("/departments/:id").handler(policy.requires("users.all")).handler(this::deleteDepartment);
+
+        // e-mail aliases (change tfs-live-connector 7.3): HR manages them, anyone signed in proposes their own
+        String[] signedIn = {"self.view", "team.view", "all.view"};
+
+        router.get("/people/:id/aliases").handler(policy.requires("users.all"))
+                .handler(rc -> aliases.list(Ids.path(rc, "id")).onSuccess(rc::json).onFailure(rc::fail));
+
+        router.post("/people/:id/aliases").handler(policy.requires("users.all")).handler(ALIAS.handler()).handler(this::addAlias);
+
+        router.delete("/people/:id/aliases/:aliasId").handler(policy.requires("users.all")).handler(this::removeAlias);
+
+        router.get("/me/aliases").handler(policy.requiresAny(signedIn))
+                .handler(rc -> aliases.mine(PolicyService.user(rc)).onSuccess(rc::json).onFailure(rc::fail));
+
+        router.post("/me/aliases").handler(policy.requiresAny(signedIn)).handler(PROPOSAL.handler()).handler(this::proposeAlias);
+
+        router.put("/aliases/:id/decision").handler(policy.requires("users.all")).handler(DECISION.handler())
+                .handler(this::decideAlias);
 
         router.get("/roles").handler(policy.requires("roles.manage")).handler(this::matrix);
 
@@ -255,6 +299,69 @@ final class UsersRoutes
     {
         departments.delete(PolicyService.user(rc), Ids.path(rc, "id"))
                 .onSuccess(v -> rc.response().setStatusCode(204).end())
+                .onFailure(rc::fail);
+    }
+
+    // ------------------------------------------------------------------ e-mail aliases
+
+    /** An added alias links accounts to the person, so their live rows move: cached results are dropped. */
+    private void addAlias(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        aliases.add(PolicyService.user(rc), Ids.path(rc, "id"), body.getString("email"), body.getString("reason"))
+                .onSuccess(row ->
+                {
+                    dropCachedResults(rc);
+
+                    rc.response().setStatusCode(201);
+                    rc.json(row);
+                })
+                .onFailure(rc::fail);
+    }
+
+    private void removeAlias(RoutingContext rc)
+    {
+        aliases.remove(PolicyService.user(rc), Ids.path(rc, "id"), Ids.path(rc, "aliasId"))
+                .onSuccess(v ->
+                {
+                    dropCachedResults(rc);
+
+                    rc.response().setStatusCode(204).end();
+                })
+                .onFailure(rc::fail);
+    }
+
+    /** A proposal changes no figure until HR approves it. */
+    private void proposeAlias(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        aliases.propose(PolicyService.user(rc), body.getString("personId"), body.getString("email"), body.getString("reason"))
+                .onSuccess(row ->
+                {
+                    rc.response().setStatusCode(201);
+                    rc.json(row);
+                })
+                .onFailure(rc::fail);
+    }
+
+    private void decideAlias(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        boolean approve = "approve".equals(body.getString("decision"));
+
+        aliases.decide(PolicyService.user(rc), Ids.path(rc, "id"), approve, body.getString("reason"))
+                .onSuccess(row ->
+                {
+                    if (approve)
+                    {
+                        dropCachedResults(rc);
+                    }
+
+                    rc.json(row);
+                })
                 .onFailure(rc::fail);
     }
 

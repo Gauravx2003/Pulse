@@ -1,0 +1,14 @@
+{
+  "changeEntries": [
+    {
+      "changeTrackingId": 1,
+      "changeId": 1,
+      "item": {
+        "objectId": "72157f7624a9541e04890a4d7c61862615e26769",
+        "path": "/src/api/Handlers.java",
+        "originalObjectId": "e7328ffc1142fb8dd8209b3da6d82ab6119a35ba"
+      },
+      "changeType": "edit, rename"
+    }
+  ]
+}

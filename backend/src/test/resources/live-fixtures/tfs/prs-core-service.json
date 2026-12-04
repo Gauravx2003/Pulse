@@ -1,0 +1,348 @@
+{
+  "value": [
+    {
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "name": "core-service",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "project": {
+          "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+          "name": "PRJ",
+          "state": "wellFormed",
+          "revision": 41,
+          "visibility": "private"
+        },
+        "defaultBranch": "refs/heads/master",
+        "size": 10485760,
+        "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service",
+        "webUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service"
+      },
+      "pullRequestId": 104,
+      "codeReviewId": 104,
+      "status": "active",
+      "createdBy": {
+        "displayName": "Person C",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/c3c3c3c3-0000-4000-8000-00000000000c",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.C"
+          }
+        },
+        "id": "c3c3c3c3-0000-4000-8000-00000000000c",
+        "uniqueName": "EXAMPLE\\person.c",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=c3c3c3c3-0000-4000-8000-00000000000c",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0C"
+      },
+      "creationDate": "2026-11-30T10:00:00Z",
+      "title": "ABC-130 | Parser | Work in progress on the new parser",
+      "description": "Draft, not ready.",
+      "sourceRefName": "refs/heads/feature/ABC-130-parser",
+      "targetRefName": "refs/heads/master",
+      "mergeStatus": "succeeded",
+      "isDraft": true,
+      "mergeId": "00000104-0000-4000-8000-000000000000",
+      "lastMergeSourceCommit": {
+        "commitId": "d5f8c8820f5265d4c8683077640c152634348a15",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/d5f8c8820f5265d4c8683077640c152634348a15"
+      },
+      "lastMergeTargetCommit": {
+        "commitId": "42934dc73f3927bd50d28615f4c5cd7da2d48ef6",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/42934dc73f3927bd50d28615f4c5cd7da2d48ef6"
+      },
+      "lastMergeCommit": {
+        "commitId": "cf3b57e5c723653b77e522685fbe92051989a61d",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/cf3b57e5c723653b77e522685fbe92051989a61d"
+      },
+      "reviewers": [],
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullRequests/104",
+      "supportsIterations": true,
+      "artifactId": "vstfs:///Git/PullRequestId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21%2f5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11%2f104"
+    },
+    {
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "name": "core-service",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "project": {
+          "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+          "name": "PRJ",
+          "state": "wellFormed",
+          "revision": 41,
+          "visibility": "private"
+        },
+        "defaultBranch": "refs/heads/master",
+        "size": 10485760,
+        "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service",
+        "webUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service"
+      },
+      "pullRequestId": 101,
+      "codeReviewId": 101,
+      "status": "active",
+      "createdBy": {
+        "displayName": "Person A",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/a1a1a1a1-0000-4000-8000-00000000000a",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.A"
+          }
+        },
+        "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+        "uniqueName": "EXAMPLE\\person.a",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=a1a1a1a1-0000-4000-8000-00000000000a",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A"
+      },
+      "creationDate": "2026-11-28T06:30:00Z",
+      "title": "Product 5.2 | ABC-123 | Alerts | Add threshold check to alert rules",
+      "description": "## Summary\nAdds a threshold check.\n\n## How it was tested\nUnit tests.",
+      "sourceRefName": "refs/heads/feature/ABC-123-threshold",
+      "targetRefName": "refs/heads/master",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "mergeId": "00000101-0000-4000-8000-000000000000",
+      "lastMergeSourceCommit": {
+        "commitId": "f7e3b06dfb039bf5b0e4ce920e10570647247469",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/f7e3b06dfb039bf5b0e4ce920e10570647247469"
+      },
+      "lastMergeTargetCommit": {
+        "commitId": "5913b70e92cafb46dbf5b2c0bdb7a2a3cc0968e9",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/5913b70e92cafb46dbf5b2c0bdb7a2a3cc0968e9"
+      },
+      "lastMergeCommit": {
+        "commitId": "78e4ec1063c72debbb00f2ff966f72377789cdae",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/78e4ec1063c72debbb00f2ff966f72377789cdae"
+      },
+      "reviewers": [
+        {
+          "displayName": "Person B",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+            }
+          },
+          "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+          "uniqueName": "EXAMPLE\\person.b",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B",
+          "reviewerUrl": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/x/pullRequests/0/reviewers/b2b2b2b2-0000-4000-8000-00000000000b",
+          "vote": 0,
+          "hasDeclined": false,
+          "isFlagged": false
+        },
+        {
+          "reviewerUrl": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/x/pullRequests/0/reviewers/9e9e9e9e-0000-4000-8000-0000000000e1",
+          "vote": 0,
+          "hasDeclined": false,
+          "isFlagged": false,
+          "isContainer": true,
+          "displayName": "[PRJ]\\PRJ Team",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/9e9e9e9e-0000-4000-8000-0000000000e1",
+          "id": "9e9e9e9e-0000-4000-8000-0000000000e1",
+          "uniqueName": "vstfs:///Classification/TeamProject/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21\\PRJ Team",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=9e9e9e9e-0000-4000-8000-0000000000e1"
+        }
+      ],
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullRequests/101",
+      "supportsIterations": true,
+      "artifactId": "vstfs:///Git/PullRequestId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21%2f5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11%2f101"
+    },
+    {
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "name": "core-service",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "project": {
+          "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+          "name": "PRJ",
+          "state": "wellFormed",
+          "revision": 41,
+          "visibility": "private"
+        },
+        "defaultBranch": "refs/heads/master",
+        "size": 10485760,
+        "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service",
+        "webUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service"
+      },
+      "pullRequestId": 102,
+      "codeReviewId": 102,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Person B",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+          }
+        },
+        "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+        "uniqueName": "EXAMPLE\\person.b",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+      },
+      "creationDate": "2026-11-25T04:00:00Z",
+      "title": "Fix login timeout on slow networks",
+      "description": "## Problem\nLogin timed out after 5 s.\n\n### Fix\nRaise the timeout. Fixes ABC-124.",
+      "sourceRefName": "refs/heads/feature/ABC-125-login",
+      "targetRefName": "refs/heads/master",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "mergeId": "00000102-0000-4000-8000-000000000000",
+      "lastMergeSourceCommit": {
+        "commitId": "d08c851b385dacba84189175a5984a8d7c5164ac",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/d08c851b385dacba84189175a5984a8d7c5164ac"
+      },
+      "lastMergeTargetCommit": {
+        "commitId": "383c58ecef19c197d3bbd8242aa419eb78a935a3",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/383c58ecef19c197d3bbd8242aa419eb78a935a3"
+      },
+      "lastMergeCommit": {
+        "commitId": "9cc0a8c62f2d99c85284a96fe68191bd3843f14b",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/9cc0a8c62f2d99c85284a96fe68191bd3843f14b"
+      },
+      "reviewers": [
+        {
+          "displayName": "Person A",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/a1a1a1a1-0000-4000-8000-00000000000a",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.A"
+            }
+          },
+          "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+          "uniqueName": "EXAMPLE\\person.a",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=a1a1a1a1-0000-4000-8000-00000000000a",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A",
+          "reviewerUrl": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/x/pullRequests/0/reviewers/a1a1a1a1-0000-4000-8000-00000000000a",
+          "vote": 10,
+          "hasDeclined": false,
+          "isFlagged": false
+        },
+        {
+          "displayName": "Person D",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/d4d4d4d4-0000-4000-8000-00000000000d",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.D"
+            }
+          },
+          "id": "d4d4d4d4-0000-4000-8000-00000000000d",
+          "uniqueName": "EXAMPLE\\person.d",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=d4d4d4d4-0000-4000-8000-00000000000d",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0D",
+          "reviewerUrl": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/x/pullRequests/0/reviewers/d4d4d4d4-0000-4000-8000-00000000000d",
+          "vote": 5,
+          "hasDeclined": false,
+          "isFlagged": false
+        },
+        {
+          "reviewerUrl": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/x/pullRequests/0/reviewers/9e9e9e9e-0000-4000-8000-0000000000e1",
+          "vote": 10,
+          "hasDeclined": false,
+          "isFlagged": false,
+          "isContainer": true,
+          "displayName": "[PRJ]\\PRJ Team",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/9e9e9e9e-0000-4000-8000-0000000000e1",
+          "id": "9e9e9e9e-0000-4000-8000-0000000000e1",
+          "uniqueName": "vstfs:///Classification/TeamProject/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21\\PRJ Team",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=9e9e9e9e-0000-4000-8000-0000000000e1"
+        }
+      ],
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullRequests/102",
+      "supportsIterations": true,
+      "artifactId": "vstfs:///Git/PullRequestId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21%2f5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11%2f102",
+      "closedDate": "2026-11-26T09:15:00Z",
+      "closedBy": {
+        "displayName": "Person B",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/b2b2b2b2-0000-4000-8000-00000000000b",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.B"
+          }
+        },
+        "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+        "uniqueName": "EXAMPLE\\person.b",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=b2b2b2b2-0000-4000-8000-00000000000b",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B"
+      },
+      "completionQueueTime": "2026-11-26T09:15:00Z"
+    },
+    {
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "name": "core-service",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "project": {
+          "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+          "name": "PRJ",
+          "state": "wellFormed",
+          "revision": 41,
+          "visibility": "private"
+        },
+        "defaultBranch": "refs/heads/master",
+        "size": 10485760,
+        "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service",
+        "webUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service"
+      },
+      "pullRequestId": 103,
+      "codeReviewId": 103,
+      "status": "abandoned",
+      "createdBy": {
+        "displayName": "Person A",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/a1a1a1a1-0000-4000-8000-00000000000a",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.A"
+          }
+        },
+        "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+        "uniqueName": "EXAMPLE\\person.a",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=a1a1a1a1-0000-4000-8000-00000000000a",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A"
+      },
+      "creationDate": "2026-11-20T08:00:00Z",
+      "title": "ABC-126 refactor(api): split the request handlers",
+      "description": "",
+      "sourceRefName": "refs/heads/feature/split-handlers",
+      "targetRefName": "refs/heads/master",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "mergeId": "00000103-0000-4000-8000-000000000000",
+      "lastMergeSourceCommit": {
+        "commitId": "0758462c35dc26009fb121300b16c7a2490b2f35",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/0758462c35dc26009fb121300b16c7a2490b2f35"
+      },
+      "lastMergeTargetCommit": {
+        "commitId": "826164fba509752ac3f689d2c81b4ef69a853740",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/826164fba509752ac3f689d2c81b4ef69a853740"
+      },
+      "lastMergeCommit": {
+        "commitId": "1a935560d359b44bfc714d90b02f064b6167c8be",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/1a935560d359b44bfc714d90b02f064b6167c8be"
+      },
+      "reviewers": [
+        {
+          "displayName": "Person C",
+          "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/c3c3c3c3-0000-4000-8000-00000000000c",
+          "_links": {
+            "avatar": {
+              "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.C"
+            }
+          },
+          "id": "c3c3c3c3-0000-4000-8000-00000000000c",
+          "uniqueName": "EXAMPLE\\person.c",
+          "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=c3c3c3c3-0000-4000-8000-00000000000c",
+          "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0C",
+          "reviewerUrl": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/x/pullRequests/0/reviewers/c3c3c3c3-0000-4000-8000-00000000000c",
+          "vote": -5,
+          "hasDeclined": false,
+          "isFlagged": false
+        }
+      ],
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullRequests/103",
+      "supportsIterations": true,
+      "artifactId": "vstfs:///Git/PullRequestId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21%2f5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11%2f103",
+      "closedDate": "2026-11-22T12:00:00Z"
+    }
+  ],
+  "count": 4
+}

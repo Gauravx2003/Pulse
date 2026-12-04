@@ -1,0 +1,12 @@
+{
+  "objectId": "b3aa6065c7fdcb74462f3fd052a00f61e79192bd",
+  "gitObjectType": "blob",
+  "commitId": "d08c851b385dacba84189175a5984a8d7c5164ac",
+  "path": "/src/main/App.java",
+  "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/items?path=/src/main/App.java",
+  "contentMetadata": {
+    "fileName": "App.java",
+    "isBinary": false
+  },
+  "content": "public class App\n{\n    int timeout = 30;\n\n    void login()\n    {\n        Helper.retry(() -> connect(timeout));\n    }\n}\n"
+}

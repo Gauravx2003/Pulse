@@ -1,0 +1,137 @@
+{
+  "count": 6,
+  "value": [
+    {
+      "commitId": "8dc372c7ad2b42ae9ed99b45915de2cba7cf9fdb",
+      "author": {
+        "name": "Person A",
+        "email": "person.a@example.com",
+        "date": "2026-11-28T05:00:00Z"
+      },
+      "committer": {
+        "name": "Person A",
+        "email": "person.a@example.com",
+        "date": "2026-11-28T05:00:00Z"
+      },
+      "comment": "ABC-123 add threshold check",
+      "commentTruncated": false,
+      "changeCounts": {
+        "Add": 1,
+        "Edit": 2,
+        "Delete": 0
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/8dc372c7ad2b42ae9ed99b45915de2cba7cf9fdb",
+      "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service/commit/8dc372c7ad2b42ae9ed99b45915de2cba7cf9fdb"
+    },
+    {
+      "commitId": "116930f4f53e0386c91be1dd662822a9d8020232",
+      "author": {
+        "name": "Person A",
+        "email": "person.a@example.com",
+        "date": "2026-11-28T19:30:00Z"
+      },
+      "committer": {
+        "name": "Person A",
+        "email": "person.a@example.com",
+        "date": "2026-11-28T19:30:00Z"
+      },
+      "comment": "tidy threshold tests",
+      "commentTruncated": false,
+      "changeCounts": {
+        "Add": 1,
+        "Edit": 2,
+        "Delete": 0
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/116930f4f53e0386c91be1dd662822a9d8020232",
+      "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service/commit/116930f4f53e0386c91be1dd662822a9d8020232"
+    },
+    {
+      "commitId": "1116d4712786801504070cd4084abeb4fca9c5c6",
+      "author": {
+        "name": "Person A",
+        "email": "person.a@example.com",
+        "date": "2026-11-28T08:00:00Z"
+      },
+      "committer": {
+        "name": "Person A",
+        "email": "person.a@example.com",
+        "date": "2026-11-28T08:00:00Z"
+      },
+      "comment": "Merge branch 'master' into feature/ABC-123-threshold",
+      "commentTruncated": false,
+      "changeCounts": {
+        "Add": 1,
+        "Edit": 2,
+        "Delete": 0
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/1116d4712786801504070cd4084abeb4fca9c5c6",
+      "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service/commit/1116d4712786801504070cd4084abeb4fca9c5c6"
+    },
+    {
+      "commitId": "e17a38a192b249eb6207ac751bc8569e97a07abc",
+      "author": {
+        "name": "Person B",
+        "email": "person.b@example.com",
+        "date": "2026-11-26T09:15:00Z"
+      },
+      "committer": {
+        "name": "Person B",
+        "email": "person.b@example.com",
+        "date": "2026-11-26T09:15:00Z"
+      },
+      "comment": "Merged PR 102: Fix login timeout on slow networks",
+      "commentTruncated": false,
+      "changeCounts": {
+        "Add": 1,
+        "Edit": 2,
+        "Delete": 0
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/e17a38a192b249eb6207ac751bc8569e97a07abc",
+      "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service/commit/e17a38a192b249eb6207ac751bc8569e97a07abc"
+    },
+    {
+      "commitId": "c474e8ebf2c6db994cd5f86f1a34ca8031ee3d17",
+      "author": {
+        "name": "Person B",
+        "email": "person.b@example.com",
+        "date": "2026-11-25T03:50:00Z"
+      },
+      "committer": {
+        "name": "Person B",
+        "email": "person.b@example.com",
+        "date": "2026-11-25T03:50:00Z"
+      },
+      "comment": "raise the login timeout",
+      "commentTruncated": false,
+      "changeCounts": {
+        "Add": 1,
+        "Edit": 2,
+        "Delete": 0
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/c474e8ebf2c6db994cd5f86f1a34ca8031ee3d17",
+      "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service/commit/c474e8ebf2c6db994cd5f86f1a34ca8031ee3d17"
+    },
+    {
+      "commitId": "966afa3df1a89b76897944413f7399231c29eee5",
+      "author": {
+        "name": "Person B",
+        "email": "b.personal@mail.example",
+        "date": "2026-11-25T14:00:00Z"
+      },
+      "committer": {
+        "name": "Person B",
+        "email": "b.personal@mail.example",
+        "date": "2026-11-25T14:00:00Z"
+      },
+      "comment": "ABC-124 null check on the session",
+      "commentTruncated": false,
+      "changeCounts": {
+        "Add": 1,
+        "Edit": 2,
+        "Delete": 0
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits/966afa3df1a89b76897944413f7399231c29eee5",
+      "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/core-service/commit/966afa3df1a89b76897944413f7399231c29eee5"
+    }
+  ]
+}

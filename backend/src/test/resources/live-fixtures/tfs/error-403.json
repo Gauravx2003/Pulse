@@ -1,0 +1,9 @@
+{
+  "$id": "1",
+  "innerException": null,
+  "message": "TF401027: You need the Git 'GenericRead' permission to perform this action.",
+  "typeName": "Microsoft.TeamFoundation.Git.Server.GitNeedsPermissionException, Microsoft.TeamFoundation.Git.Server",
+  "typeKey": "GitNeedsPermissionException",
+  "errorCode": 0,
+  "eventId": 3000
+}

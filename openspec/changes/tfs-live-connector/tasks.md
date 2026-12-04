@@ -48,7 +48,7 @@
 
 ## 3. TFS connector: config, auth, test
 
-- [ ] 3.1 Create `backend/modules/connectors/tfs/TfsConnector` and register it in `ConnectorsModule`:
+- [x] 3.1 Create `backend/modules/connectors/tfs/TfsConnector` and register it in `ConnectorsModule`:
   - `configSchema` (collection URL, project, repositories, a one-time backfill days field)
   - `secretSpec` (PAT)
   - `allowedOrigins` from the collection URL with its path prefix
@@ -59,10 +59,10 @@
   - A contract test shows the authorization header shape.
   - The token appears in no log or response.
   - `api-version=6.0` is on every recorded request.
-- [ ] 3.2 Implement `testConnection` (`connectionData` plus repositories). It returns the account, server version and repository list, and says the token needs Code (Read) when the repositories call fails.
+- [x] 3.2 Implement `testConnection` (`connectionData` plus repositories). It returns the account, server version and repository list, and says the token needs Code (Read) when the repositories call fails.
 
   Verify: fixture tests for pass, 401, and repositories 403.
-- [ ] 3.3 Build anonymized fixtures under `backend/src/test/resources/live-fixtures/tfs/` (`routes.json` plus bodies), from the documented response shapes:
+- [x] 3.3 Build anonymized fixtures under `backend/src/test/resources/live-fixtures/tfs/` (`routes.json` plus bodies), from the documented response shapes:
   - repositories
   - a PR list with active, completed, abandoned and draft PRs
   - PR detail
@@ -78,7 +78,7 @@
 
 ## 4. TFS connector: mapping
 
-- [ ] 4.1 Implement `TfsMapper` for PRs (design decision 2):
+- [x] 4.1 Implement `TfsMapper` for PRs (design decision 2):
   - status and draft
   - work-item key order: title, then description, then branch
   - `build_state` from `Build` evaluations
@@ -87,7 +87,7 @@
   - external ids
 
   Verify: unit tests for each `build_state` row, the key-order cases, and a draft.
-- [ ] 4.2 Map reviewers and threads:
+- [x] 4.2 Map reviewers and threads:
   - drop `isContainer` reviewers
   - the vote table
   - `reviewed_at` from `VoteUpdate`
@@ -96,13 +96,13 @@
   - `first_review_hours`
 
   Verify: unit tests for a group reviewer (no row), system-only threads (no comments), and each vote value.
-- [ ] 4.3 Map commits to commit days:
+- [x] 4.3 Map commits to commit days:
   - drop messages starting `Merge` / `Merged PR`
   - group by e-mail and company-zone author date
   - keys from messages plus branch names from pushes
 
   Verify: unit tests for merge exclusion, the time-zone day boundary, and a key that appears only in the branch.
-- [ ] 4.4 Map identities to `tfs` accounts (GUID, `uniqueName`, `Mail`) and commit e-mails to `tfs-git` accounts, through `ExternalAccountService`.
+- [x] 4.4 Map identities to `tfs` accounts (GUID, `uniqueName`, `Mail`) and commit e-mails to `tfs-git` accounts, through `ExternalAccountService`.
 
   Verify: a DB test shows an identity whose `Mail` matches a work e-mail is linked on first sight, and an unknown one is listed unmatched.
 

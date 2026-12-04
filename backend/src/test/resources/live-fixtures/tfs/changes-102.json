@@ -1,0 +1,54 @@
+{
+  "changeEntries": [
+    {
+      "changeTrackingId": 1,
+      "changeId": 1,
+      "item": {
+        "objectId": "99b9bc86284928ad38022b4749ce23815d72fd9d",
+        "path": "/src/main",
+        "originalObjectId": "84939bdcd073a01178d1eaf79a5f430272f9a65d",
+        "isFolder": true,
+        "gitObjectType": "tree"
+      },
+      "changeType": "edit"
+    },
+    {
+      "changeTrackingId": 2,
+      "changeId": 2,
+      "item": {
+        "objectId": "2286625cee63d4261df9b727a0f0f7adc8d76969",
+        "path": "/src/main/App.java",
+        "originalObjectId": "784416b122f7f954c89ec18f6aec2d7c6c0faccb"
+      },
+      "changeType": "edit"
+    },
+    {
+      "changeTrackingId": 3,
+      "changeId": 3,
+      "item": {
+        "objectId": "2a19208502be3ac4524d7f2453f6fe31ff5cca30",
+        "path": "/src/main/Helper.java"
+      },
+      "changeType": "add"
+    },
+    {
+      "changeTrackingId": 4,
+      "changeId": 4,
+      "item": {
+        "objectId": "004580f595956ee1f46addd94158ac6fa19f7e09",
+        "path": "/docs/old.md",
+        "originalObjectId": "c2dc0f8cc9bed1f6221fcb033574d22487d87901"
+      },
+      "changeType": "delete"
+    },
+    {
+      "changeTrackingId": 5,
+      "changeId": 5,
+      "item": {
+        "objectId": "fc0384684ae5379aa3500435ea698c175d292e23",
+        "path": "/assets/logo.png"
+      },
+      "changeType": "add"
+    }
+  ]
+}

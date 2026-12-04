@@ -1,0 +1,203 @@
+{
+  "count": 5,
+  "value": [
+    {
+      "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "descriptor": "System.Security.Principal.WindowsIdentity;S-1-5-21-1000-1000-1000-A",
+      "subjectDescriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A",
+      "providerDisplayName": "Person A",
+      "isActive": true,
+      "isContainer": false,
+      "members": [],
+      "memberOf": [],
+      "memberIds": [],
+      "properties": {
+        "SchemaClassName": {
+          "$type": "System.String",
+          "$value": "User"
+        },
+        "Description": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Domain": {
+          "$type": "System.String",
+          "$value": "Windows Identity"
+        },
+        "Account": {
+          "$type": "System.String",
+          "$value": "EXAMPLE\\person.a"
+        },
+        "DN": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Mail": {
+          "$type": "System.String",
+          "$value": "person.a@example.com"
+        },
+        "SpecialType": {
+          "$type": "System.String",
+          "$value": "Generic"
+        }
+      },
+      "resourceVersion": 2,
+      "metaTypeId": 0
+    },
+    {
+      "id": "b2b2b2b2-0000-4000-8000-00000000000b",
+      "descriptor": "System.Security.Principal.WindowsIdentity;S-1-5-21-1000-1000-1000-B",
+      "subjectDescriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0B",
+      "providerDisplayName": "Person B",
+      "isActive": true,
+      "isContainer": false,
+      "members": [],
+      "memberOf": [],
+      "memberIds": [],
+      "properties": {
+        "SchemaClassName": {
+          "$type": "System.String",
+          "$value": "User"
+        },
+        "Description": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Domain": {
+          "$type": "System.String",
+          "$value": "Windows Identity"
+        },
+        "Account": {
+          "$type": "System.String",
+          "$value": "EXAMPLE\\person.b"
+        },
+        "DN": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Mail": {
+          "$type": "System.String",
+          "$value": "person.b@example.com"
+        },
+        "SpecialType": {
+          "$type": "System.String",
+          "$value": "Generic"
+        }
+      },
+      "resourceVersion": 2,
+      "metaTypeId": 0
+    },
+    {
+      "id": "c3c3c3c3-0000-4000-8000-00000000000c",
+      "descriptor": "System.Security.Principal.WindowsIdentity;S-1-5-21-1000-1000-1000-C",
+      "subjectDescriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0C",
+      "providerDisplayName": "Person C",
+      "isActive": true,
+      "isContainer": false,
+      "members": [],
+      "memberOf": [],
+      "memberIds": [],
+      "properties": {
+        "SchemaClassName": {
+          "$type": "System.String",
+          "$value": "User"
+        },
+        "Description": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Domain": {
+          "$type": "System.String",
+          "$value": "Windows Identity"
+        },
+        "Account": {
+          "$type": "System.String",
+          "$value": "EXAMPLE\\person.c"
+        },
+        "DN": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Mail": {
+          "$type": "System.String",
+          "$value": "person.c@example.com"
+        },
+        "SpecialType": {
+          "$type": "System.String",
+          "$value": "Generic"
+        }
+      },
+      "resourceVersion": 2,
+      "metaTypeId": 0
+    },
+    {
+      "id": "d4d4d4d4-0000-4000-8000-00000000000d",
+      "descriptor": "System.Security.Principal.WindowsIdentity;S-1-5-21-1000-1000-1000-D",
+      "subjectDescriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0D",
+      "providerDisplayName": "Person D",
+      "isActive": true,
+      "isContainer": false,
+      "members": [],
+      "memberOf": [],
+      "memberIds": [],
+      "properties": {
+        "SchemaClassName": {
+          "$type": "System.String",
+          "$value": "User"
+        },
+        "Description": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Domain": {
+          "$type": "System.String",
+          "$value": "Windows Identity"
+        },
+        "Account": {
+          "$type": "System.String",
+          "$value": "EXAMPLE\\person.d"
+        },
+        "DN": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Mail": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "SpecialType": {
+          "$type": "System.String",
+          "$value": "Generic"
+        }
+      },
+      "resourceVersion": 2,
+      "metaTypeId": 0
+    },
+    {
+      "id": "9e9e9e9e-0000-4000-8000-0000000000e1",
+      "descriptor": "Microsoft.TeamFoundation.Identity;S-1-9-1551374245-1000-1000-1000-1",
+      "providerDisplayName": "[PRJ]\\PRJ Team",
+      "isActive": true,
+      "isContainer": true,
+      "members": [],
+      "memberOf": [],
+      "memberIds": [],
+      "properties": {
+        "SchemaClassName": {
+          "$type": "System.String",
+          "$value": "Group"
+        },
+        "Account": {
+          "$type": "System.String",
+          "$value": "PRJ Team"
+        },
+        "Mail": {
+          "$type": "System.String",
+          "$value": ""
+        }
+      },
+      "resourceVersion": 2,
+      "metaTypeId": 255
+    }
+  ]
+}

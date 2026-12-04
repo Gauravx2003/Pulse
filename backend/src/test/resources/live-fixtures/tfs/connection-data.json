@@ -1,0 +1,32 @@
+{
+  "authenticatedUser": {
+    "id": "0b6e2f8a-1c4d-4e7a-9a51-3f2d8c6b1a01",
+    "descriptor": "System.Security.Principal.WindowsIdentity;S-1-5-21-1000000000-1000000000-1000000000-1001",
+    "subjectDescriptor": "win.UzEtNS0yMS0xMDAwMDAwMDAwLTEwMDA",
+    "providerDisplayName": "Pulse Reader",
+    "isActive": true,
+    "properties": {
+      "Account": {
+        "$type": "System.String",
+        "$value": "EXAMPLE\\pulse.reader"
+      }
+    },
+    "resourceVersion": 2,
+    "metaTypeId": 0
+  },
+  "authorizedUser": {
+    "id": "0b6e2f8a-1c4d-4e7a-9a51-3f2d8c6b1a01",
+    "providerDisplayName": "Pulse Reader",
+    "isActive": true
+  },
+  "instanceId": "7d1f3e52-6a0b-4c8e-b2f4-91a5e6c7d802",
+  "deploymentId": "4a9c0e17-2b3d-4f5a-8c6e-0d1f2a3b4c03",
+  "deploymentType": "onPremises",
+  "locationServiceData": {
+    "serviceOwner": "00025394-6065-48ca-87d9-7f5672854ef7",
+    "defaultAccessMappingMoniker": "PublicAccessMapping",
+    "lastChangeId": 1204,
+    "lastChangeId64": 1204
+  },
+  "webApplicationRelativeDirectory": "/DefaultCollection/"
+}

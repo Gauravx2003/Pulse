@@ -1,0 +1,47 @@
+{
+  "value": [
+    {
+      "pushId": 601,
+      "date": "2026-11-24T05:35:00Z",
+      "pushedBy": {
+        "displayName": "Person D",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/d4d4d4d4-0000-4000-8000-00000000000d",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.D"
+          }
+        },
+        "id": "d4d4d4d4-0000-4000-8000-00000000000d",
+        "uniqueName": "EXAMPLE\\person.d",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=d4d4d4d4-0000-4000-8000-00000000000d",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0D"
+      },
+      "refUpdates": [
+        {
+          "repositoryId": "6f4b2c8d-0e3a-4b7f-9c1d-2a5e8b3f0d12",
+          "name": "refs/heads/feature/ABC-127-tiles-part2",
+          "oldObjectId": "0000000000000000000000000000000000000000",
+          "newObjectId": "bcc40fd4fd00c793ac2799ade4303497a4764763"
+        }
+      ],
+      "repository": {
+        "id": "6f4b2c8d-0e3a-4b7f-9c1d-2a5e8b3f0d12",
+        "name": "web-ui",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/6f4b2c8d-0e3a-4b7f-9c1d-2a5e8b3f0d12",
+        "project": {
+          "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+          "name": "PRJ",
+          "state": "wellFormed",
+          "revision": 41,
+          "visibility": "private"
+        },
+        "defaultBranch": "refs/heads/master",
+        "size": 10485760,
+        "remoteUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/web-ui",
+        "webUrl": "{{baseUrl}}/DefaultCollection/PRJ/_git/web-ui"
+      },
+      "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/6f4b2c8d-0e3a-4b7f-9c1d-2a5e8b3f0d12/pushes/601"
+    }
+  ],
+  "count": 1
+}

@@ -1,0 +1,35 @@
+{
+  "value": [
+    {
+      "id": 1,
+      "description": "Update 1",
+      "author": {
+        "displayName": "Person C",
+        "url": "{{baseUrl}}/DefaultCollection/_apis/Identities/c3c3c3c3-0000-4000-8000-00000000000c",
+        "_links": {
+          "avatar": {
+            "href": "{{baseUrl}}/DefaultCollection/_apis/GraphProfile/MemberAvatars/win.C"
+          }
+        },
+        "id": "c3c3c3c3-0000-4000-8000-00000000000c",
+        "uniqueName": "EXAMPLE\\person.c",
+        "imageUrl": "{{baseUrl}}/DefaultCollection/_api/_common/identityImage?id=c3c3c3c3-0000-4000-8000-00000000000c",
+        "descriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0C"
+      },
+      "createdDate": "2026-11-30T10:00:00Z",
+      "updatedDate": "2026-11-30T10:00:00Z",
+      "sourceRefCommit": {
+        "commitId": "d5f8c8820f5265d4c8683077640c152634348a15"
+      },
+      "targetRefCommit": {
+        "commitId": "42934dc73f3927bd50d28615f4c5cd7da2d48ef6"
+      },
+      "commonRefCommit": {
+        "commitId": "989abed39594a601fdfeaf3bff27e02234844e24"
+      },
+      "hasMoreCommits": false,
+      "reason": "create"
+    }
+  ],
+  "count": 1
+}

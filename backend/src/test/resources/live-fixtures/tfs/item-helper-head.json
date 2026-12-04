@@ -1,0 +1,12 @@
+{
+  "objectId": "a83444b2364fa6d2a33b553667f80ee369d0dcf8",
+  "gitObjectType": "blob",
+  "commitId": "d08c851b385dacba84189175a5984a8d7c5164ac",
+  "path": "/src/main/Helper.java",
+  "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/items?path=/src/main/Helper.java",
+  "contentMetadata": {
+    "fileName": "Helper.java",
+    "isBinary": false
+  },
+  "content": "public class Helper\n{\n    static void retry(Runnable r)\n    {\n        r.run();\n    }\n}\n"
+}

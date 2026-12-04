@@ -333,7 +333,7 @@ public final class TeamFormulas implements FormulaModule
 
         Future<PeriodCalendar> calendar = ctx.calendar();
 
-        Future<JsonArray> releases = WorkSql.rows(ctx, "SELECT key, starts_on AS \"from\", ends_on AS \"to\" FROM releases");
+        Future<JsonArray> releases = WorkSql.rows(ctx, WorkViewFormulas.RELEASE_SPRINTS);
 
         return Future.all(period, people, calendar, releases).compose(loaded ->
         {

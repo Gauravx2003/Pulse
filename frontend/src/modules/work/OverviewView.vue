@@ -12,10 +12,10 @@ import { Badge, StatTile, UtilizationMeter } from '@/kit/index.js';
 import { statusTone } from '@/kit/tones.js';
 import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
-import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints } from '@/ui/index.js';
+import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseRange, releaseSprints, releaseState, releaseTitle } from '@/ui/index.js';
 import IssueDrawer from './IssueDrawer.vue';
 import JiraViolationsCard from './JiraViolationsCard.vue';
-import { band, deliveryUnit, flags, hours, idleText, identityCaption, num, pct, statusLabel, statusPillTone, statusTitle, val } from './presentation.js';
+import { band, breakdownFigures, deliveryUnit, flags, hours, idleText, identityCaption, num, pct, sprintRowLabel, statusLabel, statusPillTone, statusTitle, val } from './presentation.js';
 import { useViewedPerson } from './useViewedPerson.js';
 
 const ATTENTION_COLUMNS = [
@@ -195,18 +195,27 @@ const onTimeText = computed(() => {
 // a sprint period would list only itself: the breakdown is for months and releases
 const isSprintPeriod = computed(() => data.value?.period?.kind === 'sprint');
 
+// a release's rows count only its own issues, so they add up to the release's total
+const sprintsSubtitle = computed(() =>
+  data.value?.period?.kind === 'release'
+    ? 'Issues of this release by sprint · committed, done and hours are the whole sprint · click a sprint to open it'
+    : 'Click a sprint to open it',
+);
+
 const sprintRows = computed(() =>
   (data.value?.sprints ?? []).map((s) => ({
-    period: s.period,
-    // The live sprint's utilization is planned work vs capacity, not hours logged: say so.
-    sprint: s.live ? `${s.short} · live` : s.short,
+    period: val(s.period) ?? 'none',
+    sprint: sprintRowLabel(s),
     issues: num(s.issues, 0),
-    committed: num(s.committed),
-    done: num(s.done),
-    commitment: pct(s.commitment),
-    carried: num(s.carried, 0),
-    hours: hours(s.logged),
-    utilization: s.live ? `${pct(s.util)} forecast` : pct(s.util),
+    // the live sprint's utilization is planned work vs capacity, not hours logged: say so
+    ...breakdownFigures(s, {
+      committed: num(s.committed),
+      done: num(s.done),
+      commitment: pct(s.commitment),
+      carried: num(s.carried, 0),
+      hours: hours(s.logged),
+      utilization: s.live ? `${pct(s.util)} forecast` : pct(s.util),
+    }),
   })),
 );
 
@@ -215,7 +224,10 @@ const bugs = computed(() => data.value?.bugs ?? {});
 const issueCount = computed(() => val(data.value?.issueCount));
 
 function openSprint(row) {
-  periodKey.value = row.period;
+  // the "No sprint" row of a release is no period
+  if (row.period !== 'none') {
+    periodKey.value = row.period;
+  }
 }
 
 function openWorkItems() {
@@ -310,12 +322,9 @@ function openWorkItems() {
 
       <!-- closed sprint, month or release -->
       <template v-else>
-        <PlCard v-if="release" :title="`${release.name} · release ${release.key}`" :subtitle="`${formatDate(release.from)} – ${formatDate(release.releaseDate ?? release.to)}`">
+        <PlCard v-if="release" :title="releaseTitle(release)" :subtitle="releaseRange(release, formatDate)">
           <template #actions>
-            <Badge
-              :text="release.status === 'Released' ? 'Released' : `Due ${formatDate(release.releaseDate ?? release.to)} · ${num(release.workingDaysLeft, 0)} working days left`"
-              :tone="release.status === 'Released' ? 'ok' : 'brand'"
-            />
+            <Badge v-bind="releaseState(release, formatDate, num)" />
           </template>
           <div class="facts">
             <div><span class="pl-eyebrow">Sprints</span><b>{{ releaseSprints(release) }}</b></div>
@@ -367,7 +376,7 @@ function openWorkItems() {
           <StatTile eyebrow="Performance index" :value="indexValue" unit="/ 5" :foot="indexFoot" />
         </PlKpiRow>
 
-        <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
+        <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" :subtitle="sprintsSubtitle">
           <PlTable
             :columns="SPRINT_COLUMNS"
             :rows="sprintRows"

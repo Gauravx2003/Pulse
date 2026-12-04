@@ -704,8 +704,16 @@ public final class CalcService
                             + "coalesce((to_jsonb(s) ->> 'is_manual_active')::boolean, false) AS manual, "
                             + "s.starts_on AS \"startsOn\", "
                             + "s.work_ends_on AS \"workEndsOn\", s.ends_on AS \"endsOn\" FROM sprints s ORDER BY s.starts_on")
-                    .compose(sprints -> sql.queryList("SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", "
-                                    + "release_date AS \"releaseDate\", status FROM releases ORDER BY starts_on")
+                    .compose(sprints -> sql.queryList("SELECT to_regclass('release_windows') IS NOT NULL AS windows")
+                            .compose(found -> sql.queryList(found.getJsonObject(0).getBoolean("windows")
+                                    // the work module's view dates a release from its sprints and issues when Jira gives
+                                    // none (work V397); archived releases and releases nothing dates are no period
+                                    ? "SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", release_date AS "
+                                            + "\"releaseDate\", status FROM release_windows WHERE NOT archived AND starts_on IS NOT NULL "
+                                            + "AND ends_on IS NOT NULL ORDER BY starts_on"
+                                    : "SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", release_date AS "
+                                            + "\"releaseDate\", status FROM releases WHERE starts_on IS NOT NULL AND ends_on IS NOT NULL "
+                                            + "ORDER BY starts_on"))
                             .map(releases -> new PeriodCalendar(sprints, releases, today)));
 
             calendar = c;

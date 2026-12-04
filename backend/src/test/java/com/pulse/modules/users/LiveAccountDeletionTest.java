@@ -70,7 +70,7 @@ class LiveAccountDeletionTest
 
         JsonObject body = new JsonObject().put("name", NAME).put("email", "ravi@pulse.demo")
                 .put("roleId", api.queryOne("SELECT id FROM roles WHERE name = 'Employee'").getString("id"))
-                .put("title", "Engineer").put("department", "Platform").put("level", "L2").put("managerId", managerUser);
+                .put("title", "Engineer").put("department", "Engineering · Platform").put("level", "L2").put("managerId", managerUser);
 
         HttpResponse<Buffer> added = api.post("/api/v1/users/items", admin, body);
 

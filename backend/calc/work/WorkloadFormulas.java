@@ -1403,7 +1403,9 @@ public final class WorkloadFormulas implements FormulaModule
     /**
      * The person's issues in a sprint, a release or a month. A month holds the issues resolved in it,
      * those of closed sprints ending in it that were never resolved, and every issue of the active
-     * sprint when the month overlaps it (the prototype's {@code issuesIn}).
+     * sprint when the month overlaps it (the prototype's {@code issuesIn}). The current month (one that has
+     * not ended) also holds the open issues in no sprint that were worked on in it: a worklog dated in the
+     * month, or a work interval overlapping it, so sprintless work in progress is not missing from it.
      */
     static Future<JsonArray> issuesIn(CalcContext ctx, UUID person, JsonObject period, JsonObject active)
     {
@@ -1432,12 +1434,21 @@ public final class WorkloadFormulas implements FormulaModule
         boolean overlapsActive = active != null && !LocalDate.parse(active.getString("from")).isAfter(to)
                 && !LocalDate.parse(active.getString("to")).isBefore(from);
 
+        boolean current = !to.isBefore(ctx.today());
+
         return WorkSql.rows(ctx, ISSUE_ROW + """
                  WHERE i.assignee_id = $2
                    AND ((s.key IS DISTINCT FROM $5 AND coalesce(i.resolved_on, s.work_ends_on) BETWEEN $3 AND $4)
-                        OR ($6 AND s.key = $5))
+                        OR ($6 AND s.key = $5)
+                        OR ($7 AND i.sprint_id IS NULL AND i.status <> 'Done'
+                            AND (EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = i.id AND w.work_date BETWEEN $3 AND $4)
+                                 OR EXISTS (SELECT 1 FROM issue_work_intervals iv WHERE iv.issue_id = i.id
+                                            AND iv.starts_at < (($4::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+                                            AND (iv.ends_at IS NULL
+                                                 OR iv.ends_at > ($3::date::timestamp AT TIME ZONE 'Asia/Kolkata'))))))
                 ORDER BY i.key""",
-                Tuple.of(activityKinds(), person, from, to).addString(activeKey).addBoolean(overlapsActive));
+                Tuple.of(activityKinds(), person, from, to).addString(activeKey).addBoolean(overlapsActive)
+                        .addBoolean(current));
     }
 
     // ------------------------------------------------------------------ helpers

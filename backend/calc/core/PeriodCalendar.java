@@ -256,15 +256,48 @@ public final class PeriodCalendar
         return plannedSprints().addAll(sprints());
     }
 
-    /** Every release as a period, newest first. */
+    /** How far back the release list goes: releases that ended longer ago stay periods but are not listed. */
+    public static final int RELEASE_LIST_MONTHS = 6;
+
+    /**
+     * The releases the period control lists: first those not ended yet, the soonest due first, then those that ended
+     * in the last {@link #RELEASE_LIST_MONTHS} months, the latest ended first. An older release (Jira keeps every fix
+     * version ever made) is still a period by its key, but not listed.
+     */
     public JsonArray releases()
     {
-        JsonArray out = new JsonArray();
+        LocalDate since = today.minusMonths(RELEASE_LIST_MONTHS);
+
+        List<JsonObject> live = new ArrayList<>();
+
+        List<JsonObject> ended = new ArrayList<>();
 
         for (int i = releases.size() - 1; i >= 0; i--)
         {
-            out.add(release(releases.get(i)));
+            JsonObject period = release(releases.get(i));
+
+            LocalDate end = LocalDate.parse(period.getString("to"));
+
+            if (!end.isBefore(today))
+            {
+                live.add(period);
+            }
+            else if (!end.isBefore(since))
+            {
+                ended.add(period);
+            }
         }
+
+        // stable sorts: a tie keeps the newest start first, the order the rows came in
+        live.sort(Comparator.comparing((JsonObject p) -> p.getString("end")));
+
+        ended.sort(Comparator.comparing((JsonObject p) -> p.getString("end")).reversed());
+
+        JsonArray out = new JsonArray();
+
+        live.forEach(out::add);
+
+        ended.forEach(out::add);
 
         return out;
     }
@@ -345,7 +378,8 @@ public final class PeriodCalendar
 
         boolean live = !to.isBefore(today);
 
-        String state = "Released".equals(row.getString("status")) ? "released" : "in progress";
+        // a release Jira never marked released whose window is over has ended, not "in progress" for ever
+        String state = "Released".equals(row.getString("status")) ? "released" : live ? "in progress" : "ended";
 
         String name = "Release " + row.getString("key");
 

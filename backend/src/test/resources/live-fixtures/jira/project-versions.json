@@ -1,0 +1,47 @@
+[
+  {
+    "self": "http://jira.example.local:8080/rest/api/2/version/13900",
+    "id": "13900",
+    "name": "8.2.x",
+    "archived": true,
+    "released": true,
+    "projectId": 10100
+  },
+  {
+    "self": "http://jira.example.local:8080/rest/api/2/version/14100",
+    "id": "14100",
+    "description": "",
+    "name": "10.0.2",
+    "archived": false,
+    "released": true,
+    "startDate": "2026-10-26",
+    "releaseDate": "2026-11-20",
+    "userStartDate": "26/Oct/26",
+    "userReleaseDate": "20/Nov/26",
+    "projectId": 10100
+  },
+  {
+    "self": "http://jira.example.local:8080/rest/api/2/version/14200",
+    "id": "14200",
+    "name": "  10.0.3 ",
+    "archived": false,
+    "released": false,
+    "releaseDate": "2026-12-18",
+    "overdue": false,
+    "userReleaseDate": "18/Dec/26",
+    "projectId": 10100
+  },
+  {
+    "self": "http://jira.example.local:8080/rest/api/2/version/14300",
+    "id": "14300",
+    "name": "8.2.10",
+    "archived": false,
+    "released": false,
+    "startDate": "2026-11-23",
+    "releaseDate": "2026-12-05",
+    "overdue": false,
+    "userStartDate": "23/Nov/26",
+    "userReleaseDate": "05/Dec/26",
+    "projectId": 10100
+  }
+]

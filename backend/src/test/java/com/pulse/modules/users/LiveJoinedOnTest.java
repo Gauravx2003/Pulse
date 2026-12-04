@@ -53,7 +53,7 @@ class LiveJoinedOnTest
         String role = api.queryOne("SELECT id FROM roles WHERE name = 'Employee' AND built_in").getString("id");
 
         HttpResponse<Buffer> res = api.post("/api/v1/users/items", admin, new JsonObject().put("name", name).put("email", email)
-                .put("roleId", role).put("title", "Engineer").put("department", "Platform").put("level", "L2"));
+                .put("roleId", role).put("title", "Engineer").put("department", "Engineering · Platform").put("level", "L2"));
 
         assertEquals(201, res.statusCode(), res.bodyAsString());
 

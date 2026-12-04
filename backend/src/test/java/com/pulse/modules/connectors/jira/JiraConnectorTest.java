@@ -233,10 +233,11 @@ class JiraConnectorTest
 
         long afterLast = (System.nanoTime() - pages.get(1)) / 1_000_000;
 
-        // the boards' sprints first (change jira-future-sprints), then two search pages: one pause between them,
-        // none after the last; the field catalogue is read once, after the first page (jira-hygiene-and-slippage
-        // decision 1)
-        assertEquals(List.of("/rest/agile/1.0/board", "/rest/agile/1.0/board/1/sprint", "/rest/api/2/search",
+        // the boards' sprints first (change jira-future-sprints) and the project's versions (jira-fix-versions),
+        // then two search pages: one pause between them, none after the last; the field catalogue is read once,
+        // after the first page (jira-hygiene-and-slippage decision 1)
+        assertEquals(List.of("/rest/agile/1.0/board", "/rest/agile/1.0/board/1/sprint", "/rest/api/2/project/PROJ/versions",
+                        "/rest/api/2/search",
                         "/rest/api/2/field", "/rest/api/2/search"),
                 mock.requests().stream().map(r -> r.getString("path")).toList());
         assertEquals(2, pages.size());
@@ -807,7 +808,8 @@ class JiraConnectorTest
     @Test
     void theMappingVersionCoversDeadlinesWaitingStatusNamesAndFieldIds()
     {
-        assertEquals(14, new JiraConnector().mappingVersion(), "14: labels and components");
+        assertEquals(16, new JiraConnector().mappingVersion(),
+                "16: a release keeps only Jira's own dates and its archived flag, rewritten by the full sync");
     }
 
     // ------------------------------------------------------------------ future sprints (change jira-future-sprints)
@@ -869,6 +871,151 @@ class JiraConnectorTest
         assertEquals(15, store.get("issues").size(), "the issues still sync");
         assertTrue(store.get("sprints").containsKey("147"), "sprints still come from the issues");
         assertFalse(store.get("sprints").containsKey("151"), "only the board names sprint 151");
+    }
+
+    // ------------------------------------------------------------------ fix versions (jira-fix-versions)
+
+    @Test
+    void theProjectsVersionsBecomeReleasesAndAnIssueTakesItsFixVersion() throws Exception
+    {
+        Map<String, Map<String, JsonObject>> store = sync(config(), null);
+
+        Map<String, JsonObject> releases = store.get("releases");
+
+        assertEquals(Set.of("13900", "14100", "14200", "14300"), releases.keySet(), "every version of the project");
+
+        JsonObject shipped = releases.get("14100");
+
+        assertEquals("10.0.2", shipped.getString("key"));
+        assertEquals("10.0.2", shipped.getString("name"));
+        assertEquals("2026-10-26", shipped.getString("starts_on"));
+        assertEquals("2026-11-20", shipped.getString("ends_on"));
+        assertEquals("2026-11-20", shipped.getString("release_date"));
+        assertEquals("Released", shipped.getString("status"));
+
+        JsonObject next = releases.get("14200");
+
+        assertEquals("10.0.3", next.getString("key"), "the name, trimmed, is the key");
+        assertNull(next.getString("starts_on"), "no start date in Jira: none made up");
+        assertEquals("2026-12-18", next.getString("ends_on"));
+        assertTrue(releases.get("13900").getBoolean("archived"), "Jira's archived flag");
+        assertEquals("In progress", next.getString("status"));
+
+        assertEquals("14200", store.get("issues").get("PROJ-10730").getJsonObject("release_id").getString("external_id"));
+        assertEquals("14200", store.get("issues").get("PROJ-10725").getJsonObject("release_id").getString("external_id"),
+                "of two unreleased fix versions, the one released last (10.0.3 on 18 Dec, not 8.2.10 on 5 Dec)");
+        assertNull(store.get("issues").get("PROJ-10722").getValue("release_id"), "no fix version, no release");
+        assertTrue(store.get("issues").get("PROJ-10722").containsKey("release_id"), "written as null, so a removed one unlinks");
+    }
+
+    @Test
+    void theVersionsGoWithTheFirstPageBeforeItsIssues() throws Exception
+    {
+        List<JsonArray> batches = new ArrayList<>();
+
+        try (LiveContext ctx = context(config(), SECRET))
+        {
+            await(new JiraConnector(0).fetchPages(ctx, null, batch ->
+            {
+                batches.add(batch.getJsonArray("entities"));
+
+                return Future.succeededFuture();
+            }));
+        }
+
+        List<String> first = batches.get(0).stream().map(e -> ((JsonObject) e).getString("entity")).toList();
+
+        assertTrue(first.indexOf("releases") >= 0 && first.indexOf("releases") < first.indexOf("issues"), first.toString());
+        assertEquals(4, ((JsonObject) batches.get(0).getValue(first.indexOf("releases"))).getJsonArray("records").size());
+
+        List<String> second = batches.get(1).stream().map(e -> ((JsonObject) e).getString("entity")).toList();
+
+        JsonArray later = ((JsonObject) batches.get(1).getValue(second.indexOf("releases"))).getJsonArray("records");
+
+        assertEquals(Set.of("14200", "14300"), later.stream().map(r -> ((JsonObject) r).getString("external_id"))
+                .collect(java.util.stream.Collectors.toSet()), "a later page writes only its issues' versions");
+        assertEquals("2026-12-18", later.stream().map(r -> (JsonObject) r).filter(r -> "14200".equals(r.getString("external_id")))
+                .findFirst().orElseThrow().getString("ends_on"), "with the project's dates, not the issue's dateless copy");
+    }
+
+    @Test
+    void versionsJiraRefusesNeverFailTheSync() throws Exception
+    {
+        mock.faultOn("/rest/api/2/project/PROJ/versions", LiveMockServer.status(500));
+
+        Map<String, Map<String, JsonObject>> store = sync(config(), null);
+
+        assertEquals(15, store.get("issues").size(), "the issues still sync");
+        assertEquals(Set.of("14200", "14300"), store.get("releases").keySet(), "releases still come from the fix versions");
+        assertEquals("14200", store.get("issues").get("PROJ-10730").getJsonObject("release_id").getString("external_id"));
+    }
+
+    @Test
+    void aReleaseKeepsOnlyJirasOwnDates()
+    {
+        List<JsonObject> records = JiraMapper.releaseRecords(new JsonArray()
+                .add(version("1", "7.9", true, null, null).put("archived", true))
+                .add(version("2", "8.0", true, "2026-09-01", "2026-09-30"))
+                .add(version("3", "9.0", false, null, "2026-12-20"))
+                .add(version("4", "   ", false, null, null))
+                .add(version("x", "bad id", false, null, null))
+                .add(version("5", "9.2", false, "2026-12-01", "2026-11-01"))
+                .add(version("6", "9.3", false, "not a date", null))
+                .add("not a version"));
+
+        assertEquals(List.of("7.9", "8.0", "9.0", "9.2", "9.3"), records.stream().map(r -> r.getString("key")).toList(),
+                "no name or no numeric id: no release");
+
+        assertWindow(records.get(0), null, null, "no dates in Jira: none made up (release_windows dates it)");
+        assertTrue(records.get(0).containsKey("starts_on") && records.get(0).containsKey("ends_on"),
+                "written as null, so a date removed in Jira is cleared");
+        assertTrue(records.get(0).getBoolean("archived"));
+        assertFalse(records.get(1).getBoolean("archived"));
+        assertWindow(records.get(1), "2026-09-01", "2026-09-30", "Jira's dates");
+        assertEquals("2026-09-30", records.get(1).getString("release_date"));
+        assertEquals("Released", records.get(1).getString("status"));
+        assertWindow(records.get(2), null, "2026-12-20", "a release date only");
+        assertEquals("In progress", records.get(2).getString("status"));
+        assertWindow(records.get(3), null, "2026-11-01", "a start after the release counts as none");
+        assertWindow(records.get(4), null, null, "an unreadable date counts as none");
+    }
+
+    @Test
+    void theFixVersionIsTheLatestUnreleasedElseTheLatestReleased()
+    {
+        JsonObject a = version("1", "8.0", true, null, "2026-09-30");
+        JsonObject b = version("2", "8.1", true, null, "2026-10-30");
+        JsonObject c = version("3", "8.2.1", false, null, "2026-12-20");
+        JsonObject d = version("4", "9.0", false, null, null);
+
+        assertEquals("2", fix(Map.of(), a, b), "the latest released");
+        assertEquals("3", fix(Map.of(), a, c, b), "an unreleased one wins over any released one");
+        assertEquals("4", fix(Map.of(), c, d), "an unreleased one without a date comes after the dated ones");
+        assertEquals("2", fix(Map.of("1", new JsonObject().put("status", "Released").put("release_date", "2026-08-01")),
+                a, b), "the project's record gives the dates");
+        assertEquals("1", fix(Map.of("1", new JsonObject().put("status", "In progress").put("release_date", "2026-12-01")),
+                a, b), "and whether it is released");
+        assertNull(JiraMapper.fixVersion(new JsonObject(), Map.of()));
+        assertNull(JiraMapper.fixVersion(new JsonObject().put("fixVersions", new JsonArray().add(new JsonObject().put("name", "x"))),
+                Map.of()), "a version without an id");
+    }
+
+    private static String fix(Map<String, JsonObject> releases, JsonObject... versions)
+    {
+        JsonObject fields = new JsonObject().put("fixVersions", new JsonArray(List.of((Object[]) versions)));
+
+        return JiraMapper.fixVersion(fields, releases).getString("id");
+    }
+
+    private static JsonObject version(String id, String name, boolean released, String start, String release)
+    {
+        return new JsonObject().put("id", id).put("name", name).put("released", released)
+                .put("startDate", start).put("releaseDate", release);
+    }
+
+    private static void assertWindow(JsonObject record, String from, String to, String why)
+    {
+        assertEquals(from + " to " + to, record.getString("starts_on") + " to " + record.getString("ends_on"), why);
     }
 
     // ------------------------------------------------------------------ changelog field ids (jira-hygiene-and-slippage 1.1)

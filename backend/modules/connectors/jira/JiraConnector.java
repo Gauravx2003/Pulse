@@ -108,7 +108,8 @@ public class JiraConnector implements LiveConnector, WebhookCapable
     /** Issue fields the mapping reads; the configured custom fields are added. */
     private static final List<String> FIELDS = List.of("summary", "issuetype", "status", "assignee", "creator",
             "reporter", "created", "updated", "duedate", "resolutiondate", "timeoriginalestimate", "timeestimate",
-            "timespent", "description", "comment", "worklog", "priority", "labels", "components", "issuelinks", "resolution");
+            "timespent", "description", "comment", "worklog", "priority", "labels", "components", "issuelinks",
+            "resolution", "fixVersions");
 
     private final long pauseMs;
 
@@ -180,8 +181,12 @@ public class JiraConnector implements LiveConnector, WebhookCapable
      * taken from unassigned ({@link JiraMapper#howTaken}); the full sync rewrites every ticket's how taken. 14: an
      * issue stores its labels and component names (V397, change culture-values-real-stack); the full sync reads
      * components and back-fills both.
+     * 15: the projects' versions become {@code releases} and an issue's fix version its {@code release_id}
+     * ({@link JiraMapper#fixVersion}); the full sync reads every issue's fix versions, which backfills both.
+     * 16: a release keeps only Jira's own dates and its archived flag (work V398 clears the dates 15 made up);
+     * the full sync writes them back.
      */
-    static final int MAPPING_VERSION = 14;
+    static final int MAPPING_VERSION = 16;
 
     @Override
     public int mappingVersion()
@@ -493,12 +498,80 @@ public class JiraConnector implements LiveConnector, WebhookCapable
 
         JsonObject headers = headers(ctx);
 
-        // the boards' sprints first, so a sprint started, dated or renamed in Jira syncs even when none of its
-        // issues changed; they go with the first page, before its issues, so a future sprint exists before
-        // the issues planned into it link to it
+        // the boards' sprints and the projects' versions first, so a sprint or release started, dated or renamed in
+        // Jira syncs even when none of its issues changed; they go with the first page, before its issues, so a
+        // future sprint or release exists before the issues planned into it link to it
         return boardSprints(ctx, headers)
-                .compose(sprints -> page(ctx, base(ctx) + query, headers, 0, since, new AtomicInteger(), new AtomicReference<>(),
-                        new LinkedHashMap<>(), sprints, sink));
+                .compose(sprints -> projectVersions(ctx, headers).compose(versions -> page(ctx, base(ctx) + query, headers, 0,
+                        since, new AtomicInteger(), new AtomicReference<>(), new LinkedHashMap<>(),
+                        new Lead(sprints, List.copyOf(versions.values())), versions, sink)));
+    }
+
+    // ------------------------------------------------------------------ project versions
+
+    /**
+     * What the first page's batch writes before its issues: the boards' {@code sprints} records and the projects'
+     * {@code releases} records. The next pages get {@link #NO_LEAD}.
+     */
+    record Lead(List<JsonObject> sprints, List<JsonObject> releases)
+    {
+        boolean isEmpty()
+        {
+            return sprints.isEmpty() && releases.isEmpty();
+        }
+    }
+
+    static final Lead NO_LEAD = new Lead(List.of(), List.of());
+
+    /**
+     * Every version of the configured projects ({@code GET /rest/api/2/project/{key}/versions}) as {@code releases}
+     * records ({@link JiraMapper#releaseRecords}), by Jira id. Never fails the sync: a project Jira refuses is logged
+     * and skipped, and an issue's fix versions still give every release that holds an issue.
+     */
+    private static Future<Map<String, JsonObject>> projectVersions(LiveContext ctx, JsonObject headers)
+    {
+        Map<String, JsonObject> records = new LinkedHashMap<>();
+
+        Future<Void> chain = Future.succeededFuture();
+
+        for (Object key : ctx.config().getJsonArray("projectKeys", new JsonArray()))
+        {
+            String project = String.valueOf(key).strip().toUpperCase(Locale.ROOT);
+
+            if (!PROJECT_KEY.matcher(project).matches())
+            {
+                continue;
+            }
+
+            chain = chain.compose(v -> ctx.http().get(base(ctx) + "/rest/api/2/project/" + encode(project) + "/versions", headers)
+                    .map(res ->
+                    {
+                        int status = res.getInteger("status", 0);
+
+                        if (status == 200 && res.getValue("body") instanceof JsonArray versions)
+                        {
+                            JiraMapper.releaseRecords(versions).forEach(r -> records.putIfAbsent(r.getString("external_id"), r));
+                        }
+                        else
+                        {
+                            log.warn("Jira versions of {} answered {}: skipped", project, status);
+                        }
+
+                        return (Void) null;
+                    }));
+        }
+
+        return chain.map(v ->
+        {
+            log.info("Read {} Jira versions from the projects", records.size());
+
+            return (Map<String, JsonObject>) records;
+        }).recover(e ->
+        {
+            log.warn("Reading the Jira projects' versions failed ({}): releases come from the issues only", e.getMessage());
+
+            return Future.succeededFuture(records);
+        });
     }
 
     // ------------------------------------------------------------------ board sprints
@@ -661,22 +734,34 @@ public class JiraConnector implements LiveConnector, WebhookCapable
         });
     }
 
-    /** The batch of the boards' sprints: one {@code sprints} entity. */
-    static JsonObject sprintBatch(List<JsonObject> records)
+    /** The batch of the first page's lead alone: its {@code sprints} and {@code releases} entities, those it has. */
+    static JsonObject leadBatch(Lead lead)
     {
-        return new JsonObject().put("source", TOOL).put("entities", new JsonArray()
-                .add(new JsonObject().put("entity", "sprints").put("records", new JsonArray(List.copyOf(records)))));
+        JsonArray entities = new JsonArray();
+
+        if (!lead.sprints().isEmpty())
+        {
+            entities.add(new JsonObject().put("entity", "sprints").put("records", new JsonArray(List.copyOf(lead.sprints()))));
+        }
+
+        if (!lead.releases().isEmpty())
+        {
+            entities.add(new JsonObject().put("entity", "releases").put("records", new JsonArray(List.copyOf(lead.releases()))));
+        }
+
+        return new JsonObject().put("source", TOOL).put("entities", entities);
     }
 
     /**
      * One search page, then the next. Resolves to {@code {cursor, truncatedWorklogs}}: the number of issues
-     * whose worklogs the search answer did not embed in full (jira-derived-hours decision 2). {@code boardSprints}
-     * (the boards' sprint records) go with this page's batch; the next pages get none. A first page without
-     * issues hands them over alone.
+     * whose worklogs the search answer did not embed in full (jira-derived-hours decision 2). {@code lead} (the
+     * boards' sprint records and the projects' release records) goes with this page's batch; the next pages get
+     * none. A first page without issues hands it over alone. {@code versions} are the projects' release records by
+     * Jira id, which every page's fix versions take their dates from.
      */
     private Future<JsonObject> page(LiveContext ctx, String url, JsonObject headers, int startAt, String cursor,
                                     AtomicInteger truncated, AtomicReference<JsonObject> fieldIds,
-                                    Map<String, String> userNames, List<JsonObject> boardSprints,
+                                    Map<String, String> userNames, Lead lead, Map<String, JsonObject> versions,
                                     Function<JsonObject, Future<Void>> sink)
     {
         return ctx.http().getOk(url + "&startAt=" + startAt, headers).compose(res ->
@@ -724,7 +809,7 @@ public class JiraConnector implements LiveConnector, WebhookCapable
             JiraMapper.rememberUserKeys(issues, userNames);
 
             Future<Void> written = issues.isEmpty()
-                    ? (boardSprints.isEmpty() ? Future.succeededFuture() : sink.apply(sprintBatch(boardSprints)))
+                    ? (lead.isEmpty() ? Future.succeededFuture() : sink.apply(leadBatch(lead)))
                     : lookUpUserKeys(ctx, headers, JiraMapper.unresolvedUserKeys(issues, userNames), userNames)
                             .compose(k -> customFieldIds(ctx, headers, fieldIds))
                             .compose(ids ->
@@ -732,12 +817,12 @@ public class JiraConnector implements LiveConnector, WebhookCapable
                                 JsonArray named = JiraMapper.withUserNames(issues, userNames);
 
                                 return resolveAccounts(ctx, named)
-                                        .compose(v -> sink.apply(batch(ctx.config(), base(ctx), named, ids, boardSprints)
+                                        .compose(v -> sink.apply(batch(ctx.config(), base(ctx), named, ids, lead, versions)
                                                 .put("cursor", next)));
                             });
 
             return written.compose(v -> more
-                    ? pause().compose(p -> page(ctx, url, headers, nextStart, next, truncated, fieldIds, userNames, List.of(), sink))
+                    ? pause().compose(p -> page(ctx, url, headers, nextStart, next, truncated, fieldIds, userNames, NO_LEAD, versions, sink))
                     : forgetResolvedKeys(ctx, userNames)
                             .map(n -> new JsonObject().put("cursor", next).put("truncatedWorklogs", truncated.get())));
         });
@@ -895,7 +980,7 @@ public class JiraConnector implements LiveConnector, WebhookCapable
     }
 
     /**
-     * One normalized batch, parents first: the sprints (dated or not), the issues, their events, worklogs,
+     * One normalized batch, parents first: the sprints (dated or not), the releases, the issues, their events, worklogs,
      * Start/End work intervals and, for Bug and Support issues, their {@code bugs} and {@code support_tickets} rows.
      */
     static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues)
@@ -909,15 +994,29 @@ public class JiraConnector implements LiveConnector, WebhookCapable
      */
     static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues, JsonObject fieldIds)
     {
-        return batch(config, baseUrl, issues, fieldIds, List.of());
+        return batch(config, baseUrl, issues, fieldIds, NO_LEAD, Map.of());
     }
 
     /**
-     * {@link #batch(JsonObject, String, JsonArray, JsonObject)} that also writes {@code boardSprints}, the boards'
-     * sprint records; for a sprint both name, the board's record wins (it carries the board).
+     * {@link #batch(JsonObject, String, JsonArray, JsonObject)} that also writes {@code lead}, the boards' sprint
+     * records and the projects' release records; for a sprint both name, the board's record wins (it carries the
+     * board). Every fix version of the issues is written too, as the project's record in {@code versions} (by Jira
+     * id) when there is one, else as {@link JiraMapper#releaseRecord} of the issue's own version, so the issues'
+     * {@code release_id} always finds its row.
      */
-    static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues, JsonObject fieldIds, List<JsonObject> boardSprints)
+    static JsonObject batch(JsonObject config, String baseUrl, JsonArray issues, JsonObject fieldIds, Lead lead,
+                            Map<String, JsonObject> versions)
     {
+        List<JsonObject> boardSprints = lead.sprints();
+
+        Map<String, JsonObject> releases = new LinkedHashMap<>();
+
+        for (JsonObject record : lead.releases())
+        {
+            releases.putIfAbsent(record.getString("external_id"), record);
+        }
+
+
         String sprintField = config.getString("sprintField");
 
         boolean ignoreBotEdits = config.getBoolean("ignoreBotEdits", true);
@@ -961,7 +1060,19 @@ public class JiraConnector implements LiveConnector, WebhookCapable
                 current = record;
             }
 
-            issueRecords.add(JiraMapper.issue(hit, baseUrl, config, current, issueSprints.size()));
+            for (JsonObject version : JiraMapper.fixVersions(hit.getJsonObject("fields", new JsonObject())))
+            {
+                String id = JiraMapper.versionId(version);
+
+                JsonObject record = versions.containsKey(id) ? versions.get(id) : JiraMapper.releaseRecord(version);
+
+                if (record != null)
+                {
+                    releases.putIfAbsent(id, record);
+                }
+            }
+
+            issueRecords.add(JiraMapper.issue(hit, baseUrl, config, current, issueSprints.size(), versions));
 
             events.addAll(JiraMapper.events(hit, ignoreBotEdits, fieldIds));
 
@@ -990,6 +1101,11 @@ public class JiraConnector implements LiveConnector, WebhookCapable
         if (!sprints.isEmpty())
         {
             entities.add(new JsonObject().put("entity", "sprints").put("records", new JsonArray(List.copyOf(sprints.values()))));
+        }
+
+        if (!releases.isEmpty())
+        {
+            entities.add(new JsonObject().put("entity", "releases").put("records", new JsonArray(List.copyOf(releases.values()))));
         }
 
         entities.add(new JsonObject().put("entity", "issues").put("records", issueRecords));

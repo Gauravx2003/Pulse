@@ -9,6 +9,7 @@ import com.pulse.platform.module.ModuleContext;
 import com.pulse.platform.secrets.SecretKeyException;
 import io.vertx.core.Future;
 import io.vertx.core.json.DecodeException;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -223,36 +224,44 @@ public final class LiveSyncService
 
         return store.secret(tool).compose(secret ->
         {
-            LiveContext live;
+            JsonArray origins;
 
             try
             {
-                GuardedHttp http = new GuardedHttp(ctx.vertx(), tool, connector.allowedOrigins(config));
-
-                live = LiveContext.of(tool, config, secret, http, ctx.accounts());
+                origins = connector.allowedOrigins(config);
             }
             catch (RuntimeException e)
             {
                 return Future.failedFuture(e);
             }
 
-            Future<JsonObject> pages;
+            // the client also trusts the PEM configured for the tool (live.tls.trust.<tool>), read off the event loop
+            return GuardedHttp.create(ctx.vertx(), tool, origins, ctx.config())
+                    .compose(http -> fetch(connector, LiveContext.of(tool, config, secret, http, ctx.accounts(),
+                            new LiveLookupRepository(ctx.sql())::rows), since, state, entities, full));
+        });
+    }
 
-            try
-            {
-                pages = connector.fetchPages(live, since, page -> ingest(connector, page, state, entities, full));
-            }
-            catch (RuntimeException e)
-            {
-                pages = Future.failedFuture(e);
-            }
+    /** Runs the connector's read on {@code live} and closes it whatever the outcome. */
+    private Future<JsonObject> fetch(LiveConnector connector, LiveContext live, String since, SyncStateRepository state,
+                                     JsonObject entities, boolean full)
+    {
+        Future<JsonObject> pages;
 
-            return pages.eventually(v ->
-            {
-                live.close();
+        try
+        {
+            pages = connector.fetchPages(live, since, page -> ingest(connector, page, state, entities, full));
+        }
+        catch (RuntimeException e)
+        {
+            pages = Future.failedFuture(e);
+        }
 
-                return Future.succeededFuture();
-            });
+        return pages.eventually(v ->
+        {
+            live.close();
+
+            return Future.succeededFuture();
         });
     }
 

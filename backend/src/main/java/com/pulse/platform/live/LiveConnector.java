@@ -46,6 +46,16 @@ public interface LiveConnector extends ConnectorPort
     }
 
     /**
+     * The sync mode of a tool never saved in Settings ({@code integration_settings.sync_mode}): {@code webhooks_hourly}
+     * by default. A tool that sends no webhooks to Pulse may say {@code quarter_hourly}, polled every 15 minutes
+     * ({@link LiveSyncDriver#QUARTER_HOURLY_MODE}, change tfs-live-connector).
+     */
+    default String defaultSyncMode()
+    {
+        return LiveSyncDriver.WEBHOOKS_HOURLY;
+    }
+
+    /**
      * Non-secret config fields, rendered by the generic credentials form:
      * {@code {fields: [{name, label, type, required, pattern, help, options, dependsOn}]}} with type
      * text, url, list, date, boolean or choice.

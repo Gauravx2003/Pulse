@@ -42,13 +42,13 @@ class JobsTest
     private static final String BASE = "/api/v1/jobs";
 
     /**
-     * The six jobs of task 5.5, the two live sync jobs (change jira-scheduled-sync-and-webhooks 2.1) and the Jira
-     * hygiene refresh (change jira-hygiene-and-slippage 3.3).
+     * The six jobs of task 5.5, the two live sync jobs (change jira-scheduled-sync-and-webhooks 2.1), the Jira
+     * hygiene refresh (change jira-hygiene-and-slippage 3.3) and the 15-minute poll (change tfs-live-connector 2.3).
      */
     private static final List<String> SPEC_JOBS = List.of("progress.friday-pulse", "progress.monday-digest",
             "attendance.month-end-reminder", "work.stale-signal-refresh", "integrations.token-expiry-check",
             PlatformJobs.RETENTION_PURGE, PlatformJobs.LIVE_HOURLY_POLL, PlatformJobs.LIVE_NIGHTLY_RECONCILE,
-            "work.jira-hygiene-refresh");
+            "work.jira-hygiene-refresh", PlatformJobs.LIVE_QUARTER_HOURLY_POLL);
 
     private static final String FAILING = "probe.always-fails";
 

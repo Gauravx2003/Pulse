@@ -31,9 +31,10 @@ class LiveSyncTriggersMigrationTest
 
         ScriptCatalog full = ScriptCatalog.load(loader, ScriptCatalog.sourcesFor(ModuleRegistry.discover(loader).modules()));
 
-        // a database with every migration but V191, holding a sync log row written by Sync now before it
+        // a database with every migration but V191, holding a sync log row written by Sync now before it; V197 (the
+        // 15-minute trigger, change tfs-live-connector) widens V191's trigger check, so it waits for V191 too
         List<SqlScript> withoutV191 = full.scripts(SqlScript.Kind.MIGRATION).stream()
-                .filter(s -> s.version() != 191)
+                .filter(s -> s.version() != 191 && s.version() != 197)
                 .toList();
 
         try (TestDb db = TestDb.open())
@@ -52,7 +53,7 @@ class LiveSyncTriggersMigrationTest
                     .map(SqlScript::version)
                     .toList();
 
-            assertEquals(List.of(191), applied);
+            assertEquals(List.of(191, 197), applied);
 
             // existing rows keep their data and read as manual
             assertEquals("manual", TestApi.await(sql.queryOne("SELECT trigger FROM sync_log WHERE id = $1::uuid",

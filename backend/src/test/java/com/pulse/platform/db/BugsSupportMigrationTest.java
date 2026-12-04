@@ -40,6 +40,8 @@ class BugsSupportMigrationTest
 
     private static final int V398 = 398;
 
+    private static final int V399 = 399;
+
     private TestDb db;
 
     private PgPool owner;
@@ -90,9 +92,9 @@ class BugsSupportMigrationTest
 
         List<SqlScript> applied = await(MigrationRunner.migrate(owner, all));
 
-        // V396 (the interval view's assignee fallback), V397 (issue labels and components) and V398 (release windows)
-        // are later in the same range and apply with them
-        assertEquals(List.of(V392, V393, V394, V395, V396, V397, V398), applied.stream().map(SqlScript::version).toList());
+        // V396 (the interval view's assignee fallback), V397 (issue labels and components), V398 (release windows) and
+        // V399 (TFS pull requests) are later in the same range and apply with them
+        assertEquals(List.of(V392, V393, V394, V395, V396, V397, V398, V399), applied.stream().map(SqlScript::version).toList());
 
         // Fixed bug, self-picked: Person B moved it from unassigned to themselves.
         Row picked = bug("PROJ-1");

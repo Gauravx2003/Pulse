@@ -155,7 +155,7 @@ An approximate PR fails the size check and counts as "big" for rubber-stamp. Mor
 
 ### 7. E-mail aliases
 
-- **Table:** `person_email_aliases (id, person_id, email citext unique, status proposed|approved|rejected, proposed_by, decided_by, decided_at, reason)`, in platform migration `V196`.
+- **Table:** `person_email_aliases (id, person_id, email unique ignoring case, status proposed|approved|rejected, proposed_by, decided_by, decided_at, reason)`, in platform migration `V196`. The e-mail is a `text` column with a unique index on `lower(email)`, as `users.email` is, rather than the `citext` extension (task 1.1).
 - **Matching:** `ExternalAccountRepository`'s match on first seen checks `people.email` or an approved alias.
 - **Approving an alias**, in one transaction:
   - it sets `status = approved`

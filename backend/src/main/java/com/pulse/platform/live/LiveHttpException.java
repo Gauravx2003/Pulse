@@ -34,6 +34,12 @@ public final class LiveHttpException extends ConnectorException
     /** The connection failed (refused, reset, TLS, DNS). */
     public static final String CONNECTION = "connection";
 
+    /**
+     * The server's TLS certificate is not trusted, or does not name the host (change tfs-live-connector): shown as
+     * "Certificate not trusted". A private CA's certificate is trusted through {@code live.tls.trust.<tool>}.
+     */
+    public static final String TLS_UNTRUSTED = "tls_untrusted";
+
     /** The answer was not the JSON the connector expected. */
     public static final String BAD_PAYLOAD = "bad_payload";
 

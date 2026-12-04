@@ -1,0 +1,12 @@
+{
+  "objectId": "0000000000000000000000000000000000000000",
+  "gitObjectType": "blob",
+  "commitId": "f7e3b06dfb039bf5b0e4ce920e10570647247469",
+  "path": "/src/main/Alerts.java",
+  "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/items?path=/src/main/Alerts.java",
+  "contentMetadata": {
+    "fileName": "Alerts.java",
+    "isBinary": false
+  },
+  "content": "public class Alerts\n{\n    int threshold = 90;\n    int cooldown = 5;\n}\n"
+}

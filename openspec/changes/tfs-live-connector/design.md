@@ -66,6 +66,14 @@ See proposal.md (Why) for the motivation and the measured fill rates. The pieces
 
 **Full read** (`since == null`, including the nightly reconcile): bounded by `tfs.fullReadDays` (default 30). This is deliberately not "all history": the collection holds about 9,000 PRs, and sizing each one nightly would mean tens of thousands of calls. A first connection backfills by running Sync now with a one-time `backfillDays`, set by an Admin on the form (default 395, the 13-month retention).
 
+**Implementation notes (tasks 5.1 and 5.2):**
+- `TfsReader` does the read. PR lists page by `$top` (`$skip` steps of 100, commits 1000) until an empty page, or a page with no active PR whose every PR was created before the window.
+- Commits and pushes are read from the start of the company day before the window, so a day's `commit_days` row is always built from the whole day.
+- A cached PR (same head as `size_commit_id`) writes its stored size columns back, read through `LiveContext.lookup`: Postgres checks `NOT NULL` on the inserted row even when the upsert updates.
+- Items are read with `includeContent=true` (JSON), as the fixtures record them, rather than `$format=octetStream`. A file TFS does not return makes the PR approximate.
+- `fullReadDays` (30) and the pause (500 ms) are constructor values, not config. `backfillDays` is not yet cleared after the sync that used it: until it is, every full read (also the nightly one) uses it.
+- An active PR older than the window that sits past the last paged page is not read.
+
 *Alternative considered:* a nightly read of everything. Rejected because of the cost above. Closed PRs older than 30 days don't change.
 
 ### 2. Rows and the account-id pattern
@@ -168,6 +176,10 @@ An approximate PR fails the size check and counts as "big" for rubber-stamp. Mor
   - `GET/POST/DELETE /people/:id/aliases`: `users.all`
   - `POST /me/aliases`: any signed-in user, for their own person only, creating a `proposed` row
   - `PUT /aliases/:id/decision`: `users.all`, and the decider cannot be the proposer
+  - `GET /me/aliases`: any signed-in user, their own aliases and proposals, for "My profile" (task 8.3)
+  - `DELETE` takes the alias id: `/people/:id/aliases/:aliasId`
+
+  All of them are under the users module, `/api/v1/users/…`. The audit summary names the alias id, never the address.
 
   Uniqueness violations return 409.
 

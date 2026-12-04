@@ -1,0 +1,12 @@
+{
+  "objectId": "0000000000000000000000000000000000000000",
+  "gitObjectType": "blob",
+  "commitId": "0758462c35dc26009fb121300b16c7a2490b2f35",
+  "path": "/src/api/Handlers.java",
+  "url": "{{baseUrl}}/DefaultCollection/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/items?path=/src/api/Handlers.java",
+  "contentMetadata": {
+    "fileName": "Handlers.java",
+    "isBinary": false
+  },
+  "content": "class Handlers\n{\n    void get() {}\n}\n"
+}

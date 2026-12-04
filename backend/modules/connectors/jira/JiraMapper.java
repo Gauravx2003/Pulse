@@ -42,6 +42,8 @@ import java.util.regex.Pattern;
  *   <li>Jira worklogs become {@code worklogs}, and the configured Dev and QA Start/End fields become
  *       {@code issue_work_intervals} when the issue has no time tracking (change jira-derived-hours).</li>
  *   <li>Jira sprints are keyed {@code J<id>}, apart from the seed's {@code S<n>} (25.4 review).</li>
+ *   <li>Jira versions become {@code releases}, keyed by their name, and an issue's fix version becomes its
+ *       {@code release_id} ({@link #releaseRecord}, {@link #fixVersion}).</li>
  * </ul>
  */
 final class JiraMapper
@@ -193,8 +195,20 @@ final class JiraMapper
     /**
      * The {@code issues} record of one search hit. {@code sprint} is the sprint row it belongs to (see
      * {@link #sprints}), or null. {@code config} gives the story points field and the deadline fields.
+     * {@code release_id} is its {@link #fixVersion}, or null without one, so a fix version removed in Jira
+     * unlinks the issue on the next sync.
      */
     static JsonObject issue(JsonObject hit, String baseUrl, JsonObject config, JsonObject sprint, int sprintCount)
+    {
+        return issue(hit, baseUrl, config, sprint, sprintCount, Map.of());
+    }
+
+    /**
+     * {@link #issue(JsonObject, String, JsonObject, JsonObject, int)} with the projects' {@code releases} records by
+     * Jira id, whose dates and status pick the {@link #fixVersion} (an issue's own fix versions carry no dates).
+     */
+    static JsonObject issue(JsonObject hit, String baseUrl, JsonObject config, JsonObject sprint, int sprintCount,
+                            Map<String, JsonObject> releases)
     {
         JsonObject fields = hit.getJsonObject("fields", new JsonObject());
 
@@ -219,6 +233,10 @@ final class JiraMapper
 
         Double spent = hours(fields.getValue("timespent"));
 
+        JsonObject fixVersion = fixVersion(fields, releases);
+
+        String fixVersionId = fixVersion == null ? null : versionId(fixVersion);
+
         return new JsonObject()
                 .put("external_id", key)
                 .put("key", key)
@@ -230,6 +248,7 @@ final class JiraMapper
                 .put("assignee_id", null)
                 .put("assignee_account_id", assignee == null ? null : assignee.getString("name"))
                 .put("sprint_id", sprint == null ? null : ref("sprints", sprint.getString("external_id")))
+                .put("release_id", fixVersionId == null ? null : ref("releases", fixVersionId))
                 .put("story_points", storyPoints(fields, config.getString("storyPointsField")))
                 .put("estimate_hours", hours(fields.getValue("timeoriginalestimate")))
                 .put("spent_hours", spent == null ? 0.0 : spent)
@@ -1986,6 +2005,156 @@ final class JiraMapper
         embeddedWorklogs(fields).forEach(w -> out.add(((JsonObject) w).getJsonObject("author")));
 
         return out;
+    }
+
+    // ------------------------------------------------------------------ releases (fix versions)
+
+    /** A Jira version id: digits only. */
+    private static final Pattern VERSION_ID = Pattern.compile("\\d{1,12}");
+
+    /** The Jira id of a version object, trimmed, or null when it has no numeric id. */
+    static String versionId(JsonObject version)
+    {
+        String id = version == null ? null : text(version.getValue("id"));
+
+        return id != null && VERSION_ID.matcher(id.strip()).matches() ? id.strip() : null;
+    }
+
+    /** The issue's {@code fixVersions} that have an id, in Jira's order; empty without any. */
+    static List<JsonObject> fixVersions(JsonObject fields)
+    {
+        List<JsonObject> out = new ArrayList<>();
+
+        if (fields.getValue("fixVersions") instanceof JsonArray versions)
+        {
+            for (Object item : versions)
+            {
+                if (item instanceof JsonObject version && versionId(version) != null)
+                {
+                    out.add(version);
+                }
+            }
+        }
+
+        return out;
+    }
+
+    /**
+     * The fix version an issue counts for, when it has several: the latest unreleased one, otherwise the latest
+     * released one. Latest is by release date (an unreleased version without one comes after every dated one, a
+     * released one without one before), then by Jira id, the order versions were created in. Whether a version is
+     * released and its release date come from its record in {@code releases} (the project's versions, by Jira id)
+     * when there is one, else from the issue's own version. Null without any.
+     */
+    static JsonObject fixVersion(JsonObject fields, Map<String, JsonObject> releases)
+    {
+        return fixVersions(fields).stream().max(Comparator
+                        .comparing((JsonObject v) -> !released(v, releases))
+                        .thenComparing(v -> Objects.requireNonNullElse(releaseDate(v, releases),
+                                released(v, releases) ? "0000-01-01" : "9999-12-31"))
+                        .thenComparing(v -> Long.parseLong(versionId(v))))
+                .orElse(null);
+    }
+
+    private static boolean released(JsonObject version, Map<String, JsonObject> releases)
+    {
+        JsonObject record = releases.get(versionId(version));
+
+        return record == null ? released(version) : "Released".equals(record.getString("status"));
+    }
+
+    private static String releaseDate(JsonObject version, Map<String, JsonObject> releases)
+    {
+        JsonObject record = releases.get(versionId(version));
+
+        return record == null ? versionDate(version.getValue("releaseDate")) : record.getString("release_date");
+    }
+
+    private static boolean released(JsonObject version)
+    {
+        return Boolean.TRUE.equals(version.getValue("released"));
+    }
+
+    /** A version's {@code startDate} or {@code releaseDate} as {@code yyyy-MM-dd}, or null when unset or unreadable. */
+    static String versionDate(Object value)
+    {
+        String text = blank(text(value));
+
+        if (text == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return LocalDate.parse(date(text.strip())).toString();
+        }
+        catch (RuntimeException e)
+        {
+            return null;
+        }
+    }
+
+    /**
+     * The {@code releases} records of one project's versions ({@code GET /rest/api/2/project/{key}/versions}), in
+     * Jira's order; versions without a numeric id or a name are left out.
+     */
+    static List<JsonObject> releaseRecords(JsonArray versions)
+    {
+        List<JsonObject> out = new ArrayList<>();
+
+        for (Object item : versions)
+        {
+            JsonObject record = item instanceof JsonObject version ? releaseRecord(version) : null;
+
+            if (record != null)
+            {
+                out.add(record);
+            }
+        }
+
+        return out;
+    }
+
+    /**
+     * The {@code releases} record of a Jira version (a project version or an issue's fix version), with only what Jira
+     * says: the Jira id is the external id, the trimmed name is both the key (the period {@code r:<name>}, "Release
+     * 10.0.3") and the name, {@code starts_on} is Jira's start date, {@code ends_on} and {@code release_date} its
+     * release date (each null when Jira has none, a start after the release counts as none), {@code status} is
+     * Released when Jira says released, else In progress, and {@code archived} is Jira's flag. A release without
+     * dates takes its window from its sprints and issues in the view {@code release_windows} (work V398), never
+     * from dates made up here. Every column is written, so a date removed in Jira is cleared. Null without a numeric
+     * id or a name.
+     */
+    static JsonObject releaseRecord(JsonObject version)
+    {
+        String id = versionId(version);
+
+        String name = version == null ? null : blank(text(version.getValue("name")));
+
+        if (id == null || name == null)
+        {
+            return null;
+        }
+
+        String release = versionDate(version.getValue("releaseDate"));
+
+        String start = versionDate(version.getValue("startDate"));
+
+        if (start != null && release != null && start.compareTo(release) > 0)
+        {
+            start = null;
+        }
+
+        return new JsonObject()
+                .put("external_id", id)
+                .put("key", name.strip())
+                .put("name", name.strip())
+                .put("starts_on", start)
+                .put("ends_on", release)
+                .put("release_date", release)
+                .put("status", released(version) ? "Released" : "In progress")
+                .put("archived", Boolean.TRUE.equals(version.getValue("archived")));
     }
 
     static JsonObject ref(String entity, String externalId)

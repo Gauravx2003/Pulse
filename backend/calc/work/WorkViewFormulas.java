@@ -344,6 +344,11 @@ public final class WorkViewFormulas implements FormulaModule
      * {@code work.sprintBreakdown {person, period}}: one row per sprint of the period (the sprint
      * itself, the sprints of a release, or those overlapping a month), newest first: issues, committed,
      * done, commitment, carried over, hours logged, utilization and the sprint's release.
+     *
+     * <p>For a release the rows add up to the person's issues of the release: {@code issues} counts only the
+     * release's issues in each sprint, any other sprint holding them is listed too (a planned sprint first, with
+     * {@code planned}), and the release's issues in no sprint make a last row {@code {short, noSprint: true, live,
+     * issues}} with no period. Committed, done and the other figures stay the sprint's own.
      */
     private static Future<Object> sprintBreakdown(CalcContext ctx, JsonObject params)
     {
@@ -351,11 +356,24 @@ public final class WorkViewFormulas implements FormulaModule
 
         Future<PeriodCalendar> calendar = ctx.calendar();
 
-        Future<JsonArray> releases = WorkSql.rows(ctx, "SELECT key, starts_on AS \"from\", ends_on AS \"to\" FROM releases");
+        Future<JsonArray> releases = WorkSql.rows(ctx, RELEASE_SPRINTS);
 
-        return Future.all(period, calendar, releases).compose(all ->
+        Future<Object> ofRelease = period.compose(p -> PeriodCalendar.RELEASE.equals(p.getString("kind"))
+                ? ctx.get(PERIOD_ISSUES, params) : Future.succeededFuture(null));
+
+        return Future.all(period, calendar, releases, ofRelease).compose(all ->
         {
             List<JsonObject> sprints = sprintsOf(period.result(), calendar.result().sprints(), releases.result());
+
+            // a release: its issues by sprint key ("" for none), and every sprint holding them
+            Map<String, Integer> bySprint = ofRelease.result() instanceof JsonObject r ? countBySprint(r.getJsonArray("items")) : null;
+
+            if (bySprint != null)
+            {
+                sprints = releaseSprints(sprints, calendar.result(), bySprint.keySet());
+            }
+
+            List<JsonObject> listed = sprints;
 
             List<Future<Object>> metrics = new ArrayList<>();
 
@@ -384,9 +402,9 @@ public final class WorkViewFormulas implements FormulaModule
             {
                 JsonArray rows = new JsonArray();
 
-                for (int i = 0; i < sprints.size(); i++)
+                for (int i = 0; i < listed.size(); i++)
                 {
-                    JsonObject sprint = sprints.get(i);
+                    JsonObject sprint = listed.get(i);
 
                     JsonObject m = (JsonObject) metrics.get(i).result();
 
@@ -404,14 +422,15 @@ public final class WorkViewFormulas implements FormulaModule
                         }
                     }
 
-                    rows.add(new JsonObject()
+                    JsonObject row = new JsonObject()
                             .put("period", sprint.getString("key"))
                             .put("short", sprint.getString("short"))
                             .put("from", sprint.getString("from"))
                             .put("end", sprint.getString("end"))
                             .put("live", sprint.getBoolean("live", false))
                             .put("release", releaseOf(sprint, releases.result()))
-                            .put("issues", list.size())
+                            .put("issues", bySprint == null ? list.size()
+                                    : bySprint.getOrDefault(sprint.getString("key").substring(2), 0))
                             .put("committed", m.getValue("com"))
                             .put("done", m.getValue("dsp"))
                             .put("commitment", m.getValue("commit"))
@@ -419,12 +438,71 @@ public final class WorkViewFormulas implements FormulaModule
                             .put("carried", m.getJsonArray("carry").size())
                             .put("carriedPoints", carriedPoints)
                             .put("logged", m.getValue("logged"))
-                            .put("util", utils.get(i).result()));
+                            .put("util", utils.get(i).result());
+
+                    // a sprint that has not started: its utilization is the planned load
+                    if (sprint.getBoolean("planned", false))
+                    {
+                        row.put("planned", true);
+                    }
+
+                    rows.add(row);
+                }
+
+                // no period: the row only counts the release's issues in no sprint
+                if (bySprint != null && bySprint.containsKey(""))
+                {
+                    rows.add(new JsonObject().put("short", "No sprint").put("noSprint", true).put("live", false)
+                            .put("issues", bySprint.get("")));
                 }
 
                 return (Object) new JsonObject().put("period", period.result().getString("key")).put("sprints", rows);
             });
         });
+    }
+
+    /** Issues per sprint key, {@code ""} for those in no sprint. */
+    static Map<String, Integer> countBySprint(JsonArray items)
+    {
+        Map<String, Integer> out = new HashMap<>();
+
+        for (Object item : items)
+        {
+            String key = ((JsonObject) item).getString("sprintKey");
+
+            out.merge(key == null ? "" : key, 1, Integer::sum);
+        }
+
+        return out;
+    }
+
+    /**
+     * The rows of a release's breakdown: its sprints ({@code listed}) and every other sprint of the calendar that holds
+     * its issues ({@code holding}, stored keys), in the order of the sprint dropdown: planned sprints first, then the
+     * dated ones newest first. A key the calendar does not know is left out of the rows (its issues still count in the
+     * release's total).
+     */
+    static List<JsonObject> releaseSprints(List<JsonObject> listed, PeriodCalendar calendar, Set<String> holding)
+    {
+        Set<String> keys = new HashSet<>();
+
+        listed.forEach(s -> keys.add(s.getString("key")));
+
+        holding.forEach(k -> keys.add("s:" + k));
+
+        List<JsonObject> out = new ArrayList<>();
+
+        for (Object item : calendar.allSprints())
+        {
+            JsonObject sprint = (JsonObject) item;
+
+            if (keys.contains(sprint.getString("key")))
+            {
+                out.add(sprint);
+            }
+        }
+
+        return out;
     }
 
     /**
@@ -446,8 +524,10 @@ public final class WorkViewFormulas implements FormulaModule
             String key = period.getString("key").substring(2);
 
             Future<JsonObject> release = WorkSql.row(ctx, """
-                    SELECT key, name, starts_on AS "from", ends_on AS "to", release_date AS "releaseDate", status
-                    FROM releases WHERE key = $1 ORDER BY synced_at DESC NULLS LAST LIMIT 1""", Tuple.of(key));
+                    SELECT key, name, starts_on AS "from", ends_on AS "to", release_date AS "releaseDate", status,
+                           to_json(sprint_keys) AS "sprintKeys"
+                    FROM release_windows WHERE key = $1 AND starts_on IS NOT NULL AND ends_on IS NOT NULL
+                    ORDER BY (source = 'jira') DESC, archived, external_id LIMIT 1""", Tuple.of(key));
 
             Future<JsonArray> team = WorkSql.rows(ctx, """
                     SELECT t.id FROM people t JOIN people p ON p.id = $1
@@ -493,7 +573,8 @@ public final class WorkViewFormulas implements FormulaModule
 
                     JsonArray names = new JsonArray();
 
-                    for (JsonObject sprint : sprintsOf(period, calendar.result().sprints(), new JsonArray().add(r)))
+                    for (JsonObject sprint : sprintsOf(period, calendar.result().sprints(),
+                            new JsonArray().add(new JsonObject().put("key", r.getString("key")).put("sprints", r.getValue("sprintKeys")))))
                     {
                         sprints.add(sprint.getString("key"));
 
@@ -505,8 +586,12 @@ public final class WorkViewFormulas implements FormulaModule
                     LocalDate releaseDate = r.getString("releaseDate") == null ? LocalDate.parse(r.getString("to"))
                             : LocalDate.parse(r.getString("releaseDate"));
 
+                    r.remove("sprintKeys");
+
                     return (Object) r.copy()
                             .put("workingDaysLeft", released ? 0 : Workload.count(ctx.today(), releaseDate, days.result().company()))
+                            // not marked released in Jira, and its window is over (work V397 dates it from its sprints)
+                            .put("ended", !released && LocalDate.parse(r.getString("to")).isBefore(ctx.today()))
                             .put("sprints", new JsonArray(sprints.getList().reversed()))
                             .put("sprintNames", new JsonArray(names.getList().reversed()))
                             .put("personDone", mine)
@@ -684,8 +769,17 @@ public final class WorkViewFormulas implements FormulaModule
     // ------------------------------------------------------------------ helpers
 
     /**
-     * The sprints of a period, newest first: the sprint itself, the sprints starting inside a release, or
-     * the sprints overlapping a month.
+     * The releases with their sprints, as {@link #sprintsOf} and {@link #releaseOf} read them: {@code {key, sprints}},
+     * {@code sprints} the release's sprint keys of the view {@code release_windows} (work V397), the sprints holding
+     * its issues inside its window, or every sprint inside a release Jira or the seed dates.
+     */
+    static final String RELEASE_SPRINTS = """
+            SELECT key, to_json(sprint_keys) AS sprints FROM release_windows
+            WHERE NOT archived AND starts_on IS NOT NULL AND ends_on IS NOT NULL ORDER BY starts_on, key""";
+
+    /**
+     * The sprints of a period, newest first: the sprint itself, the sprints of a release ({@link #RELEASE_SPRINTS}),
+     * or the sprints overlapping a month.
      */
     static List<JsonObject> sprintsOf(JsonObject period, JsonArray sprints, JsonArray releases)
     {
@@ -706,9 +800,7 @@ public final class WorkViewFormulas implements FormulaModule
             }
             else if (PeriodCalendar.RELEASE.equals(kind))
             {
-                String release = period.getString("key").substring(2);
-
-                if (release.equals(releaseOf(sprint, releases)))
+                if (sprintsOf(period.getString("key").substring(2), releases).contains(sprint.getString("key").substring(2)))
                 {
                     out.add(sprint);
                 }
@@ -726,23 +818,42 @@ public final class WorkViewFormulas implements FormulaModule
     }
 
     /**
-     * The release a sprint belongs to: the one whose dates contain the sprint's first day.
+     * The release a sprint belongs to: the latest whose sprints ({@link #RELEASE_SPRINTS}) hold it, else null.
      */
     private static String releaseOf(JsonObject sprint, JsonArray releases)
     {
-        LocalDate from = LocalDate.parse(sprint.getString("from"));
+        String key = sprint.getString("key").substring(2);
+
+        String found = null;
 
         for (Object item : releases)
         {
             JsonObject release = (JsonObject) item;
 
-            if (!from.isBefore(LocalDate.parse(release.getString("from"))) && !from.isAfter(LocalDate.parse(release.getString("to"))))
+            // the latest release the sprint worked on (releases come oldest first)
+            if (release.getValue("sprints") instanceof JsonArray keys && keys.contains(key))
             {
-                return release.getString("key");
+                found = release.getString("key");
             }
         }
 
-        return null;
+        return found;
+    }
+
+    /** The sprint keys of release {@code key} in {@code releases} ({@link #RELEASE_SPRINTS}), empty when unknown. */
+    private static List<Object> sprintsOf(String key, JsonArray releases)
+    {
+        for (Object item : releases)
+        {
+            JsonObject release = (JsonObject) item;
+
+            if (key.equals(release.getString("key")) && release.getValue("sprints") instanceof JsonArray keys)
+            {
+                return keys.getList();
+            }
+        }
+
+        return List.of();
     }
 
     private static Set<String> visitDays(JsonArray visits)

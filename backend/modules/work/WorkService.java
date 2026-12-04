@@ -591,7 +591,8 @@ public class WorkService
                     "done", issue -> "Done".equals(issue.getString("status")),
                     "carried", issue -> issue.getBoolean("carriedOver", false),
                     "bugs", issue -> "Bug".equals(issue.getString("issueType")),
-                    "open", issue -> issue.getBoolean("live", false) && !"Done".equals(issue.getString("status")));
+                    // every issue not Done now, whatever its sprint: In QA and In Review included, as the list shows them
+                    "open", issue -> !"Done".equals(issue.getString("status")));
 
             JsonObject chips = new JsonObject();
 

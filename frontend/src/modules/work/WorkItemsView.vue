@@ -16,7 +16,7 @@ import { statusTone } from '@/kit/tones.js';
 import { can } from '@/shell/session.js';
 import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
-import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, PlTabs, releaseSprints, showToast } from '@/ui/index.js';
+import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, PlTabs, releaseRange, releaseSprints, releaseState, releaseTitle, showToast } from '@/ui/index.js';
 import IssueDrawer from './IssueDrawer.vue';
 import {
   HISTORY_FILTERS,
@@ -27,6 +27,7 @@ import {
   SOURCES,
   VIEWS,
   band,
+  breakdownFigures,
   delivered,
   deliveryUnit,
   estimateHours,
@@ -38,6 +39,7 @@ import {
   num,
   pct,
   sourceBadge,
+  sprintRowLabel,
   statusLabel,
   statusPillTone,
   statusTitle,
@@ -295,18 +297,27 @@ const historyRows = computed(() =>
 // a sprint period would list only itself: the breakdown is for months and releases
 const isSprintPeriod = computed(() => data.value?.period?.kind === 'sprint');
 
+// a release's rows count only its own issues, so they add up to the release's total
+const sprintsSubtitle = computed(() =>
+  data.value?.period?.kind === 'release'
+    ? 'Issues of this release by sprint · committed, done and hours are the whole sprint · click a sprint to open it'
+    : 'Click a sprint to open it',
+);
+
 const sprintRows = computed(() =>
   (data.value?.sprints ?? []).map((s) => ({
-    period: s.period,
-    // The live sprint's utilization is planned work vs capacity, not hours logged: say so.
-    sprint: s.live ? `${s.short} · live` : s.short,
+    period: val(s.period) ?? 'none',
+    sprint: sprintRowLabel(s),
     issues: num(s.issues, 0),
-    committed: delivered(s.committed, s),
-    done: delivered(s.done, s),
-    commitment: pct(s.commitment),
-    carried: num(s.carried, 0),
-    hours: hours(s.logged),
-    utilization: s.live ? `${pct(s.util)} forecast` : pct(s.util),
+    // the live sprint's utilization is planned work vs capacity, not hours logged: say so
+    ...breakdownFigures(s, {
+      committed: delivered(s.committed, s),
+      done: delivered(s.done, s),
+      commitment: pct(s.commitment),
+      carried: num(s.carried, 0),
+      hours: hours(s.logged),
+      utilization: s.live ? `${pct(s.util)} forecast` : pct(s.util),
+    }),
   })),
 );
 
@@ -344,7 +355,10 @@ function barWidth(util, fallback) {
 const focusMark = `${(1 / 1.4) * 100}%`;
 
 function openSprint(row) {
-  periodKey.value = row.period;
+  // the "No sprint" row of a release is no period
+  if (row.period !== 'none') {
+    periodKey.value = row.period;
+  }
 }
 
 async function nudgeStale() {
@@ -577,7 +591,10 @@ function closeDrawer() {
           />
         </PlKpiRow>
 
-        <PlCard v-if="release" :title="`${release.name} · release ${release.key}`" :subtitle="`${formatDate(release.from)} – ${formatDate(release.releaseDate ?? release.to)}`">
+        <PlCard v-if="release" :title="releaseTitle(release)" :subtitle="releaseRange(release, formatDate)">
+          <template #actions>
+            <Badge v-bind="releaseState(release, formatDate, num)" />
+          </template>
           <div class="facts">
             <div><span class="pl-eyebrow">Sprints</span><b>{{ releaseSprints(release) }}</b></div>
             <div><span class="pl-eyebrow">{{ data.person?.name }} SP done</span><b class="pl-mono">{{ num(release.personDone) }}</b></div>
@@ -586,7 +603,7 @@ function closeDrawer() {
           </div>
         </PlCard>
 
-        <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" subtitle="Click a sprint to open it">
+        <PlCard v-if="!isSprintPeriod" :title="`Sprints in ${data.period.short}`" :subtitle="sprintsSubtitle">
           <PlTable
             :columns="SPRINT_COLUMNS"
             :rows="sprintRows"

@@ -8,7 +8,8 @@
     "jira-sprint-names 3.1: page 2 reads sprint 147 after a rename in Jira (\"SprintRelease 10.0.3\" on page 1, \"SprintRelease 10.0.3.1\" on page 2, object and string forms), so the sync renames one row in place. Sprint 149 (9 to 20 Nov 2026, another board) has no name: string form on PROJ-10726, object form on PROJ-10719.",
     "jira-open-issue-flags 1.3: page 2 also holds four issues in no sprint, so it answers 9 issues and both pages say total 14. PROJ-10731 is open past its planned End Time (Dev) 20 Nov 18:00, with no QA start (due 20 Nov). PROJ-10732 is in QA phase: End Time (Dev) 10 Nov, Start Time (QA) 12 Nov, End Time (QA) 28 Nov (due 28 Nov). PROJ-10733 has a Jira Due date of 30 Nov and End Time (Dev) 20 Nov (due 30 Nov). PROJ-10734 was resolved 25 Nov 12:00, before its planned End Time (Dev) 27 Nov 18:00, so its Dev interval ends at the resolution.",
     "phase-dwell-time-tracker 5.1: page 2 also holds PROJ-10735 (dev.user1, Done, in no sprint, no time tracking), so it answers 10 issues and both pages say total 15. Its changelog goes To Do -> In Progress (Mon 26 Oct 10:00) -> Code Review (Wed 28 Oct 11:00) -> In QA (Fri 30 Oct 15:00) -> Done (Tue 3 Nov 16:00), with Start Time (QA) Mon 2 Nov 14:00 and End Time (QA) 3 Nov 16:00. On the company calendar (10:00-18:00): Dev 17 h (2.1 d), Review 20 h (2.5 d), QA 17 h (2.1 d), split into queue 7 h (0.9 d) and active 10 h (1.3 d).",
-    "jira-future-sprints: board-list.json and board-sprints.json are the Agile API answers (GET /rest/agile/1.0/board?projectKeyOrId=PROJ, GET /rest/agile/1.0/board/1/sprint), in Jira's recorded shape: board 1 has closed sprint 146 (no issue in the search), active 147, and future sprints 148 (SprintRelease 10.0.4), 150 (ObserveOps 10.0.3) and 151 (ObserveOps 8.2.10, no issue) without dates. PROJ-10720's sprint field and its Sprint changelog item name future sprint 150 (re-keyed from 147, which the recorded answer had reused for it)."
+    "jira-future-sprints: board-list.json and board-sprints.json are the Agile API answers (GET /rest/agile/1.0/board?projectKeyOrId=PROJ, GET /rest/agile/1.0/board/1/sprint), in Jira's recorded shape: board 1 has closed sprint 146 (no issue in the search), active 147, and future sprints 148 (SprintRelease 10.0.4), 150 (ObserveOps 10.0.3) and 151 (ObserveOps 8.2.10, no issue) without dates. PROJ-10720's sprint field and its Sprint changelog item name future sprint 150 (re-keyed from 147, which the recorded answer had reused for it).",
+    "jira-fix-versions: project-versions.json is the answer of GET /rest/api/2/project/PROJ/versions in Jira Server's shape: archived 8.2.x (released, no dates), 10.0.2 (released 26 Oct - 20 Nov 2026), 10.0.3 (14200, unreleased, release date 18 Dec 2026, no start date, its name padded with spaces) and 8.2.10 (14300, unreleased, 23 Nov - 5 Dec 2026). The issues' fixVersions name 14200 and 14300 without dates, as Jira sends them; PROJ-10725 and PROJ-10719 hold both."
   ],
   "routes": [
     {
@@ -43,6 +44,10 @@
     {
       "path": "/rest/agile/1.0/board/1/sprint",
       "file": "board-sprints.json"
+    },
+    {
+      "path": "/rest/api/2/project/PROJ/versions",
+      "file": "project-versions.json"
     }
   ],
   "errors": {

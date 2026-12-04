@@ -174,10 +174,12 @@ class WorkViewFormulasTest
                         + "personDone:m.dsp,teamDone:tsp,share:tsp?Math.round(m.dsp/tsp*100):0}})"
                         + "(person('" + id + "'),perOf('r:" + release + "'))");
 
-                // sprintNames (change jira-sprint-names) is Pulse's own: the prototype names no sprint
+                // sprintNames (change jira-sprint-names) and ended (jira-fix-versions: a release Jira never marked
+                // released whose window is over) are Pulse's own: the prototype has neither
                 JsonObject card = ((JsonObject) get(WorkViewFormulas.RELEASE_CARD, person(id).put("period", "r:" + release))).copy();
 
                 card.remove("sprintNames");
+                card.remove("ended");
 
                 assertSame(id + " r:" + release, prototype, card);
             }

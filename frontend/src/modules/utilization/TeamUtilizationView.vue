@@ -24,7 +24,7 @@ import { setPerson } from '@/shell/person.js';
 import { can } from '@/shell/session.js';
 import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
-import { PlAlert, PlCard, PlDrawer, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints, showToast } from '@/ui/index.js';
+import { PlAlert, PlCard, PlDrawer, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints, releaseState, releaseTitle, showToast } from '@/ui/index.js';
 import ActiveSprintDialog from '../work/ActiveSprintDialog.vue';
 import IssueDrawer from '../work/IssueDrawer.vue';
 import { band, delivered, deliveryUnit, hours, initials, num, pct, statusLabel, statusTitle, toolUrl, val } from '../work/presentation.js';
@@ -899,16 +899,12 @@ function reassign() {
 
         <PlCard
           v-if="release"
-          :title="`${release.name} · release ${release.key}`"
+          :title="releaseTitle(release)"
           :subtitle="`Sprints ${releaseSprints(release)} · team delivered ${num(release.teamDone)} of ${num(release.committed)} SP`"
         >
           <template #actions>
-            <Badge
-              :text="release.status === 'Released' ? `Released ${formatDate(release.releaseDate)}` : `Due ${formatDate(release.releaseDate ?? release.to)}`"
-              :tone="release.status === 'Released' ? 'ok' : 'brand'"
-            />
+            <Badge v-bind="releaseState(release, formatDate, num)" />
           </template>
-          <p class="pl-caption">{{ num(release.workingDaysLeft, 0) }} working days left</p>
         </PlCard>
 
         <PlCard

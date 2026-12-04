@@ -357,3 +357,28 @@ export function toolUrl(issue) {
 
   return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null;
 }
+
+/**
+ * The Sprint cell of a period's sprint breakdown: "<sprint> · live" for the live sprint (its utilization is a
+ * forecast), "<sprint> · planned" for one that has not started, and "No sprint" for a release's issues in no sprint.
+ */
+export function sprintRowLabel(s) {
+  if (s?.noSprint) {
+    return 'No sprint';
+  }
+
+  if (s?.live) {
+    return `${s.short} · live`;
+  }
+
+  return s?.planned ? `${s.short} · planned` : (s?.short ?? '—');
+}
+
+/** A breakdown row with no sprint of its own (a release's issues in no sprint): only its issue count is shown. */
+export function breakdownFigures(s, cells) {
+  if (!s?.noSprint) {
+    return cells;
+  }
+
+  return Object.fromEntries(Object.keys(cells).map((k) => [k, '—']));
+}

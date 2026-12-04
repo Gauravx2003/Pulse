@@ -108,7 +108,7 @@
 
 ## 5. TFS connector: reading and sizing
 
-- [ ] 5.1 Implement `fetchPages`:
+- [x] 5.1 Implement `fetchPages`:
   - incremental: PRs since the cursor plus active PRs; commits and pushes from cursor-1d
   - full read bounded by `tfs.fullReadDays`, or the one-time backfill
   - full reads list ids first, then emit oldest first, with a cursor per page for V195 resume
@@ -116,7 +116,7 @@
   - a 500 ms pause between PRs
 
   Verify: contract tests through the fixture server for the first sync, a second sync with no changes (no row changes), and a resumed full read.
-- [ ] 5.2 Implement `PrSizer` (design decision 3):
+- [x] 5.2 Implement `PrSizer` (design decision 3):
   - a 100-file cap leads to `size_approximate`
   - binary, folder and large-file skips
   - base and head item fetches

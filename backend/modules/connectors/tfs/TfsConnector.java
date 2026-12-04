@@ -4,12 +4,15 @@ import com.pulse.platform.accounts.ExternalAccountService;
 import com.pulse.platform.live.BaseUrls;
 import com.pulse.platform.live.LiveConnector;
 import com.pulse.platform.live.LiveContext;
+import com.pulse.platform.live.LiveSyncDriver;
 import io.vertx.core.Future;
+import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.Base64;
 import java.util.Map;
 import java.util.StringJoiner;
@@ -41,6 +44,31 @@ public class TfsConnector implements LiveConnector
     /** The most days a one-time backfill may reach back: the 13-month retention. */
     static final int MAX_BACKFILL_DAYS = 395;
 
+    /** How far back a full read goes without a backfill (design decision 1): closed PRs older than this don't change. */
+    static final int FULL_READ_DAYS = 30;
+
+    /** The pause between two pull requests of a read, as Jira's page pause: polite to the server. */
+    static final long PAUSE_MS = 500;
+
+    private final long pauseMs;
+
+    private final Clock clock;
+
+    private final int fullReadDays;
+
+    public TfsConnector()
+    {
+        this(PAUSE_MS, Clock.systemUTC(), FULL_READ_DAYS);
+    }
+
+    /** A connector with another pause, clock and full-read window (tests). */
+    TfsConnector(long pauseMs, Clock clock, int fullReadDays)
+    {
+        this.pauseMs = pauseMs;
+        this.clock = clock;
+        this.fullReadDays = fullReadDays;
+    }
+
     @Override
     public String tool()
     {
@@ -51,6 +79,13 @@ public class TfsConnector implements LiveConnector
     public String source()
     {
         return TOOL;
+    }
+
+    /** TFS sends no webhooks to Pulse: a tool never saved in Settings is polled every 15 minutes (design decision 6). */
+    @Override
+    public String defaultSyncMode()
+    {
+        return LiveSyncDriver.QUARTER_HOURLY_MODE;
     }
 
     // ------------------------------------------------------------------ form
@@ -321,10 +356,21 @@ public class TfsConnector implements LiveConnector
         return chain.map(v -> rows);
     }
 
-    /** Pull requests, commits, pushes and identities: task 5.1 of tfs-live-connector. */
+    /**
+     * Pull requests with their reviews, comments and size, then commit days, then accounts ({@link TfsReader}, task
+     * 5.1): one page per PR, oldest first, each with its creation date as the page cursor, then one commit-days page.
+     * Resolves to {@code {cursor, pullRequests, accounts}}; the cursor is the latest PR creation or close seen.
+     */
     @Override
     public Future<JsonObject> fetchPages(LiveContext ctx, String since, Function<JsonObject, Future<Void>> sink)
     {
-        return Future.failedFuture(new UnsupportedOperationException("TFS sync is not built yet"));
+        io.vertx.core.Context context = Vertx.currentContext();
+
+        if (context == null)
+        {
+            return Future.failedFuture(new IllegalStateException("TFS reads run on a Vert.x context"));
+        }
+
+        return new TfsReader(ctx, context.owner(), pauseMs, clock, fullReadDays).read(since, sink);
     }
 }

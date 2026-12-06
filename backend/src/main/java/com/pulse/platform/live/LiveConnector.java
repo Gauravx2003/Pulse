@@ -93,6 +93,18 @@ public interface LiveConnector extends ConnectorPort
     Future<JsonObject> fetchPages(LiveContext ctx, String since, Function<JsonObject, Future<Void>> sink);
 
     /**
+     * An on-demand read of one named question, outside a sync (change tfs-build-attribution-and-pr-cleanup, task 4.3):
+     * for example the TFS {@code commitRange} between two commits of a red nightly run. Read only, through
+     * {@link LiveContext#http()} like a sync; nothing is stored. Resolves to the answer; fails with
+     * {@link UnsupportedOperationException} for a question the connector does not answer (the default).
+     * {@link LiveQueryService} builds the context and caches answers that never change.
+     */
+    default Future<JsonObject> query(LiveContext ctx, String name, JsonObject params)
+    {
+        return Future.failedFuture(new UnsupportedOperationException("Live connector '" + tool() + "' answers no query '" + name + "'"));
+    }
+
+    /**
      * The Phase 1 single-batch read for a live connector: every page of {@link #fetchPages} merged into
      * one batch ({@link ConnectorPort} format) carrying the final cursor.
      */

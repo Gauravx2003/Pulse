@@ -61,7 +61,7 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
 
 ## 3. Calc and Rules
 
-- [ ] 3.1 `RuleCatalogue`:
+- [x] 3.1 `RuleCatalogue`:
   - `prReviewSignals` (`auto | on | off`, default `auto`) and `prReviewSignalsMinPrs` (default 5)
   - `prDesc` as `required | advisory | off` for GitHub (default required; a stored `true` reads as required, `false` as off), and the new `prDescTfs` (default off)
   - the new `prTitle` default (design decision 7)
@@ -70,46 +70,46 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
   - Rules screen fields with help text
 
   Verify: `RuleCatalogueTest` for the defaults, the boolean read-back, an invalid pattern refused with 422, and a stored custom `prTitle` kept; the Rules screen renders the new fields (component test).
-- [ ] 3.2 `PrStandard` build check (design decision 4):
+- [x] 3.2 `PrStandard` build check (design decision 4):
   - the manager decision first: `kept` fails and `removed` gives N/A with `removed_as`
   - then the category: `test` and `build_script` fail (own break); `infra`, `canceled` and `unknown` give N/A with a reason
   - `not_run` (`pending` on a `Completed` PR) gives N/A "Not run before merge" and merged-without-standard
   - the result carries `attribution` and, on a fail, the failed tests
 
   Verify: unit tests for each category, an open dispute (still counts, `disputed`), kept `unknown`, removed `test`, and `not_run`; seed-dependent tests (`Track2SeedTest`, `DisciplineTest`) updated, with the reason recorded for each moved value.
-- [ ] 3.3 Review signals per repo (design decision 7): `PullRequestService` computes `signalsOn` per repo for the period (auto, on, off). `PrStandard`, the comment mix and the rubber-stamp feeds (Collaboration, appraisal evidence, achievements) use only PRs from repos with signals on. Payloads carry `reviewSignals: [{repo, on, humanComments, prsWithComments}]`.
+- [x] 3.3 Review signals per repo (design decision 7): `PullRequestService` computes `signalsOn` per repo for the period (auto, on, off). `PrStandard`, the comment mix and the rubber-stamp feeds (Collaboration, appraisal evidence, achievements) use only PRs from repos with signals on. Payloads carry `reviewSignals: [{repo, on, humanComments, prsWithComments}]`.
 
   Verify: unit tests:
   - auto with 9 comments on 2 PRs → off, with no rubber-stamp for a silent 350-line approval and no feed value
   - auto with 5 commented PRs → on, as today, subject to `prMinSample`
   - forced on and off
   - two repos in one Team view, one on and one off
-- [ ] 3.4 Description modes per tool: `PrStandard` reads `prDescTfs` for TFS PRs and `prDesc` for GitHub. Advisory shows the result and the headings found and is not counted; required is scored as today; off hides the check.
+- [x] 3.4 Description modes per tool: `PrStandard` reads `prDescTfs` for TFS PRs and `prDesc` for GitHub. Advisory shows the result and the headings found and is not counted; required is scored as today; off hides the check.
 
   Verify: unit tests for the three modes on each tool, including the TFS default off and "Advisory: no Summary or Problem heading".
-- [ ] 3.5 Title rewrite in the team convention (`PrViews.titleRewrite`): the product comes from the title, else the repo's most common product among the period's passing titles, else `<Product>`; then `<ver>` and `<KEY>` placeholders (design decision 7).
+- [x] 3.5 Title rewrite in the team convention (`PrViews.titleRewrite`): the product comes from the title, else the repo's most common product among the period's passing titles, else `<Product>`; then `<ver>` and `<KEY>` placeholders (design decision 7).
 
   Verify: `PrViewsTest`:
   - the spec's variant and single-`|` titles pass
   - `PIPLINE UPDATES` and `Unity chages` fail, and the first is rewritten as `ObserveOps <ver> | <KEY> | PIPLINE UPDATES` given ObserveOps titles in the repo
   - a keyless team title is rewritten with `<KEY>`, or with the key from the description or branch
   - conventional titles still pass
-- [ ] 3.6 Release: compute each PR's release from the title with `prReleasePattern` (the target branch as fallback) in `PullRequestService`, return `release` and `target_branch` on every row, and add the `release` filter to the PR list endpoint.
+- [x] 3.6 Release: compute each PR's release from the title with `prReleasePattern` (the target branch as fallback) in `PullRequestService`, return `release` and `target_branch` on every row, and add the `release` filter to the PR list endpoint.
 
   Verify: service tests for a release from the title, the branch fallback and filtering; changing the Rules pattern changes the release without a resync.
 
 ## 4. API: build evidence, decisions, build health
 
-- [ ] 4.1 `GET /api/v1/pull-requests/{id}/build`: the deciding build, category, attribution, failed steps (stage, job, task, errors), failed tests, decision state and a tool link while the build exists. Visibility as the PR.
+- [x] 4.1 `GET /api/v1/pull-requests/{id}/build`: the deciding build, category, attribution, failed steps (stage, job, task, errors), failed tests, decision state and a tool link while the build exists. Visibility as the PR.
 
   Verify: route tests: the author and their manager get 200, a peer Employee gets 403, and a deleted build returns preview-only evidence marked "No evidence" or with the preview's errors.
-- [ ] 4.2 Dispute, Keep and Remove (design decision 6):
+- [x] 4.2 Dispute, Keep and Remove (design decision 6):
   - **Dispute:** `POST /api/v1/pull-requests/{id}/build-disputes`, by the author or their direct manager, only on an own break, reason of 10 or more characters.
   - **Keep or Remove:** `POST /api/v1/pull-requests/{id}/build-decision` `{decision, removed_as?, reason}`, by the direct manager or all.view, never on their own PR (422). Remove needs `removed_as`.
   - All calls are audited.
 
   Verify: route tests for each permission case, the 422 on their own PR, Remove without `removed_as` (422), Keep on `unknown`, a replaced decision, the audit entries, and a resync keeping the decision.
-- [ ] 4.3 `GET /api/v1/build-health?from&to`:
+- [x] 4.3 `GET /api/v1/build-health?from&to`:
   - own PR breaks: counted by category, excluded by reason, open disputes, top failing tests, each listed only when the user can see the PR
   - nightly regressions per definition and shared branch: last green, red streak, latest failed tests, new failures, flaky tests
 
@@ -124,10 +124,10 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
 
 ## 5. Action center
 
-- [ ] 5.1 Add `BuildHealthActionProvider` (work module, design decision 8) with the four triggers and their keys: dispute awaiting decision (Medium, direct manager and all.view), repeated own PR breaks (3 in 14 days, Low, manager), nightly regression (red streak of 3 or more with a new failing test, Medium, all.view only, no person) and test results unreadable (Low, Admins). Register it in the work module.
+- [x] 5.1 Add `BuildHealthActionProvider` (work module, design decision 8) with the four triggers and their keys: dispute awaiting decision (Medium, direct manager and all.view), repeated own PR breaks (3 in 14 days, Low, manager), nightly regression (red streak of 3 or more with a new failing test, Medium, all.view only, no person) and test results unreadable (Low, Admins). Register it in the work module.
 
   Verify: provider unit tests for each trigger and threshold edge (2 breaks and 3 breaks; 2 red runs and 3), timeouts raising nothing, a removed break not counting, a nightly item hidden from a Manager without all.view, and an item clearing once its condition ends.
-- [ ] 5.2 Gate `RubberStampActionProvider` on review signals per repo.
+- [x] 5.2 Gate `RubberStampActionProvider` on review signals per repo.
 
   Verify: unit test: with signals off for the repo, no item; with them on, the item as today.
 

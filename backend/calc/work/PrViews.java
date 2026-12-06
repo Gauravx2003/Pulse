@@ -1,14 +1,20 @@
 package com.pulse.calc.work;
 
+import com.pulse.calc.core.RuleCatalogue;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Pull request views and rewrite suggestions (task 10.2, spec work/pull-requests): the Person tab's PR
@@ -60,15 +66,126 @@ public final class PrViews
     /** A Jira issue key anywhere in a title. */
     private static final Pattern JIRA_KEY = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
 
+    /** The placeholders of a team-convention rewrite for a part that is not known. */
+    public static final String NO_PRODUCT = "<Product>";
+
+    public static final String NO_RELEASE = "<ver>";
+
+    public static final String NO_KEY = "<KEY>";
+
+    /** A team-convention title, tried against the title rule to tell whether the team convention is in force. */
+    private static final String TEAM_SAMPLE = "Product 1.0.0 | ABC-1 | Area | Summary of the change";
+
+    /** The separators of the team convention: {@code |} and {@code ||}. */
+    private static final Pattern PIPES = Pattern.compile("\\s*\\|\\|?\\s*");
+
+    /** The product: the leading word of a team title, before a space, {@code -}, {@code :-} or {@code |}. */
+    private static final Pattern PRODUCT = Pattern.compile("^\\s*([A-Za-z][A-Za-z0-9]*)(?=\\s|-|:-|\\||$)");
+
     /**
-     * A title that meets the standard for one that does not, or null when it already does: the seeded
-     * suggestion when it meets the standard; for a title with no Jira key, {@code KEY | <original title>} with the
-     * linked work item when that meets the standard (change tfs-live-connector: the team's pipe convention);
-     * otherwise {@code WORKITEM type: summary} with the linked
-     * work item (or {@value #NO_WORK_ITEM}), a type read from the words of the title, and the summary
-     * without a full stop, padded or cut to 10–72 characters.
+     * The release of a PR: the first match of the Rules release pattern ({@code prReleasePattern}) in its title, or
+     * null when the title has none (change tfs-build-attribution-and-pr-cleanup, task 3.6). A pattern that does not
+     * compile reads the default.
      */
+    public static String release(String title, JsonObject rules)
+    {
+        if (title == null)
+        {
+            return null;
+        }
+
+        Pattern pattern;
+
+        try
+        {
+            pattern = Pattern.compile(rules.getString("prReleasePattern", RuleCatalogue.PR_RELEASE_DEFAULT));
+        }
+        catch (PatternSyntaxException e)
+        {
+            pattern = Pattern.compile(RuleCatalogue.PR_RELEASE_DEFAULT);
+        }
+
+        Matcher m = pattern.matcher(title);
+
+        return m.find() ? m.group() : null;
+    }
+
+    /**
+     * The product of a team-convention title: the leading word of its first part ({@code ObserveOps} in
+     * {@code ObserveOps 10.0.3 | KEY | Area | summary}); null for a title with no {@code |} or one that starts with a
+     * Jira key.
+     */
+    public static String product(String title)
+    {
+        if (title == null || !title.contains("|"))
+        {
+            return null;
+        }
+
+        String head = PIPES.split(title.strip(), 2)[0];
+
+        if (head.isBlank() || JIRA_KEY.matcher(head).lookingAt())
+        {
+            return null;
+        }
+
+        Matcher m = PRODUCT.matcher(head);
+
+        return m.find() ? m.group(1) : null;
+    }
+
+    /**
+     * Each repo's most common product among the passing titles of the given PRs ({@code {repo, title}}), the first
+     * alphabetically on a tie: the product of a rewrite whose title names none (task 3.5).
+     */
+    public static JsonObject repoProducts(List<JsonObject> prs, JsonObject rules)
+    {
+        Map<String, Map<String, Integer>> counts = new LinkedHashMap<>();
+
+        for (JsonObject pr : prs)
+        {
+            String title = pr.getString("title");
+
+            String product = product(title);
+
+            if (product != null && PrStandard.titleOk(title, rules))
+            {
+                counts.computeIfAbsent(String.valueOf(pr.getString("repo")), r -> new TreeMap<>()).merge(product, 1, Integer::sum);
+            }
+        }
+
+        JsonObject out = new JsonObject();
+
+        counts.forEach((repo, byProduct) -> out.put(repo, byProduct.entrySet().stream()
+                .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey(Comparator.reverseOrder())))
+                .map(Map.Entry::getKey)
+                .orElse(null)));
+
+        return out;
+    }
+
+    /** {@link #titleRewrite(String, String, String, String, JsonObject)} with no repo product known. */
     public static String titleRewrite(String title, String workItemKey, String suggested, JsonObject rules)
+    {
+        return titleRewrite(title, workItemKey, suggested, null, rules);
+    }
+
+    /**
+     * A title that meets the standard for one that does not, or null when it already does: the seeded suggestion when
+     * it meets the standard. Then:
+     * <ul>
+     *   <li>while the title rule accepts the team convention (the shipped default), a rewrite in it (change
+     *       tfs-build-attribution-and-pr-cleanup, task 3.5, design.md decision 7):
+     *       {@code Product release | KEY | Area | summary}. The product is the title's own, else {@code repoProduct}
+     *       (the repo's most common in the period), else {@value #NO_PRODUCT}; the release is the title's, else
+     *       {@value #NO_RELEASE}; the key is the linked work item (from the title, description or branch), else
+     *       {@value #NO_KEY}; area and summary are the title's remaining parts;</li>
+     *   <li>otherwise (the prototype's rule) {@code WORKITEM type: summary} with the linked work item (or
+     *       {@value #NO_WORK_ITEM}), a type read from the words of the title, and the summary without a full stop,
+     *       padded or cut to 10–72 characters.</li>
+     * </ul>
+     */
+    public static String titleRewrite(String title, String workItemKey, String suggested, String repoProduct, JsonObject rules)
     {
         String text = title == null ? "" : title;
 
@@ -82,14 +199,9 @@ public final class PrViews
             return suggested;
         }
 
-        if (workItemKey != null && !workItemKey.isBlank() && !JIRA_KEY.matcher(text).find())
+        if (PrStandard.titleOk(TEAM_SAMPLE, rules))
         {
-            String piped = workItemKey + " | " + text.strip();
-
-            if (PrStandard.titleOk(piped, rules))
-            {
-                return piped;
-            }
+            return teamRewrite(text, workItemKey, repoProduct, rules);
         }
 
         Matcher m = PREFIX.matcher(text);
@@ -118,6 +230,55 @@ public final class PrViews
         String key = workItemKey == null || workItemKey.isBlank() ? NO_WORK_ITEM : workItemKey;
 
         return key + " " + type + ": " + summary;
+    }
+
+    private static String teamRewrite(String title, String workItemKey, String repoProduct, JsonObject rules)
+    {
+        String own = product(title);
+
+        String release = release(title, rules);
+
+        String key = workItemKey == null || workItemKey.isBlank() ? NO_KEY : workItemKey;
+
+        List<String> rest = new ArrayList<>();
+
+        if (own != null)
+        {
+            String[] parts = PIPES.split(title.strip());
+
+            for (int i = 1; i < parts.length; i++)
+            {
+                String part = parts[i].strip();
+
+                if (!part.isEmpty() && !part.equals(workItemKey) && !JIRA_KEY.matcher(part).matches())
+                {
+                    rest.add(part);
+                }
+            }
+        }
+        else
+        {
+            String summary = title.strip();
+
+            if (workItemKey != null && !workItemKey.isBlank())
+            {
+                summary = summary.replace(workItemKey, "").strip().replaceAll("^[\\s|:-]+", "").strip();
+            }
+
+            if (!summary.isEmpty())
+            {
+                rest.add(summary);
+            }
+        }
+
+        String product = own != null ? own : repoProduct != null && !repoProduct.isBlank() ? repoProduct : NO_PRODUCT;
+
+        StringBuilder out = new StringBuilder(product).append(' ').append(release == null ? NO_RELEASE : release)
+                .append(" | ").append(key);
+
+        rest.forEach(part -> out.append(" | ").append(part));
+
+        return out.toString();
     }
 
     /**
@@ -165,6 +326,18 @@ public final class PrViews
      */
     public static JsonObject person(String personId, List<JsonObject> prs, JsonObject rules)
     {
+        return person(personId, prs, rules, Set.of(), new JsonObject());
+    }
+
+    /**
+     * {@link #person(String, List, JsonObject)} with review signals off for the repos in {@code signalsOff} (their
+     * comments are left out of the comment mix, task 3.3) and the repos' products for the title rewrite
+     * ({@code products}, repo → product, task 3.5). Each PR row carries its {@code release} and {@code targetBranch}
+     * (task 3.6).
+     */
+    public static JsonObject person(String personId, List<JsonObject> prs, JsonObject rules, Set<String> signalsOff,
+                                    JsonObject products)
+    {
         JsonArray mine = new JsonArray();
 
         Map<String, int[]> share = new LinkedHashMap<>();
@@ -184,7 +357,7 @@ public final class PrViews
             if (personId.equals(pr.getString("authorId")) && draft)
             {
                 // listed with a Draft badge, never scored (change tfs-live-connector)
-                mine.add(row(pr).put("checks", new JsonArray()).put("score", (Object) null).put("suggestedTitle", (Object) null));
+                mine.add(row(pr, rules).put("checks", new JsonArray()).put("score", (Object) null).put("suggestedTitle", (Object) null));
             }
             else if (personId.equals(pr.getString("authorId")))
             {
@@ -212,11 +385,11 @@ public final class PrViews
                     dots.add(new JsonObject().put("k", key).put("l", check.getString("l")).put("state", state(check)));
                 }
 
-                mine.add(row(pr)
+                mine.add(row(pr, rules)
                         .put("checks", dots)
                         .put("score", PrStandard.score(pr, rules))
                         .put("suggestedTitle", titleRewrite(pr.getString("title"), pr.getString("workItemKey"),
-                                pr.getString("suggestedTitle"), rules)));
+                                pr.getString("suggestedTitle"), products.getString(String.valueOf(pr.getString("repo"))), rules)));
             }
 
             for (Object item : pr.getJsonArray("reviews", new JsonArray()))
@@ -230,7 +403,9 @@ public final class PrViews
 
                 JsonArray written = review.getJsonArray("comments", new JsonArray());
 
-                for (Object c : written)
+                boolean signals = !signalsOff.contains(String.valueOf(pr.getString("repo")));
+
+                for (Object c : signals ? written : new JsonArray())
                 {
                     String body = ((JsonObject) c).getString("body", "");
 
@@ -246,7 +421,7 @@ public final class PrViews
                             .put("rewrite", commentRewrite(body, rules)));
                 }
 
-                reviews.add(row(pr)
+                reviews.add(row(pr, rules)
                         .put("authorId", pr.getString("authorId"))
                         .put("vote", review.getString("vote"))
                         .put("comments", written.size()));
@@ -269,22 +444,27 @@ public final class PrViews
                 .put("reviews", reviews);
     }
 
-    /** A check's state: pass, fail, pending, or na when it does not apply (a build with no build policy). */
+    /**
+     * A check's state: pass, fail, pending, na when it does not apply (a build with no build policy, or a build failure
+     * that is not the author's), or advisory (a description check shown but not counted).
+     */
     public static String state(JsonObject check)
     {
         Boolean ok = check.getBoolean("ok");
 
         if (ok == null)
         {
-            return check.getBoolean("na", false) ? "na" : "pending";
+            return check.getBoolean("advisory", false) ? "advisory" : check.getBoolean("na", false) ? "na" : "pending";
         }
 
         return ok ? "pass" : "fail";
     }
 
-    private static JsonObject row(JsonObject pr)
+    private static JsonObject row(JsonObject pr, JsonObject rules)
     {
         return new JsonObject()
+                .put("release", release(pr.getString("title"), rules))
+                .put("targetBranch", pr.getString("targetBranch"))
                 .put("id", pr.getString("id"))
                 .put("number", pr.getString("number"))
                 .put("tool", pr.getString("tool"))

@@ -1,5 +1,6 @@
 package com.pulse.calc.work;
 
+import com.pulse.calc.core.RuleCatalogue;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
@@ -186,9 +187,15 @@ public final class PrStandard
                     "Link the Jira / TFS work item so the PR counts toward the task"));
         }
 
-        if (rules.getBoolean("prDesc", true))
+        String descMode = RuleCatalogue.descMode(rules, pr.getString("tool"));
+
+        if ("required".equals(descMode))
         {
             out.add(check("desc", "Description template complete", missing.isEmpty(), "Missing: " + String.join(", ", missing)));
+        }
+        else if ("advisory".equals(descMode))
+        {
+            out.add(advisoryDescription(pr, rules));
         }
 
         if (approximate(pr))
@@ -207,15 +214,7 @@ public final class PrStandard
                 active ? null : approvals >= minApprovals,
                 active ? "In review" : approvals + " approval" + (approvals == 1 ? "" : "s") + " before merge"));
 
-        if (BUILD_NA.equals(pr.getString("buildState")))
-        {
-            out.add(check("build", "Build / pipeline passed", null, "No build policy on the target branch").put("na", true));
-        }
-        else
-        {
-            out.add(check("build", "Build / pipeline passed",
-                    active && (build == null || build) ? null : Boolean.TRUE.equals(build), "Merged with a failed or skipped build"));
-        }
+        out.add(buildCheck(pr, active, build));
 
         if (rules.getBoolean("prThreads", true))
         {
@@ -266,6 +265,19 @@ public final class PrStandard
      */
     public static JsonObject person(String personId, Collection<JsonObject> prs, LocalDate from, LocalDate to, JsonObject rules)
     {
+        return person(personId, prs, from, to, rules, Set.of());
+    }
+
+    /**
+     * {@link #person(String, Collection, LocalDate, LocalDate, JsonObject)} with review signals off for the repos in
+     * {@code signalsOff} (change tfs-build-attribution-and-pr-cleanup, task 3.3): a review on a PR of such a repo still
+     * counts as reviewed, but its comments and approval feed neither the comment mix ({@code cm}, {@code stdPct},
+     * {@code commentSample}) nor rubber-stamp ({@code stamps}, {@code stampSample}), so nothing downstream
+     * (Collaboration, appraisal evidence, achievements, the Action center) reads them.
+     */
+    public static JsonObject person(String personId, Collection<JsonObject> prs, LocalDate from, LocalDate to, JsonObject rules,
+                                    Set<String> signalsOff)
+    {
         List<JsonObject> mine = new ArrayList<>();
 
         JsonArray reviewed = new JsonArray();
@@ -301,11 +313,6 @@ public final class PrStandard
 
                 reviewed.add(pr.getString("id"));
 
-                if (!personId.equals(pr.getString("authorId")) && voted(review))
-                {
-                    given++;
-                }
-
                 Long opened = pr.getLong("openedEpoch");
 
                 Long decided = review.getLong("reviewedEpoch");
@@ -313,6 +320,16 @@ public final class PrStandard
                 if (opened != null && decided != null && decided >= opened)
                 {
                     turnaround.add((decided - opened) / 3600.0);
+                }
+
+                if (signalsOff.contains(String.valueOf(pr.getString("repo"))))
+                {
+                    continue;
+                }
+
+                if (!personId.equals(pr.getString("authorId")) && voted(review))
+                {
+                    given++;
                 }
 
                 JsonArray comments = review.getJsonArray("comments", new JsonArray());
@@ -471,7 +488,10 @@ public final class PrStandard
         return false;
     }
 
-    /** {@code {judged, clean}}: own PRs with a build result, and those whose build passed ("Clean PR builds"). */
+    /**
+     * {@code {judged, clean}}: own PRs whose build check is judged, and those whose build passed ("Clean PR builds"). A
+     * build failure that is not the author's (N/A) is not judged (change tfs-build-attribution-and-pr-cleanup).
+     */
     private static JsonObject builds(List<JsonObject> mine)
     {
         int judged = 0;
@@ -480,7 +500,8 @@ public final class PrStandard
 
         for (JsonObject pr : mine)
         {
-            Boolean passed = BUILD_NA.equals(pr.getString("buildState")) ? null : buildResult(pr);
+            Boolean passed = pr.getString("buildState") == null ? buildResult(pr)
+                    : buildCheck(pr, "Active".equals(pr.getString("status")), buildResult(pr)).getBoolean("ok");
 
             if (passed != null)
             {
@@ -533,6 +554,13 @@ public final class PrStandard
     public static JsonObject team(Collection<String> personIds, Collection<JsonObject> prs, LocalDate from, LocalDate to,
                                   JsonObject rules)
     {
+        return team(personIds, prs, from, to, rules, Set.of());
+    }
+
+    /** {@link #team(Collection, Collection, LocalDate, LocalDate, JsonObject)} with review signals off for some repos. */
+    public static JsonObject team(Collection<String> personIds, Collection<JsonObject> prs, LocalDate from, LocalDate to,
+                                  JsonObject rules, Set<String> signalsOff)
+    {
         List<JsonObject> all = new ArrayList<>();
 
         JsonArray comments = new JsonArray();
@@ -547,7 +575,7 @@ public final class PrStandard
 
         for (String id : personIds)
         {
-            JsonObject stats = person(id, prs, from, to, rules);
+            JsonObject stats = person(id, prs, from, to, rules, signalsOff);
 
             if (stats.getJsonArray("mine").isEmpty() && stats.getJsonArray("rv").isEmpty())
             {
@@ -611,7 +639,8 @@ public final class PrStandard
 
         for (JsonObject pr : all)
         {
-            boolean failed = checks(pr, rules).stream().anyMatch(c -> Boolean.FALSE.equals(((JsonObject) c).getBoolean("ok")));
+            boolean failed = checks(pr, rules).stream().anyMatch(c -> Boolean.FALSE.equals(((JsonObject) c).getBoolean("ok"))
+                    || ((JsonObject) c).getBoolean("belowStandard", false));
 
             if ("Completed".equals(pr.getString("status")) && failed)
             {
@@ -634,6 +663,225 @@ public final class PrStandard
                 .put("checks", new JsonArray(new ArrayList<>(checks.values())))
                 .put("commentClasses", classes)
                 .put("belowStandard", ids(below.subList(0, Math.min(8, below.size()))));
+    }
+
+    // ------------------------------------------------------------------ review signals
+
+    /**
+     * Review signals per repo for a period (change tfs-build-attribution-and-pr-cleanup, task 3.3, design.md decision
+     * 7): one {@code {repo, on, humanComments, prsWithComments}} per repo of the given PRs ({@code {repo, isDraft,
+     * humanComments}}, the period's PRs of every author), drafts left out. {@code prReviewSignals} {@code on} and
+     * {@code off} force every repo; {@code auto} (and a rule set without it) turns a repo on when at least
+     * {@code prReviewSignalsMinPrs} (default 5) of its PRs have a human review comment: PRs are counted, not comments,
+     * so many comments on a few PRs keep it off. A rule set without {@code prReviewSignals} (the prototype's) reads
+     * {@code on}.
+     */
+    public static JsonArray reviewSignals(Collection<JsonObject> prs, JsonObject rules)
+    {
+        String mode = rules.getString("prReviewSignals", "on");
+
+        int min = rules.getInteger("prReviewSignalsMinPrs", 5);
+
+        Map<String, int[]> byRepo = new java.util.TreeMap<>();
+
+        for (JsonObject pr : prs)
+        {
+            if (draft(pr))
+            {
+                continue;
+            }
+
+            int[] counts = byRepo.computeIfAbsent(String.valueOf(pr.getString("repo")), r -> new int[2]);
+
+            int comments = pr.getInteger("humanComments", 0);
+
+            counts[0] += comments;
+
+            counts[1] += comments > 0 ? 1 : 0;
+        }
+
+        JsonArray out = new JsonArray();
+
+        byRepo.forEach((repo, counts) -> out.add(new JsonObject()
+                .put("repo", repo)
+                .put("on", "on".equals(mode) || !"off".equals(mode) && counts[1] >= min)
+                .put("humanComments", counts[0])
+                .put("prsWithComments", counts[1])));
+
+        return out;
+    }
+
+    /** The repos whose review signals are off, from {@link #reviewSignals}. */
+    public static Set<String> signalsOff(JsonArray signals)
+    {
+        Set<String> off = new HashSet<>();
+
+        if (signals != null)
+        {
+            signals.forEach(item ->
+            {
+                JsonObject repo = (JsonObject) item;
+
+                if (!repo.getBoolean("on", true))
+                {
+                    off.add(repo.getString("repo"));
+                }
+            });
+        }
+
+        return off;
+    }
+
+    // ------------------------------------------------------------------ the build check
+
+    /** A failed build's category that is the author's own PR break (design.md decision 4). */
+    public static final Set<String> OWN_BREAK = Set.of("test", "build_script");
+
+    /** {@code attribution} of the build check: the badge the PR detail and Build health show as is. */
+    public static final String OWN_BREAK_ATTRIBUTION = "own_break";
+
+    /**
+     * The build check (change tfs-build-attribution-and-pr-cleanup, task 3.2, design.md decision 4):
+     * <ul>
+     *   <li>{@code na}: no build policy on the target branch, N/A;</li>
+     *   <li>{@code pending} on a Completed PR: its deciding build never finished, N/A "Not run before merge",
+     *       {@code not_run}, and the PR is merged without the standard ({@code belowStandard});</li>
+     *   <li>{@code failed}: the latest deciding failed build ({@code build} on the row). A manager's decision applies
+     *       first: {@code kept} fails, {@code removed} is N/A with {@code removedAs}. Otherwise {@code test} and
+     *       {@code build_script} fail as an own PR break ({@code disputed} while a dispute is open), and
+     *       {@code infra}, {@code canceled} and {@code unknown} (or no captured build) are N/A with the reason;</li>
+     *   <li>a seed row (no {@code buildState}) keeps the prototype's rule on {@code buildPassed}, with no
+     *       attribution, so the oracle still holds.</li>
+     * </ul>
+     * A failing check carries {@code attribution}, {@code category} and {@code failedTests}; an N/A one its
+     * {@code attribution} and reason.
+     */
+    static JsonObject buildCheck(JsonObject pr, boolean active, Boolean build)
+    {
+        String label = "Build / pipeline passed";
+
+        String state = pr.getString("buildState");
+
+        if (state == null)
+        {
+            return check("build", label, active && (build == null || build) ? null : Boolean.TRUE.equals(build),
+                    "Merged with a failed or skipped build");
+        }
+
+        if (BUILD_NA.equals(state))
+        {
+            return check("build", label, null, "No build policy on the target branch").put("na", true);
+        }
+
+        if ("passed".equals(state))
+        {
+            return check("build", label, true, "");
+        }
+
+        if (!"failed".equals(state))
+        {
+            if ("Completed".equals(pr.getString("status")))
+            {
+                return na(label, "not_run", "Not run before merge").put("belowStandard", true);
+            }
+
+            return check("build", label, null, "Build still running");
+        }
+
+        JsonObject run = pr.getJsonObject("build");
+
+        String category = run == null || run.getString("category") == null ? "unknown" : run.getString("category");
+
+        JsonObject dispute = run == null ? null : run.getJsonObject("dispute");
+
+        String decision = dispute == null ? null : dispute.getString("state");
+
+        if ("removed".equals(decision))
+        {
+            String as = dispute.getString("removedAs");
+
+            return na(label, "removed", "Removed by a manager as " + removedLabel(as)).put("removedAs", as).put("category", category);
+        }
+
+        if ("kept".equals(decision) || OWN_BREAK.contains(category))
+        {
+            String attribution = "kept".equals(decision) ? "kept" : "open".equals(decision) ? "disputed" : OWN_BREAK_ATTRIBUTION;
+
+            JsonArray tests = run == null ? new JsonArray() : run.getJsonArray("failedTests", new JsonArray());
+
+            String why = "Own PR break: " + categoryLabel(category) + (tests.isEmpty() ? ""
+                    : " · " + tests.size() + (run.getBoolean("testsTruncated", false) ? "+" : "") + " failed test"
+                    + (tests.size() == 1 ? "" : "s"));
+
+            return check("build", label, false, why)
+                    .put("attribution", attribution)
+                    .put("category", category)
+                    .put("failedTests", tests);
+        }
+
+        return switch (category)
+        {
+            case "infra" -> na(label, "infra", "Infra/timeout" + (run != null && run.getBoolean("timeout", false)
+                    ? " (agent timeout)" : "")).put("category", category);
+            case "canceled" -> na(label, "canceled", "Canceled").put("category", category);
+            default -> na(label, "no_evidence", "No evidence: build deleted before capture").put("category", "unknown");
+        };
+    }
+
+    /** The UI label of a failure category. */
+    public static String categoryLabel(String category)
+    {
+        return switch (category == null ? "" : category)
+        {
+            case "test" -> "Test";
+            case "build_script" -> "Build/script";
+            case "infra" -> "Infra/timeout";
+            case "canceled" -> "Canceled";
+            default -> "No evidence";
+        };
+    }
+
+    private static String removedLabel(String removedAs)
+    {
+        return "flaky".equals(removedAs) ? "Flaky" : categoryLabel(removedAs);
+    }
+
+    private static JsonObject na(String label, String attribution, String why)
+    {
+        return check("build", label, null, why).put("na", true).put("attribution", attribution);
+    }
+
+    /**
+     * The description check in advisory mode (task 3.4): shown with the headings found, never judged ({@code ok}
+     * null, state {@code advisory}), so it is not counted in PR standard %.
+     */
+    private static JsonObject advisoryDescription(JsonObject pr, JsonObject rules)
+    {
+        List<String> missing = new ArrayList<>();
+
+        for (Object item : rules.getJsonArray("prDescHeadings", TEMPLATE_HEADINGS))
+        {
+            String required = String.valueOf(item);
+
+            if (missingHeadings(pr, new JsonObject().put("prDescHeadings", new JsonArray().add(required))).isEmpty())
+            {
+                continue;
+            }
+
+            missing.add(String.join(" or ", Arrays.stream(required.split("\\|"))
+                    .map(String::strip)
+                    .filter(h -> !h.isEmpty())
+                    .map(h -> Character.toUpperCase(h.charAt(0)) + h.substring(1))
+                    .toList()));
+        }
+
+        JsonArray found = pr.getJsonArray("descriptionHeadings", new JsonArray());
+
+        String why = missing.isEmpty()
+                ? "Advisory: headings found" + (found.isEmpty() ? "" : ": " + String.join(", ", found.stream().map(String::valueOf).toList()))
+                : "Advisory: no " + String.join(" heading, no ", missing) + " heading";
+
+        return check("desc", "Description template", null, why).put("advisory", true).put("headings", found.copy());
     }
 
     // ------------------------------------------------------------------ helpers

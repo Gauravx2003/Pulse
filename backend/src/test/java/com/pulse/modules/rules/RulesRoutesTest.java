@@ -103,7 +103,9 @@ class RulesRoutesTest
         JsonObject s101 = api.queryOne("SELECT diff, reason FROM rule_versions WHERE version = 2");
 
         assertEquals(new JsonObject().put("before", 2).put("after", 1), s101.getJsonObject("diff").getJsonObject("prMinAppr"));
-        assertEquals(RuleCatalogue.PR_TITLE_DEFAULT, s101.getJsonObject("diff").getJsonObject("prTitle").getString("after"));
+        // change tfs-build-attribution-and-pr-cleanup (task 3.1): S101's pattern is now the previous default, which a
+        // rule set still holding it reads as the current one (RuleCatalogue.withDefaults)
+        assertEquals(RuleCatalogue.PR_TITLE_PREVIOUS, s101.getJsonObject("diff").getJsonObject("prTitle").getString("after"));
         assertEquals(Set.of("prMinAppr", "prTitle"), s101.getJsonObject("diff").fieldNames(), "nothing else moved");
         assertEquals(2, api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 1").getJsonObject("rule_set")
                 .getInteger("prMinAppr"), "version 1 is kept as S100 wrote it");
@@ -549,6 +551,66 @@ class RulesRoutesTest
         assertEquals(2, rulesInForce().getInteger("reviewWaitAlertDays"), "the previous version stays in force");
 
         assertEquals(400, save(RuleCatalogue.STALENESS, new JsonObject().put("qaWaitAlertDays", 11)).statusCode());
+    }
+
+    /**
+     * Change tfs-build-attribution-and-pr-cleanup, task 3.1: the PR card's new fields, the seeded boolean description
+     * rule read back as a mode, the choices validated, and an invalid release pattern refused with 422.
+     */
+    @Test
+    @Order(17)
+    void theReviewSignalsDescriptionModesAndReleasePatternAreEditable() throws Exception
+    {
+        JsonObject seeded = api.queryOne("SELECT rule_set FROM rule_versions WHERE version = 1").getJsonObject("rule_set");
+
+        assertEquals(Boolean.TRUE, seeded.getValue("prDesc"), "S100 stored the description check as a switch");
+
+        JsonObject card = api.get("/api/v1/rules/groups/" + RuleCatalogue.PR_STANDARD, admin).bodyAsJsonObject();
+
+        Map<String, JsonObject> fields = new java.util.HashMap<>();
+
+        card.getJsonArray("fields").forEach(f -> fields.put(((JsonObject) f).getString("path"), (JsonObject) f));
+
+        assertEquals("required", fields.get("prDesc").getValue("value"), "a stored true reads as required");
+        assertEquals("off", fields.get("prDescTfs").getValue("value"));
+        assertEquals("auto", fields.get("prReviewSignals").getValue("value"));
+        assertEquals(5, fields.get("prReviewSignalsMinPrs").getValue("value"));
+        assertEquals(RuleCatalogue.PR_RELEASE_DEFAULT, fields.get("prReleasePattern").getValue("value"));
+        assertEquals(new JsonArray().add("master").add("main").add("dev"), fields.get("buildHealthBranches").getValue("value"));
+        assertEquals(RuleCatalogue.CHOICE, fields.get("prReviewSignals").getString("type"));
+        assertEquals(new JsonArray().add("auto").add("on").add("off"), fields.get("prReviewSignals").getJsonArray("options"));
+
+        HttpResponse<Buffer> choice = save(RuleCatalogue.PR_STANDARD, new JsonObject().put("prReviewSignals", "sometimes"));
+
+        assertEquals(400, choice.statusCode(), choice.bodyAsString());
+        assertEquals("values.prReviewSignals", TestApi.error(choice).getString("field"));
+
+        HttpResponse<Buffer> bool = save(RuleCatalogue.PR_STANDARD, new JsonObject().put("prDesc", true));
+
+        assertEquals(400, bool.statusCode(), "a mode is saved, not a switch");
+
+        HttpResponse<Buffer> invalid = save(RuleCatalogue.PR_STANDARD, new JsonObject().put("prReleasePattern", "(\\d+"));
+
+        assertEquals(422, invalid.statusCode(), invalid.bodyAsString());
+        assertEquals("values.prReleasePattern", TestApi.error(invalid).getString("field"));
+
+        HttpResponse<Buffer> ok = save(RuleCatalogue.PR_STANDARD, new JsonObject()
+                .put("prReviewSignals", "on").put("prDescTfs", "advisory").put("prReleasePattern", "\\b\\d+\\.\\d+\\b")
+                .put("buildHealthBranches", new JsonArray().add(" Master ").add("release/10.0")));
+
+        assertEquals(200, ok.statusCode(), ok.bodyAsString());
+
+        JsonObject rules = rulesInForce();
+
+        assertEquals("on", rules.getString("prReviewSignals"));
+        assertEquals("advisory", rules.getString("prDescTfs"));
+        assertEquals(new JsonArray().add("master").add("release/10.0"), rules.getJsonArray("buildHealthBranches"));
+
+        HttpResponse<Buffer> back = save(RuleCatalogue.PR_STANDARD, new JsonObject()
+                .put("prReviewSignals", "auto").put("prDescTfs", "off").put("prReleasePattern", RuleCatalogue.PR_RELEASE_DEFAULT)
+                .put("buildHealthBranches", new JsonArray().add("master").add("main").add("dev")));
+
+        assertEquals(200, back.statusCode(), back.bodyAsString());
     }
 
     // ------------------------------------------------------------------ closed periods

@@ -8,3 +8,12 @@ GET /api/v1/pull_requests/prs/{pr:priya@pulse.demo} => 200 200 200 200 200 404
 # a peer who neither wrote nor reviewed it gets the same answer as for a missing pull request
 GET /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo} => 200 200 200 404 200 404
 GET /api/v1/pull_requests/standard => 200 200 200 200 200 200
+# change tfs-build-attribution-and-pr-cleanup, tasks 4.1 to 4.3: a PR's build is visible as the PR, but a peer gets 403
+GET /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo}/build => 200 200 200 403 200 403
+# dispute: the author or their direct manager (the reason "x" fails validation); keep / remove: the direct manager or
+# all.view, never on their own PR (422)
+POST /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo}/build-disputes {"reason":"x"} => 403 400 400 403 403 403
+POST /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo}/build-decision {"decision":"x"} => 400 400 422 403 403 403
+GET /api/v1/pull_requests/build-health => 200 200 200 200 200 200
+# a nightly run's detail is about definitions and branches, never people: every Pull requests user may open it
+GET /api/v1/pull_requests/build-health/def-1/master/runs/00000000-0000-0000-0000-000000000000 => 404 404 404 404 404 404

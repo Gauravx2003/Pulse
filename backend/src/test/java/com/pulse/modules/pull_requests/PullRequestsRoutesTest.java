@@ -15,6 +15,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -98,6 +99,51 @@ class PullRequestsRoutesTest
         assertEquals("Priya Shah", body.getJsonObject("person").getString("name"));
         assertEquals(6, body.getJsonArray("history").size());
         assertTrue(view.getJsonArray("prs").getJsonObject(0).containsKey("approvals"));
+    }
+
+    /**
+     * Change tfs-build-attribution-and-pr-cleanup, task 3.6: every row carries {@code release} and {@code targetBranch},
+     * and {@code release} filters the list by its pill (the release, else the target branch). Seed titles carry no
+     * version, so one July PR gets a target branch for the test (a month no other test here reads, so no cached
+     * result holds the old row); it changes no figure.
+     */
+    @Test
+    void theListFiltersByReleaseAndCarriesTheReviewSignals() throws Exception
+    {
+        JsonObject one = api.queryOne("""
+                SELECT id FROM pull_requests WHERE author_id = '%s'
+                  AND (opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN '2026-07-01' AND '2026-07-31'
+                ORDER BY opened_at, id LIMIT 1""".formatted(priya));
+
+        api.exec("UPDATE pull_requests SET target_branch = 'dev' WHERE id = '" + one.getString("id") + "'");
+
+        try
+        {
+            JsonObject body = get(API + "/people/" + priya + "?period=m:2026-07", RoleMatrix.EMPLOYEE);
+
+            JsonArray prs = body.getJsonObject("view").getJsonArray("prs");
+
+            assertTrue(prs.size() > 1, prs.encode());
+            assertTrue(prs.stream().allMatch(pr -> ((JsonObject) pr).containsKey("release")
+                    && ((JsonObject) pr).containsKey("targetBranch")));
+            assertEquals(new JsonArray().add("dev"), body.getJsonArray("releases"));
+            assertFalse(body.getJsonArray("reviewSignals").isEmpty(), "one entry per repo of the period");
+            assertNull(body.getValue("release"));
+
+            JsonObject filtered = get(API + "/people/" + priya + "?period=m:2026-07&release=dev", RoleMatrix.EMPLOYEE);
+
+            assertEquals("dev", filtered.getString("release"));
+            assertEquals(1, filtered.getJsonObject("view").getJsonArray("prs").size());
+            assertEquals(one.getString("id"), filtered.getJsonObject("view").getJsonArray("prs").getJsonObject(0).getString("id"));
+            assertEquals(body.getJsonObject("stats"), filtered.getJsonObject("stats"), "the figures stay the period's");
+
+            assertTrue(get(API + "/people/" + priya + "?period=m:2026-07&release=10.0.3", RoleMatrix.EMPLOYEE)
+                    .getJsonObject("view").getJsonArray("prs").isEmpty());
+        }
+        finally
+        {
+            api.exec("UPDATE pull_requests SET target_branch = NULL WHERE id = '" + one.getString("id") + "'");
+        }
     }
 
     @Test

@@ -26,7 +26,8 @@ import java.util.Map;
  *
  * <p>Field: {@code {path, group, label, help, type, min, max, step, unit, default}}; type is one of
  * {@code integer}, {@code number}, {@code boolean}, {@code pattern} (a regular expression, at most
- * {@link #PATTERN_MAX_LENGTH} characters), {@code time} ({@code HH:MM}) or {@code list} (1 to
+ * {@link #PATTERN_MAX_LENGTH} characters), {@code time} ({@code HH:MM}), {@code choice} (one of the field's
+ * {@code options}) or {@code list} (1 to
  * {@link #LIST_MAX_ITEMS} non-blank texts of at most {@link #LIST_ITEM_MAX_LENGTH} characters, stored trimmed and
  * in lower case).
  */
@@ -45,6 +46,18 @@ public final class RuleCatalogue
     /** A list of short texts, such as the required PR description headings. */
     public static final String LIST = "list";
 
+    /**
+     * One of a fixed set of texts, listed in the field's {@code options} (change tfs-build-attribution-and-pr-cleanup:
+     * the review signals mode and the description check modes).
+     */
+    public static final String CHOICE = "choice";
+
+    /** The modes of a description check: scored, shown but not scored, or hidden. */
+    public static final List<String> DESC_MODES = List.of("required", "advisory", "off");
+
+    /** The review signals modes: on per repo by the minimum of commented PRs, or forced. */
+    public static final List<String> SIGNAL_MODES = List.of("auto", "on", "off");
+
     /** Most entries a list rule holds. */
     public static final int LIST_MAX_ITEMS = 10;
 
@@ -61,10 +74,24 @@ public final class RuleCatalogue
      * The PR title standard (change tfs-live-connector, design.md decision 8): a Jira key anywhere, in either the
      * conventional shape {@code KEY type(scope): summary} or the team's pipe shape
      * {@code Product ver | KEY | Area | summary}. Reference section 12's stricter pattern is one Rules edit away.
+     *
+     * <p>Change tfs-build-attribution-and-pr-cleanup (design.md decision 7) needs one {@code |} instead of two, so
+     * {@code Product 10.0.3 | KEY - summary} passes too; the lookahead still requires a Jira key.
      */
     public static final String PR_TITLE_DEFAULT =
             "^(?=.*\\b[A-Z][A-Z0-9]+-\\d+\\b)(?:[A-Z][A-Z0-9]+-\\d+ (?:feat|fix|refactor|perf|test|docs|chore)"
+                    + "(?:\\([^)]+\\))?: .{10,72}|.+\\|.+)$";
+
+    /**
+     * The default {@link #PR_TITLE_DEFAULT} replaced (S101 wrote it as rule version 2). A rule set that still holds it
+     * holds no Admin's choice, so it reads the new default ({@link #withDefaults}); any other stored pattern is kept.
+     */
+    public static final String PR_TITLE_PREVIOUS =
+            "^(?=.*\\b[A-Z][A-Z0-9]+-\\d+\\b)(?:[A-Z][A-Z0-9]+-\\d+ (?:feat|fix|refactor|perf|test|docs|chore)"
                     + "(?:\\([^)]+\\))?: .{10,72}|.+\\|.+\\|.+)$";
+
+    /** The release in a PR title: three dot-separated numbers, such as 10.0.3 (decision 7). */
+    public static final String PR_RELEASE_DEFAULT = "\\b\\d+\\.\\d+\\.\\d+\\b";
 
     public static final String STALENESS = "staleness_capacity";
 
@@ -105,8 +132,9 @@ public final class RuleCatalogue
      * working-day window (change jira-derived-hours), the activity window (change jira-open-issue-flags), the
      * Jira hygiene group (change jira-hygiene-and-slippage), the phase wait thresholds (change
      * phase-dwell-time-tracker), the Quality pillar bands (change bugs-support-live-redesign) and the PR
-     * description headings and minimum review sample (change tfs-live-connector), which the seeded version 1 does
-     * not hold: a rule set read
+     * description headings and minimum review sample (change tfs-live-connector) and the review signals, the
+     * description modes per tool, the release pattern and the shared build branches (change
+     * tfs-build-attribution-and-pr-cleanup), which the seeded version 1 does not hold: a rule set read
      * from the database goes through {@link #withDefaults} so a later rule reads its default until saved.
      */
     private static final String DEFAULTS_JSON = """
@@ -122,7 +150,9 @@ public final class RuleCatalogue
              "pts":{"midsprint":1,"incident":2,"takeover":1,"untracked":1,"help":1,"reviews":0.5,"support":1,
                     "proactivefix":1.5,"visit":1.5,"visitDay":0.5,"visitWeekend":1,"visitEsc":0.5,"visitCsat":1},
              "visitCap":8,"prMaxLines":400,"prMinAppr":1,"prCmtMin":20,"prSla":24,"prTarget":85,
-             "prItem":true,"prDesc":true,"prThreads":true,"prDescHeadings":["summary|problem"],"prMinSample":10,
+             "prItem":true,"prDesc":"required","prDescTfs":"off","prThreads":true,"prDescHeadings":["summary|problem"],
+             "prMinSample":10,"prReviewSignals":"auto","prReviewSignalsMinPrs":5,
+             "buildHealthBranches":["master","main","dev"],
              "trWa":40,"trWm":20,"trWg":20,"trWc":10,"trWp":10,"trPass":70,"trAssessDays":3,"trSignDays":5,
              "dataShare":40,
              "att":{"officeDays":3,"notice":2,"noticeLong":7,"lateAfter":"10:30","grace":3,"inCulture":true},
@@ -166,9 +196,52 @@ public final class RuleCatalogue
     {
         JsonObject out = rules == null ? new JsonObject() : rules.copy();
 
+        upgrade(out);
+
         fill(out, DEFAULTS);
 
         return out;
+    }
+
+    /**
+     * Reads stored values of an older shape as today's (change tfs-build-attribution-and-pr-cleanup, task 3.1):
+     * <ul>
+     *   <li>{@code prDesc} was a switch: a stored {@code true} reads as {@code required}, {@code false} as
+     *       {@code off};</li>
+     *   <li>{@code prTitle} still at the previous default ({@link #PR_TITLE_PREVIOUS}) reads the current default; a
+     *       pattern an Admin saved is kept.</li>
+     * </ul>
+     */
+    private static void upgrade(JsonObject rules)
+    {
+        if (rules.getValue("prDesc") instanceof Boolean on)
+        {
+            rules.put("prDesc", on ? "required" : "off");
+        }
+
+        if (PR_TITLE_PREVIOUS.equals(rules.getValue("prTitle")))
+        {
+            rules.put("prTitle", PR_TITLE_DEFAULT);
+        }
+    }
+
+    /**
+     * The description check mode of a PR of {@code tool} ({@code prDescTfs} for TFS, {@code prDesc} for every other
+     * tool): {@code required}, {@code advisory} or {@code off}. A rule set without the key (the prototype's) reads
+     * {@code required} for {@code prDesc} and {@code off} for {@code prDescTfs}; a stored boolean reads as above.
+     */
+    public static String descMode(JsonObject rules, String tool)
+    {
+        boolean tfs = tool != null && tool.toLowerCase(Locale.ROOT).startsWith("tfs");
+
+        Object value = rules.getValue(tfs ? "prDescTfs" : "prDesc");
+
+        if (value instanceof Boolean on)
+        {
+            return on ? "required" : "off";
+        }
+
+        return value instanceof String mode && DESC_MODES.contains(mode) ? mode : tfs ? "off" : "required";
     }
 
     /** Group keys in card order. */
@@ -300,6 +373,12 @@ public final class RuleCatalogue
 
             case LIST:
                 return listProblem(value);
+
+            case CHOICE:
+                List<Object> options = f.getJsonArray("options").getList();
+
+                return value instanceof String s && options.contains(s) ? null
+                        : "must be one of " + String.join(", ", options.stream().map(String::valueOf).toList());
 
             case PATTERN:
                 if (!(value instanceof String s) || s.isBlank())
@@ -629,6 +708,8 @@ public final class RuleCatalogue
 
         d.put("prTitle", PR_TITLE_DEFAULT);
 
+        d.put("prReleasePattern", PR_RELEASE_DEFAULT);
+
         return d;
     }
 
@@ -697,8 +778,10 @@ public final class RuleCatalogue
         groups.put(PR_STANDARD, group(PR_STANDARD, "Pull request standard (TFS & GitHub)", RULES_PERMISSION, null,
                 f("prTitle", "Title pattern", "Regular expression every PR title must match", PATTERN, 0, 0, 0, ""),
                 f("prItem", "Require a linked work item", "Jira key or TFS work item", BOOLEAN, 0, 0, 0, ""),
-                f("prDesc", "Require the description template", "The PR description has the required headings",
-                        BOOLEAN, 0, 0, 0, ""),
+                choice("prDesc", "Description check (GitHub)", "Required counts in PR standard %; advisory shows the "
+                        + "headings found without counting; off hides the check", DESC_MODES),
+                choice("prDescTfs", "Description check (TFS)", "Required, advisory or off for TFS pull requests",
+                        DESC_MODES),
                 f("prDescHeadings", "Required description headings", "One heading per entry; summary|problem accepts "
                         + "either. PRs without markdown headings are judged on Summary, How it was tested and Risk / "
                         + "rollback", LIST, 0, 0, 0, ""),
@@ -708,6 +791,14 @@ public final class RuleCatalogue
                 f("prMinAppr", "Min approvals", "Before merge", INTEGER, 1, 3, 1, ""),
                 f("prMinSample", "Minimum review sample", "Comments written for the comment mix, reviews given for "
                         + "rubber-stamp; below it shows Not enough data. 0 turns it off", INTEGER, 0, 50, 1, ""),
+                choice("prReviewSignals", "Review signals", "Comment mix, comment panels and rubber-stamp per repo. Auto: "
+                        + "on for a repo once enough of its PRs in the period have a human review comment", SIGNAL_MODES),
+                f("prReviewSignalsMinPrs", "Review signals on at", "PRs of a repo in the period with a human review "
+                        + "comment, for auto", INTEGER, 1, 50, 1, " PRs"),
+                f("prReleasePattern", "Release pattern", "Regular expression for the release in a PR title; the target "
+                        + "branch shows when a title has none", PATTERN, 0, 0, 0, ""),
+                f("buildHealthBranches", "Shared build branches", "Nightly and CI builds on these branches are read for "
+                        + "Build health; one branch name per entry", LIST, 0, 0, 0, ""),
                 f("prCmtMin", "Min reason length", "Characters after the label for issue / suggestion / todo",
                         INTEGER, 10, 60, 5, ""),
                 f("prSla", "First review within", "Hours · shown on each PR", INTEGER, 4, 48, 4, " h"),
@@ -853,6 +944,11 @@ public final class RuleCatalogue
                 .put("permission", permission)
                 .put("totalOf", totalOf)
                 .put("fields", list);
+    }
+
+    private static JsonObject choice(String path, String label, String help, List<String> options)
+    {
+        return f(path, label, help, CHOICE, 0, 0, 0, "").put("options", new JsonArray(new ArrayList<>(options)));
     }
 
     private static JsonObject f(String path, String label, String help, String type, double min, double max, double step,

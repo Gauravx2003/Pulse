@@ -176,18 +176,21 @@ class PrStandardTest
         assertFalse(PrStandard.titleOk("fixed stuff.", rules));
     }
 
+    /**
+     * Moved by change tfs-build-attribution-and-pr-cleanup (task 3.5, design.md decision 7): the rewrite follows the
+     * team convention, with the key after the product and release ({@code KEY | title} before), and a title with no
+     * product gets the {@code <Product> <ver> | <KEY>} placeholders instead of the conventional-commit form.
+     */
     @Test
-    void aTitleWithoutAKeyIsRewrittenAsKeyPipeTitle()
+    void aTitleWithoutAKeyIsRewrittenInTheTeamConvention()
     {
         JsonObject rules = RuleCatalogue.defaults();
 
-        assertEquals("ABC-123 | Product 10.0.3 | Search | Export times out",
+        assertEquals("Product 10.0.3 | ABC-123 | Search | Export times out",
                 PrViews.titleRewrite("Product 10.0.3 | Search | Export times out", "ABC-123", null, rules));
         assertNull(PrViews.titleRewrite("Product 10.0.3 | ABC-123 | Search | Export times out", "ABC-123", null, rules));
 
-        String fixed = PrViews.titleRewrite("fixed stuff.", null, null, rules);
-
-        assertTrue(fixed != null && fixed.startsWith(PrViews.NO_WORK_ITEM + " fix: "), "a rewrite is still shown: " + fixed);
+        assertEquals("<Product> <ver> | <KEY> | fixed stuff.", PrViews.titleRewrite("fixed stuff.", null, null, rules));
     }
 
     @Test
@@ -228,7 +231,10 @@ class PrStandardTest
         assertEquals("na", PrViews.state(build));
         assertEquals(1.0, PrStandard.score(pr, rules), 1e-9, "every judged check passes");
 
-        JsonObject failed = tfsPr("2", "a").put("buildState", "failed");
+        // change tfs-build-attribution-and-pr-cleanup (task 3.2): a failed build counts only as an own PR break, so the
+        // failed row now carries its captured build (a bare "failed" with no evidence is N/A, see BuildCheckTest)
+        JsonObject failed = tfsPr("2", "a").put("buildState", "failed")
+                .put("build", new JsonObject().put("category", "test").put("failedTests", new JsonArray()));
 
         assertEquals(Boolean.FALSE, check(failed, rules, "build").getBoolean("ok"));
         assertEquals("fail", PrViews.state(check(failed, rules, "build")));

@@ -90,6 +90,8 @@ public class WorkModule implements PulseModule
 
         providers.add(new PhaseBottleneckActionProvider());
 
+        providers.add(new BuildHealthActionProvider());
+
         return providers;
     }
 }

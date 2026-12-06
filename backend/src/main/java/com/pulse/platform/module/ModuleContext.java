@@ -6,6 +6,7 @@ import com.pulse.platform.accounts.SqlExternalAccountService;
 import com.pulse.platform.db.SqlExecutor;
 import com.pulse.platform.live.ConnectionStore;
 import com.pulse.platform.live.LiveConnectorRegistry;
+import com.pulse.platform.live.LiveQueryService;
 import com.pulse.platform.notify.NotificationService;
 import com.pulse.platform.policy.PolicyService;
 import com.pulse.platform.secrets.SecretBox;
@@ -67,5 +68,14 @@ public record ModuleContext(Vertx vertx, JsonObject config, PgPool pool, PolicyS
     public ConnectionStore connections(SqlExecutor sql)
     {
         return new ConnectionStore(sql, secrets(), connectors);
+    }
+
+    /**
+     * On-demand reads of a connected tool for an API answer, such as a commit range (change
+     * tfs-build-attribution-and-pr-cleanup, task 4.3).
+     */
+    public LiveQueryService liveQueries()
+    {
+        return new LiveQueryService(this);
     }
 }

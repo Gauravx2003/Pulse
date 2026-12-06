@@ -5,6 +5,7 @@ import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.Formula;
 import com.pulse.calc.core.FormulaModule;
 import com.pulse.calc.core.PeriodCalendar;
+import com.pulse.calc.core.RuleCatalogue;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -28,6 +29,11 @@ import java.util.UUID;
  *
  * <p>Each row carries {@code workItemLabels}: the distinct Jira labels of the issues whose key is the PR's
  * {@code work_item_key} (change culture-data-coverage, task 2.1), read by the PR keyword classes.
+ *
+ * <p>Each row carries {@code build}, its latest deciding failed build (change tfs-build-attribution-and-pr-cleanup,
+ * task 3.2): of the PR's {@code build_runs} with a rejected evaluation, those of blocking policies, or of optional ones
+ * when it has no blocking one, latest first; with its category, whether an agent timeout shows in its errors, the
+ * manager's decision ({@code build_disputes}) and its failed tests. Null when none was captured.
  */
 public final class PrFormulas implements FormulaModule
 {
@@ -53,6 +59,61 @@ public final class PrFormulas implements FormulaModule
      */
     public static final String STANDARD = "work.prStandard";
 
+    /**
+     * The period's PRs of every author per repo (change tfs-build-attribution-and-pr-cleanup, tasks 3.3 and 3.5):
+     * {@code {reviewSignals: [{repo, on, humanComments, prsWithComments}], products: {repo: product}}}.
+     */
+    public static final String REPOS = "work.prRepos";
+
+    /**
+     * Build health for a date range (change tfs-build-attribution-and-pr-cleanup, task 4.3):
+     * {@code {from, to, breaks: [BuildHealth.breaks row], nightly: [BuildHealth.nightly row]}} over every author;
+     * the pull requests module keeps the breaks the user may see and summarizes them with {@link BuildHealth#ownBreaks}.
+     */
+    public static final String BUILD_HEALTH = "work.buildHealth";
+
+    /** Days before the period read for a definition's last green run and its flaky tests. */
+    static final int NIGHTLY_LOOKBACK_DAYS = 90;
+
+    /** The build reasons of nightly and CI runs (manual builds are never stored). */
+    private static final String NIGHTLY_REASONS = "('schedule', 'individualCI', 'batchedCI')";
+
+    private static final String REPO_ROWS = """
+            SELECT p.repo, p.title, p.is_draft AS "isDraft",
+                   (SELECT count(*) FROM pr_comments c WHERE c.pull_request_id = p.id)::int AS "humanComments"
+            FROM pull_requests p
+            WHERE ($1::date IS NULL OR (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date >= $1)
+              AND ($2::date IS NULL OR (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date <= $2)
+            ORDER BY p.opened_at, p.id""";
+
+    /**
+     * The PR's latest deciding failed build as JSON (change tfs-build-attribution-and-pr-cleanup, task 3.2), over a
+     * pull request aliased {@code p}: its external id, category, result, link, whether its failed tests were truncated,
+     * whether an agent timeout shows in its errors, the manager's decision and its failed tests; null when none was
+     * captured. Also read by the pull requests module for the build evidence and Build health (tasks 4.1 and 4.3).
+     */
+    public static final String BUILD_JSON = """
+                   (SELECT json_build_object(
+                               'externalId', b.external_id, 'category', b.category, 'result', b.result, 'url', b.url,
+                               'testsTruncated', b.tests_truncated,
+                               'timeout', b.preview::text ILIKE '%ran longer than the maximum time%'
+                                          OR EXISTS (SELECT 1 FROM build_failed_steps s WHERE s.build_run_id = b.id
+                                                     AND array_to_string(s.errors, ' ') ILIKE '%ran longer than the maximum time%'),
+                               'dispute', (SELECT json_build_object('state', d.state, 'removedAs', d.removed_as)
+                                           FROM build_disputes d
+                                           WHERE d.build_source = b.source AND d.build_external_id = b.external_id),
+                               'failedTests', coalesce((SELECT json_agg(json_build_object('name', t.automated_test_name,
+                                                                                         'message', t.error_message,
+                                                                                         'run', t.test_run_name)
+                                                                        ORDER BY t.automated_test_name, t.id)
+                                                        FROM build_test_failures t WHERE t.build_run_id = b.id), '[]'::json))
+                    FROM build_runs b
+                    WHERE b.pull_request_id = p.id AND b.evaluation_status = 'rejected'
+                      AND coalesce(b.policy_blocking, false) = coalesce((SELECT bool_or(x.policy_blocking) FROM build_runs x
+                                                                         WHERE x.pull_request_id = p.id), false)
+                    ORDER BY b.started_at DESC NULLS LAST, b.external_id DESC
+                    LIMIT 1)""";
+
     private static final String PR_ROW = """
             SELECT p.id, p.number, p.tool, p.repo, p.url, p.author_id AS "authorId", a.name AS "authorName", p.title,
                    p.suggested_title AS "suggestedTitle",
@@ -63,6 +124,9 @@ public final class PrFormulas implements FormulaModule
                    p.has_risk AS "hasRisk", p.build_passed AS "buildPassed", p.first_review_hours AS "firstReviewHours",
                    p.build_state AS "buildState", p.is_draft AS "isDraft", p.size_approximate AS "sizeApproximate",
                    to_json(p.description_headings) AS "descriptionHeadings",
+                   p.target_branch AS "targetBranch",
+                   """ + BUILD_JSON + """
+                    AS build,
                    coalesce((SELECT json_agg(DISTINCT l.label ORDER BY l.label)
                              FROM issues i CROSS JOIN LATERAL unnest(i.labels) AS l(label)
                              WHERE i.key = p.work_item_key), '[]'::json) AS "workItemLabels",
@@ -99,7 +163,9 @@ public final class PrFormulas implements FormulaModule
                 Formula.of(TEAM, Set.of("team", "period"), topics, safe(PrFormulas::team)),
                 Formula.of(DETAIL, Set.of("pr"), topics, safe(PrFormulas::detail)),
                 Formula.of(PERSON_VIEW, Set.of("person", "period"), topics, safe(PrFormulas::personView)),
-                Formula.of(STANDARD, Set.of(), Set.of(), safe(PrFormulas::standard)));
+                Formula.of(STANDARD, Set.of(), Set.of(), safe(PrFormulas::standard)),
+                Formula.of(REPOS, Set.of("period"), topics, safe(PrFormulas::repos)),
+                Formula.of(BUILD_HEALTH, Set.of("from", "to"), topics, safe(PrFormulas::buildHealth)));
     }
 
     /**
@@ -110,9 +176,33 @@ public final class PrFormulas implements FormulaModule
     {
         UUID person = uuid(params, "person");
 
-        return range(ctx, params).compose(range -> personRows(ctx, person, range)
-                .map(rows -> (Object) PrStandard.person(person.toString(), list(rows), range[0], range[1], ctx.rules())
-                        .put("period", params.getString("period"))));
+        return range(ctx, params).compose(range -> Future.all(personRows(ctx, person, range), repos(ctx, params.getString("period")))
+                .map(all ->
+                {
+                    JsonObject repos = all.resultAt(1);
+
+                    return (Object) PrStandard.person(person.toString(), list(all.resultAt(0)), range[0], range[1], ctx.rules(),
+                                    PrStandard.signalsOff(repos.getJsonArray("reviewSignals")))
+                            .put("period", params.getString("period"));
+                }));
+    }
+
+    /**
+     * {@code work.prRepos {period}}: {@link PrStandard#reviewSignals} and {@link PrViews#repoProducts} over the
+     * period's PRs of every author.
+     */
+    private static Future<Object> repos(CalcContext ctx, JsonObject params)
+    {
+        return range(ctx, params).compose(range -> WorkSql.rows(ctx, REPO_ROWS,
+                        Tuple.tuple().addLocalDate(range[0]).addLocalDate(range[1]))
+                .map(rows -> (Object) new JsonObject()
+                        .put("reviewSignals", PrStandard.reviewSignals(list(rows), ctx.rules()))
+                        .put("products", PrViews.repoProducts(list(rows), ctx.rules()))));
+    }
+
+    private static Future<JsonObject> repos(CalcContext ctx, String period)
+    {
+        return ctx.get(REPOS, new JsonObject().put("period", period)).map(result -> (JsonObject) result);
     }
 
     /**
@@ -123,9 +213,15 @@ public final class PrFormulas implements FormulaModule
     {
         UUID person = uuid(params, "person");
 
-        return range(ctx, params).compose(range -> personRows(ctx, person, range)
-                .map(rows -> (Object) PrViews.person(person.toString(), list(rows), ctx.rules())
-                        .put("period", params.getString("period"))));
+        return range(ctx, params).compose(range -> Future.all(personRows(ctx, person, range), repos(ctx, params.getString("period")))
+                .map(all ->
+                {
+                    JsonObject repos = all.resultAt(1);
+
+                    return (Object) PrViews.person(person.toString(), list(all.resultAt(0)), ctx.rules(),
+                                    PrStandard.signalsOff(repos.getJsonArray("reviewSignals")), repos.getJsonObject("products"))
+                            .put("period", params.getString("period"));
+                }));
     }
 
     /**
@@ -147,7 +243,8 @@ public final class PrFormulas implements FormulaModule
                 .add(check("title", "Title follows the standard", true))
                 .add(check("item", "Linked work item", r.getBoolean("prItem", true)))
                 .add(check("desc", headings.isEmpty() ? "Description template"
-                        : "Description headings: " + String.join(" · ", headings.getList()), r.getBoolean("prDesc", true)))
+                        : "Description headings: " + String.join(" · ", headings.getList()),
+                        !"off".equals(RuleCatalogue.descMode(r, "GitHub")) || !"off".equals(RuleCatalogue.descMode(r, "TFS"))))
                 .add(check("size", "Size within " + r.getInteger("prMaxLines", 400) + " lines", true))
                 .add(check("appr", approvals + " approval" + (approvals == 1 ? "" : "s"), true))
                 .add(check("build", "Build passed", true))
@@ -159,6 +256,9 @@ public final class PrFormulas implements FormulaModule
                 .put("maxLines", r.getInteger("prMaxLines", 400))
                 .put("minApprovals", approvals)
                 .put("descriptionHeadings", headings)
+                .put("descriptionModes", new JsonObject()
+                        .put("GitHub", RuleCatalogue.descMode(r, "GitHub"))
+                        .put("TFS", RuleCatalogue.descMode(r, "TFS")))
                 .put("minSample", r.getInteger("prMinSample", 0))
                 .put("commentMin", r.getInteger("prCmtMin", 20))
                 .put("firstReviewSlaHours", r.getInteger("prSla", 24))
@@ -206,13 +306,17 @@ public final class PrFormulas implements FormulaModule
                             ORDER BY p.opened_at, p.id""",
                     Tuple.tuple().addLocalDate(range[0]).addLocalDate(range[1]));
 
-            return Future.all(people, prs).map(all ->
+            Future<JsonObject> repos = repos(ctx, params.getString("period"));
+
+            return Future.all(people, prs, repos).map(all ->
             {
                 List<String> ids = new ArrayList<>();
 
                 people.result().forEach(p -> ids.add(((JsonObject) p).getString("id")));
 
-                return (Object) PrStandard.team(ids, list(prs.result()), range[0], range[1], ctx.rules())
+                JsonArray signals = repos.result().getJsonArray("reviewSignals");
+
+                return (Object) PrStandard.team(ids, list(prs.result()), range[0], range[1], ctx.rules(), PrStandard.signalsOff(signals))
                         .put("team", team)
                         .put("period", params.getString("period"));
             });
@@ -228,87 +332,163 @@ public final class PrFormulas implements FormulaModule
     {
         UUID id = uuid(params, "pr");
 
-        return WorkSql.row(ctx, PR_ROW + " WHERE p.id = $1", Tuple.of(id)).map(pr ->
+        return WorkSql.row(ctx, PR_ROW + " WHERE p.id = $1", Tuple.of(id)).compose(pr -> pr == null
+                ? Future.succeededFuture(null)
+                : repos(ctx, "m:" + pr.getString("openedAt").substring(0, 7)).map(repos -> detail(ctx.rules(), pr, repos)));
+    }
+
+    /**
+     * One PR's detail; {@code repos} is {@code work.prRepos} of the month it was opened in, for its repo's review signals
+     * (no rubber-stamp while they are off) and product (the title rewrite).
+     */
+    private static Object detail(JsonObject rules, JsonObject pr, JsonObject repos)
+    {
+        String repo = String.valueOf(pr.getString("repo"));
+
+        JsonArray signals = new JsonArray();
+
+        repos.getJsonArray("reviewSignals", new JsonArray()).stream()
+                .filter(r -> repo.equals(((JsonObject) r).getString("repo")))
+                .forEach(signals::add);
+
+        boolean signalsOn = !PrStandard.signalsOff(signals).contains(repo);
+
+        JsonArray reviews = new JsonArray();
+
+        for (Object item : pr.getJsonArray("reviews", new JsonArray()))
         {
-            if (pr == null)
+            JsonObject review = ((JsonObject) item).copy();
+
+            JsonArray classed = new JsonArray();
+
+            for (Object c : review.getJsonArray("comments", new JsonArray()))
             {
-                return null;
+                JsonObject comment = (JsonObject) c;
+
+                classed.add(comment.copy()
+                        .put("class", PrStandard.commentClass(comment.getString("body"), rules).getString(1))
+                        .put("rewrite", PrViews.commentRewrite(comment.getString("body"), rules)));
             }
 
-            JsonObject rules = ctx.rules();
+            reviews.add(review.put("comments", classed));
+        }
 
-            JsonArray reviews = new JsonArray();
+        boolean draft = PrStandard.draft(pr);
 
-            for (Object item : pr.getJsonArray("reviews", new JsonArray()))
-            {
-                JsonObject review = ((JsonObject) item).copy();
+        boolean stamp = false;
 
-                JsonArray classed = new JsonArray();
+        for (Object item : reviews)
+        {
+            stamp |= !draft && signalsOn && PrStandard.rubberStamp(pr, (JsonObject) item);
+        }
 
-                for (Object c : review.getJsonArray("comments", new JsonArray()))
-                {
-                    JsonObject comment = (JsonObject) c;
+        JsonArray checks = new JsonArray();
 
-                    classed.add(comment.copy()
-                            .put("class", PrStandard.commentClass(comment.getString("body"), rules).getString(1))
-                            .put("rewrite", PrViews.commentRewrite(comment.getString("body"), rules)));
-                }
+        for (Object item : PrStandard.checks(pr, rules))
+        {
+            JsonObject check = ((JsonObject) item).copy();
 
-                reviews.add(review.put("comments", classed));
-            }
+            checks.add(check.put("state", PrViews.state(check)));
+        }
 
-            boolean draft = PrStandard.draft(pr);
+        return new JsonObject()
+                .put("id", pr.getString("id"))
+                .put("checks", checks)
+                .put("score", draft ? null : (Object) PrStandard.score(pr, rules))
+                .put("titleOk", PrStandard.titleOk(pr.getString("title"), rules))
+                .put("overFirstReviewSla", Workload.orZero(Workload.number(pr, "firstReviewHours"))
+                        > rules.getDouble("prSla", 24.0))
+                .put("rubberStamp", stamp)
+                .put("reviewSignals", signals)
+                .put("reviews", reviews)
+                .put("pr", new JsonObject()
+                        .put("number", pr.getString("number"))
+                        .put("tool", pr.getString("tool"))
+                        .put("repo", pr.getString("repo"))
+                        .put("status", pr.getString("status"))
+                        .put("title", pr.getString("title"))
+                        .put("authorId", pr.getString("authorId"))
+                        .put("authorName", pr.getString("authorName"))
+                        .put("openedAt", pr.getString("openedAt"))
+                        .put("mergedAt", pr.getString("mergedAt"))
+                        .put("linesChanged", pr.getValue("linesChanged"))
+                        .put("filesChanged", pr.getValue("filesChanged"))
+                        .put("sizeApproximate", PrStandard.approximate(pr))
+                        .put("isDraft", draft)
+                        .put("buildState", pr.getString("buildState"))
+                        .put("firstReviewHours", pr.getValue("firstReviewHours"))
+                        .put("workItemKey", pr.getString("workItemKey"))
+                        .put("workItemLabels", pr.getJsonArray("workItemLabels"))
+                        .put("release", PrViews.release(pr.getString("title"), rules))
+                        .put("targetBranch", pr.getString("targetBranch"))
+                        .put("url", pr.getString("url")))
+                .put("suggestedTitle", PrViews.titleRewrite(pr.getString("title"), pr.getString("workItemKey"),
+                        pr.getString("suggestedTitle"), repos.getJsonObject("products", new JsonObject()).getString(repo), rules));
+    }
 
-            boolean stamp = false;
+    /**
+     * {@code work.buildHealth {from, to}} (ISO dates): the failed builds of PRs opened in the range, as
+     * {@link BuildHealth#breaks}, and the nightly regressions on the Rules' shared branches
+     * ({@code buildHealthBranches}), as {@link BuildHealth#nightly}. No person column is read for the nightly runs.
+     */
+    private static Future<Object> buildHealth(CalcContext ctx, JsonObject params)
+    {
+        LocalDate from = date(params, "from");
 
-            for (Object item : reviews)
-            {
-                stamp |= !draft && PrStandard.rubberStamp(pr, (JsonObject) item);
-            }
+        LocalDate to = date(params, "to");
 
-            JsonArray checks = new JsonArray();
+        if (to.isBefore(from))
+        {
+            throw new IllegalArgumentException("to: The end is before the start.");
+        }
 
-            for (Object item : PrStandard.checks(pr, rules))
-            {
-                JsonObject check = ((JsonObject) item).copy();
+        Future<JsonArray> prs = WorkSql.rows(ctx, PR_ROW + """
+                         WHERE p.build_state = 'failed'
+                           AND (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1 AND $2
+                        ORDER BY p.opened_at, p.id""",
+                Tuple.tuple().addLocalDate(from).addLocalDate(to));
 
-                checks.add(check.put("state", PrViews.state(check)));
-            }
+        JsonArray branches = new JsonArray();
 
-            return new JsonObject()
-                    .put("id", pr.getString("id"))
-                    .put("checks", checks)
-                    .put("score", draft ? null : (Object) PrStandard.score(pr, rules))
-                    .put("titleOk", PrStandard.titleOk(pr.getString("title"), rules))
-                    .put("overFirstReviewSla", Workload.orZero(Workload.number(pr, "firstReviewHours"))
-                            > rules.getDouble("prSla", 24.0))
-                    .put("rubberStamp", stamp)
-                    .put("reviews", reviews)
-                    .put("pr", new JsonObject()
-                            .put("number", pr.getString("number"))
-                            .put("tool", pr.getString("tool"))
-                            .put("repo", pr.getString("repo"))
-                            .put("status", pr.getString("status"))
-                            .put("title", pr.getString("title"))
-                            .put("authorId", pr.getString("authorId"))
-                            .put("authorName", pr.getString("authorName"))
-                            .put("openedAt", pr.getString("openedAt"))
-                            .put("mergedAt", pr.getString("mergedAt"))
-                            .put("linesChanged", pr.getValue("linesChanged"))
-                            .put("filesChanged", pr.getValue("filesChanged"))
-                            .put("sizeApproximate", PrStandard.approximate(pr))
-                            .put("isDraft", draft)
-                            .put("buildState", pr.getString("buildState"))
-                            .put("firstReviewHours", pr.getValue("firstReviewHours"))
-                            .put("workItemKey", pr.getString("workItemKey"))
-                            .put("workItemLabels", pr.getJsonArray("workItemLabels"))
-                            .put("url", pr.getString("url")))
-                    .put("suggestedTitle", PrViews.titleRewrite(pr.getString("title"), pr.getString("workItemKey"),
-                            pr.getString("suggestedTitle"), rules));
-        });
+        ctx.rules().getJsonArray("buildHealthBranches", RuleCatalogue.defaults().getJsonArray("buildHealthBranches"))
+                .forEach(b -> branches.add("refs/heads/" + String.valueOf(b).strip().toLowerCase()));
+
+        Future<JsonArray> runs = WorkSql.rows(ctx, """
+                SELECT b.id, b.definition_id AS "definitionId", b.definition_name AS "definitionName",
+                       regexp_replace(b.branch, '^refs/heads/', '', 'i') AS branch, b.commit_id AS "commitId", b.result,
+                       to_char(b.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startedAt",
+                       coalesce((SELECT json_agg(DISTINCT t.automated_test_name) FROM build_test_failures t
+                                 WHERE t.build_run_id = b.id), '[]'::json) AS "failedTests"
+                FROM build_runs b
+                WHERE b.reason IN """ + NIGHTLY_REASONS + """
+
+                  AND lower(b.branch) = ANY($1)
+                  AND b.started_at IS NOT NULL
+                  AND (b.started_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                ORDER BY b.started_at, b.id""",
+                Tuple.tuple().addArrayOfString(branches.stream().map(String::valueOf).toArray(String[]::new))
+                        .addLocalDate(from.minusDays(NIGHTLY_LOOKBACK_DAYS)).addLocalDate(to));
+
+        return Future.all(prs, runs).map(all -> (Object) new JsonObject()
+                .put("from", from.toString())
+                .put("to", to.toString())
+                .put("breaks", new JsonArray(new ArrayList<>(BuildHealth.breaks(list(prs.result()), ctx.rules()))))
+                .put("nightly", BuildHealth.nightly(list(runs.result()), from, to)));
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private static LocalDate date(JsonObject params, String name)
+    {
+        try
+        {
+            return LocalDate.parse(String.valueOf(params.getString(name)));
+        }
+        catch (RuntimeException e)
+        {
+            throw new IllegalArgumentException(name + ": A date (YYYY-MM-DD) is required.");
+        }
+    }
 
     /**
      * [from, to] of the period; both null for {@code all}.

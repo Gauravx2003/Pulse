@@ -4,6 +4,7 @@ import com.pulse.platform.accounts.ExternalAccountService;
 import com.pulse.platform.live.BaseUrls;
 import com.pulse.platform.live.LiveConnector;
 import com.pulse.platform.live.LiveContext;
+import com.pulse.platform.live.LiveHttpException;
 import com.pulse.platform.live.LiveSyncDriver;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -14,8 +15,10 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.StringJoiner;
 import java.util.function.Function;
 
@@ -449,6 +452,81 @@ public class TfsConnector implements LiveConnector
         }
 
         return chain.map(v -> rows);
+    }
+
+    /** The on-demand question of the commits between two commits of one repository (task 4.3). */
+    static final String COMMIT_RANGE = "commitRange";
+
+    /** Most commits a commit range lists; {@code truncated} marks more. */
+    static final int COMMIT_RANGE_MAX = 100;
+
+    private static final Pattern REPOSITORY_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
+
+    private static final Pattern COMMIT_ID = Pattern.compile("[0-9a-fA-F]{7,40}");
+
+    /**
+     * {@value #COMMIT_RANGE} {@code {repositoryId, fromCommit, toCommit}} (change tfs-build-attribution-and-pr-cleanup,
+     * task 4.3, design.md decision 5): the commits reachable from {@code toCommit} and not from {@code fromCommit}, as
+     * {@code {commits: [{commitId, message, date}], truncated}}, newest first, at most {@value #COMMIT_RANGE_MAX}. The
+     * message is its first line. No author is returned: a red nightly run's range is context, never attribution. Read
+     * with {@code git/commits} (no preview API), one GET.
+     */
+    @Override
+    public Future<JsonObject> query(LiveContext ctx, String name, JsonObject params)
+    {
+        if (!COMMIT_RANGE.equals(name))
+        {
+            return LiveConnector.super.query(ctx, name, params);
+        }
+
+        String repo = params.getString("repositoryId", "");
+
+        String from = params.getString("fromCommit", "");
+
+        String to = params.getString("toCommit", "");
+
+        if (!REPOSITORY_ID.matcher(repo).matches() || !COMMIT_ID.matcher(from).matches() || !COMMIT_ID.matcher(to).matches())
+        {
+            return Future.failedFuture(new IllegalArgumentException("commitRange needs a repository id and two commit ids"));
+        }
+
+        Map<String, String> query = new LinkedHashMap<>();
+
+        query.put("searchCriteria.itemVersion.version", to);
+        query.put("searchCriteria.itemVersion.versionType", "commit");
+        query.put("searchCriteria.compareVersion.version", from);
+        query.put("searchCriteria.compareVersion.versionType", "commit");
+        query.put("searchCriteria.$top", String.valueOf(COMMIT_RANGE_MAX + 1));
+
+        return get(ctx, project(ctx) + "/_apis/git/repositories/" + encode(repo) + "/commits", query).compose(res ->
+        {
+            if (res.getInteger("status") != 200 || !(res.getValue("body") instanceof JsonObject body))
+            {
+                return Future.failedFuture(LiveHttpException.status(res.getInteger("status"), res.getString("reason")));
+            }
+
+            JsonArray value = body.getJsonArray("value", new JsonArray());
+
+            JsonArray commits = new JsonArray();
+
+            for (int i = 0; i < Math.min(value.size(), COMMIT_RANGE_MAX); i++)
+            {
+                JsonObject commit = value.getJsonObject(i);
+
+                String comment = commit.getString("comment", "");
+
+                int eol = comment.indexOf('\n');
+
+                String first = (eol < 0 ? comment : comment.substring(0, eol)).strip();
+
+                commits.add(new JsonObject()
+                        .put("commitId", commit.getString("commitId"))
+                        .put("message", first.length() > 200 ? first.substring(0, 200) : first)
+                        .put("date", commit.getJsonObject("committer", new JsonObject()).getString("date")));
+            }
+
+            return Future.succeededFuture(new JsonObject().put("commits", commits).put("truncated", value.size() > COMMIT_RANGE_MAX));
+        });
     }
 
     /**

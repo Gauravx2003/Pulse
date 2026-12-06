@@ -1,0 +1,171 @@
+package com.pulse.calc.work;
+
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Change tfs-build-attribution-and-pr-cleanup, task 4.3 (spec work/build-health "Build health summary", "Nightly
+ * regressions"): the own-break summary over PR rows as the build check reads them, and the nightly regressions per
+ * definition and branch. Pure functions; the route tests cover visibility.
+ */
+class BuildHealthTest
+{
+    private static final LocalDate FROM = LocalDate.parse("2026-11-01");
+
+    private static final LocalDate TO = LocalDate.parse("2026-11-30");
+
+    /** The spec's example: 4 test breaks, 2 build/script breaks and 5 agent timeouts give 6 counted and 5 excluded. */
+    @Test
+    void theSummaryCountsOwnBreaksByCategoryAndExcludesTimeouts()
+    {
+        List<JsonObject> prs = new ArrayList<>();
+
+        for (int i = 0; i < 4; i++)
+        {
+            prs.add(pr("t" + i, build("test", null, "Suite.A", i < 2 ? "Suite.B" : null)));
+        }
+
+        prs.add(pr("s0", build("build_script", null)));
+        prs.add(pr("s1", build("build_script", "open")));
+
+        for (int i = 0; i < 5; i++)
+        {
+            prs.add(pr("i" + i, build("infra", null)));
+        }
+
+        prs.add(pr("passed", null).put("buildState", "passed"));
+        prs.add(pr("draft", build("test", null)).put("isDraft", true));
+
+        JsonObject out = BuildHealth.ownBreaks(prs, new JsonObject());
+
+        assertEquals(6, out.getInteger("counted"));
+        assertEquals(new JsonObject().put("build_script", 2).put("test", 4), out.getJsonObject("byCategory"));
+        assertEquals(5, out.getInteger("excluded"));
+        assertEquals(new JsonObject().put("reason", "infra").put("label", "Infra/timeout").put("count", 5),
+                out.getJsonArray("byReason").getJsonObject(0));
+        assertEquals(1, out.getInteger("openDisputes"));
+        assertEquals(11, out.getJsonArray("breaks").size(), "passed builds and drafts are not breaks");
+        assertEquals("Suite.A", out.getJsonArray("topTests").getJsonObject(0).getString("name"));
+        assertEquals(4, out.getJsonArray("topTests").getJsonObject(0).getInteger("count"));
+        assertEquals(2, out.getJsonArray("topTests").getJsonObject(1).getInteger("count"));
+        assertFalse(out.getJsonArray("breaks").getJsonObject(0).containsKey("reviewerIds"));
+    }
+
+    @Test
+    void decisionsMoveBreaksBetweenCountedAndRemoved()
+    {
+        List<JsonObject> rows = BuildHealth.breaks(List.of(
+                pr("kept", build("unknown", "kept")),
+                pr("removed", build("test", "removed").put("dispute", new JsonObject().put("state", "removed").put("removedAs", "flaky"))),
+                pr("canceled", build("canceled", null))), new JsonObject());
+
+        assertEquals("kept", rows.get(0).getString("attribution"));
+        assertTrue(rows.get(0).getBoolean("counted"), "Keep on No evidence counts it");
+        assertEquals("removed", rows.get(1).getString("attribution"));
+        assertFalse(rows.get(1).getBoolean("counted"));
+
+        JsonObject out = BuildHealth.ownBreaks(rows);
+
+        assertEquals(1, out.getInteger("counted"));
+        assertEquals(2, out.getInteger("excluded"));
+        assertEquals(1, reason(out, "removed"));
+        assertEquals(1, reason(out, "canceled"));
+    }
+
+    @Test
+    void sameCommitRedMarksTheTestFlaky()
+    {
+        JsonArray rows = BuildHealth.nightly(List.of(
+                run("1", "d1", "x", "succeeded", "2026-11-02"),
+                run("2", "d1", "x", "failed", "2026-11-03", "Suite.A")), FROM, TO);
+
+        JsonObject row = rows.getJsonObject(0);
+
+        assertEquals(new JsonArray().add("Suite.A"), row.getJsonArray("flaky"));
+        assertEquals(1, row.getInteger("redStreak"));
+        assertEquals("1", row.getJsonObject("lastGreen").getString("id"));
+        assertNull(row.getValue("noGreenSince"));
+        assertTrue(BuildHealth.sameCommit(run("2", "d1", "x", "failed", "2026-11-03"), run("1", "d1", "x", "succeeded", "2026-11-02")));
+    }
+
+    @Test
+    void aNeverGreenDefinitionShowsNoGreenRunSinceThePeriodStart()
+    {
+        JsonArray rows = BuildHealth.nightly(List.of(
+                run("0", "d2", "a", "succeeded", "2026-10-20"),
+                run("1", "d2", "b", "failed", "2026-11-02", "Suite.A"),
+                run("2", "d2", "c", "failed", "2026-11-03", "Suite.A", "Suite.B")), FROM, TO);
+
+        JsonObject row = rows.getJsonObject(0);
+
+        assertEquals("2026-11-01", row.getString("noGreenSince"));
+        assertEquals("0", row.getJsonObject("lastGreen").getString("id"), "the last green before the period");
+        assertEquals(2, row.getInteger("redStreak"));
+        assertEquals(new JsonArray().add("Suite.A").add("Suite.B"), row.getJsonArray("failing"));
+        assertEquals(new JsonArray().add("Suite.B"), row.getJsonArray("newFailures"));
+        assertTrue(row.getJsonArray("flaky").isEmpty());
+        assertEquals(2, row.getInteger("runs"), "runs in the period");
+        assertFalse(row.encode().contains("author"), "no person field");
+    }
+
+    @Test
+    void definitionsWithoutARunInThePeriodAreLeftOutAndTheReddestComesFirst()
+    {
+        JsonArray rows = BuildHealth.nightly(List.of(
+                run("0", "old", "a", "failed", "2026-10-20"),
+                run("1", "green", "a", "succeeded", "2026-11-02"),
+                run("2", "red", "b", "failed", "2026-11-02")), FROM, TO);
+
+        assertEquals(2, rows.size());
+        assertEquals("red", rows.getJsonObject(0).getString("definitionId"));
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static int reason(JsonObject out, String reason)
+    {
+        return out.getJsonArray("byReason").stream().map(o -> (JsonObject) o).filter(o -> reason.equals(o.getString("reason")))
+                .findFirst().orElseThrow().getInteger("count");
+    }
+
+    private static JsonObject pr(String id, JsonObject build)
+    {
+        return new JsonObject().put("id", id).put("number", "!" + id).put("title", "PROJ-1 Change " + id).put("repo", "core")
+                .put("tool", "tfs").put("status", "Completed").put("authorId", "a-" + id).put("authorName", "Person A")
+                .put("buildState", "failed").put("isDraft", false).put("build", build).put("reviews", new JsonArray());
+    }
+
+    private static JsonObject build(String category, String decision, String... tests)
+    {
+        JsonArray failed = new JsonArray();
+
+        for (String t : tests)
+        {
+            if (t != null)
+            {
+                failed.add(new JsonObject().put("name", t).put("message", "Assertion failed"));
+            }
+        }
+
+        return new JsonObject().put("externalId", "tfs|1").put("category", category).put("result", "failed")
+                .put("testsTruncated", false).put("timeout", false).put("failedTests", failed)
+                .put("dispute", decision == null ? null : new JsonObject().put("state", decision));
+    }
+
+    private static JsonObject run(String id, String definition, String commit, String result, String day, String... tests)
+    {
+        return new JsonObject().put("id", id).put("definitionId", definition).put("definitionName", "Nightly " + definition)
+                .put("branch", "master").put("commitId", commit).put("result", result).put("startedAt", day + "T20:00:00Z")
+                .put("failedTests", new JsonArray(List.of((Object[]) tests)));
+    }
+}

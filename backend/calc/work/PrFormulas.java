@@ -65,6 +65,19 @@ public final class PrFormulas implements FormulaModule
      */
     public static final String REPOS = "work.prRepos";
 
+    /**
+     * Build health for a date range (change tfs-build-attribution-and-pr-cleanup, task 4.3):
+     * {@code {from, to, breaks: [BuildHealth.breaks row], nightly: [BuildHealth.nightly row]}} over every author;
+     * the pull requests module keeps the breaks the user may see and summarizes them with {@link BuildHealth#ownBreaks}.
+     */
+    public static final String BUILD_HEALTH = "work.buildHealth";
+
+    /** Days before the period read for a definition's last green run and its flaky tests. */
+    static final int NIGHTLY_LOOKBACK_DAYS = 90;
+
+    /** The build reasons of nightly and CI runs (manual builds are never stored). */
+    private static final String NIGHTLY_REASONS = "('schedule', 'individualCI', 'batchedCI')";
+
     private static final String REPO_ROWS = """
             SELECT p.repo, p.title, p.is_draft AS "isDraft",
                    (SELECT count(*) FROM pr_comments c WHERE c.pull_request_id = p.id)::int AS "humanComments"
@@ -73,17 +86,13 @@ public final class PrFormulas implements FormulaModule
               AND ($2::date IS NULL OR (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date <= $2)
             ORDER BY p.opened_at, p.id""";
 
-    private static final String PR_ROW = """
-            SELECT p.id, p.number, p.tool, p.repo, p.url, p.author_id AS "authorId", a.name AS "authorName", p.title,
-                   p.suggested_title AS "suggestedTitle",
-                   p.work_item_key AS "workItemKey", p.source_branch AS "sourceBranch", p.status,
-                   to_char(p.opened_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "openedAt",
-                   to_char(p.merged_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "mergedAt",
-                   p.lines_changed AS "linesChanged", p.files_changed AS "filesChanged", p.has_summary AS "hasSummary", p.has_testing AS "hasTesting",
-                   p.has_risk AS "hasRisk", p.build_passed AS "buildPassed", p.first_review_hours AS "firstReviewHours",
-                   p.build_state AS "buildState", p.is_draft AS "isDraft", p.size_approximate AS "sizeApproximate",
-                   to_json(p.description_headings) AS "descriptionHeadings",
-                   p.target_branch AS "targetBranch",
+    /**
+     * The PR's latest deciding failed build as JSON (change tfs-build-attribution-and-pr-cleanup, task 3.2), over a
+     * pull request aliased {@code p}: its external id, category, result, link, whether its failed tests were truncated,
+     * whether an agent timeout shows in its errors, the manager's decision and its failed tests; null when none was
+     * captured. Also read by the pull requests module for the build evidence and Build health (tasks 4.1 and 4.3).
+     */
+    public static final String BUILD_JSON = """
                    (SELECT json_build_object(
                                'externalId', b.external_id, 'category', b.category, 'result', b.result, 'url', b.url,
                                'testsTruncated', b.tests_truncated,
@@ -103,7 +112,21 @@ public final class PrFormulas implements FormulaModule
                       AND coalesce(b.policy_blocking, false) = coalesce((SELECT bool_or(x.policy_blocking) FROM build_runs x
                                                                          WHERE x.pull_request_id = p.id), false)
                     ORDER BY b.started_at DESC NULLS LAST, b.external_id DESC
-                    LIMIT 1) AS build,
+                    LIMIT 1)""";
+
+    private static final String PR_ROW = """
+            SELECT p.id, p.number, p.tool, p.repo, p.url, p.author_id AS "authorId", a.name AS "authorName", p.title,
+                   p.suggested_title AS "suggestedTitle",
+                   p.work_item_key AS "workItemKey", p.source_branch AS "sourceBranch", p.status,
+                   to_char(p.opened_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "openedAt",
+                   to_char(p.merged_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "mergedAt",
+                   p.lines_changed AS "linesChanged", p.files_changed AS "filesChanged", p.has_summary AS "hasSummary", p.has_testing AS "hasTesting",
+                   p.has_risk AS "hasRisk", p.build_passed AS "buildPassed", p.first_review_hours AS "firstReviewHours",
+                   p.build_state AS "buildState", p.is_draft AS "isDraft", p.size_approximate AS "sizeApproximate",
+                   to_json(p.description_headings) AS "descriptionHeadings",
+                   p.target_branch AS "targetBranch",
+                   """ + BUILD_JSON + """
+                    AS build,
                    coalesce((SELECT json_agg(DISTINCT l.label ORDER BY l.label)
                              FROM issues i CROSS JOIN LATERAL unnest(i.labels) AS l(label)
                              WHERE i.key = p.work_item_key), '[]'::json) AS "workItemLabels",
@@ -141,7 +164,8 @@ public final class PrFormulas implements FormulaModule
                 Formula.of(DETAIL, Set.of("pr"), topics, safe(PrFormulas::detail)),
                 Formula.of(PERSON_VIEW, Set.of("person", "period"), topics, safe(PrFormulas::personView)),
                 Formula.of(STANDARD, Set.of(), Set.of(), safe(PrFormulas::standard)),
-                Formula.of(REPOS, Set.of("period"), topics, safe(PrFormulas::repos)));
+                Formula.of(REPOS, Set.of("period"), topics, safe(PrFormulas::repos)),
+                Formula.of(BUILD_HEALTH, Set.of("from", "to"), topics, safe(PrFormulas::buildHealth)));
     }
 
     /**
@@ -402,7 +426,69 @@ public final class PrFormulas implements FormulaModule
                         pr.getString("suggestedTitle"), repos.getJsonObject("products", new JsonObject()).getString(repo), rules));
     }
 
+    /**
+     * {@code work.buildHealth {from, to}} (ISO dates): the failed builds of PRs opened in the range, as
+     * {@link BuildHealth#breaks}, and the nightly regressions on the Rules' shared branches
+     * ({@code buildHealthBranches}), as {@link BuildHealth#nightly}. No person column is read for the nightly runs.
+     */
+    private static Future<Object> buildHealth(CalcContext ctx, JsonObject params)
+    {
+        LocalDate from = date(params, "from");
+
+        LocalDate to = date(params, "to");
+
+        if (to.isBefore(from))
+        {
+            throw new IllegalArgumentException("to: The end is before the start.");
+        }
+
+        Future<JsonArray> prs = WorkSql.rows(ctx, PR_ROW + """
+                         WHERE p.build_state = 'failed'
+                           AND (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1 AND $2
+                        ORDER BY p.opened_at, p.id""",
+                Tuple.tuple().addLocalDate(from).addLocalDate(to));
+
+        JsonArray branches = new JsonArray();
+
+        ctx.rules().getJsonArray("buildHealthBranches", RuleCatalogue.defaults().getJsonArray("buildHealthBranches"))
+                .forEach(b -> branches.add("refs/heads/" + String.valueOf(b).strip().toLowerCase()));
+
+        Future<JsonArray> runs = WorkSql.rows(ctx, """
+                SELECT b.id, b.definition_id AS "definitionId", b.definition_name AS "definitionName",
+                       regexp_replace(b.branch, '^refs/heads/', '', 'i') AS branch, b.commit_id AS "commitId", b.result,
+                       to_char(b.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startedAt",
+                       coalesce((SELECT json_agg(DISTINCT t.automated_test_name) FROM build_test_failures t
+                                 WHERE t.build_run_id = b.id), '[]'::json) AS "failedTests"
+                FROM build_runs b
+                WHERE b.reason IN """ + NIGHTLY_REASONS + """
+
+                  AND lower(b.branch) = ANY($1)
+                  AND b.started_at IS NOT NULL
+                  AND (b.started_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                ORDER BY b.started_at, b.id""",
+                Tuple.tuple().addArrayOfString(branches.stream().map(String::valueOf).toArray(String[]::new))
+                        .addLocalDate(from.minusDays(NIGHTLY_LOOKBACK_DAYS)).addLocalDate(to));
+
+        return Future.all(prs, runs).map(all -> (Object) new JsonObject()
+                .put("from", from.toString())
+                .put("to", to.toString())
+                .put("breaks", new JsonArray(new ArrayList<>(BuildHealth.breaks(list(prs.result()), ctx.rules()))))
+                .put("nightly", BuildHealth.nightly(list(runs.result()), from, to)));
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private static LocalDate date(JsonObject params, String name)
+    {
+        try
+        {
+            return LocalDate.parse(String.valueOf(params.getString(name)));
+        }
+        catch (RuntimeException e)
+        {
+            throw new IllegalArgumentException(name + ": A date (YYYY-MM-DD) is required.");
+        }
+    }
 
     /**
      * [from, to] of the period; both null for {@code all}.

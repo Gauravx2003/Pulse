@@ -7,6 +7,7 @@ import com.pulse.platform.module.PulseModule;
 import io.vertx.ext.web.Router;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Track 2 pull requests module (task group 10). Its tables are part of the Track 2 data layer
@@ -33,6 +34,20 @@ public class PullRequestsModule implements PulseModule
     public void routes(Router router, ModuleContext ctx)
     {
         new PullRequestsRoutes(ctx).mount(router);
+    }
+
+    /** Disputes and Keep / Remove decisions on PR builds (change tfs-build-attribution-and-pr-cleanup, task 4.2). */
+    @Override
+    public List<String> auditEvents()
+    {
+        return List.of(BuildService.DISPUTED, BuildService.DECIDED);
+    }
+
+    /** Nobody keeps or removes a build failure on their own pull request. */
+    @Override
+    public Map<String, String> selfRefusedActions()
+    {
+        return Map.of(BuildService.DECIDED, "You can't keep or remove a build failure on your own pull request.");
     }
 
     @Override

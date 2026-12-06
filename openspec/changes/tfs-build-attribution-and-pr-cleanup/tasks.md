@@ -100,16 +100,16 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
 
 ## 4. API: build evidence, decisions, build health
 
-- [ ] 4.1 `GET /api/v1/pull-requests/{id}/build`: the deciding build, category, attribution, failed steps (stage, job, task, errors), failed tests, decision state and a tool link while the build exists. Visibility as the PR.
+- [x] 4.1 `GET /api/v1/pull-requests/{id}/build`: the deciding build, category, attribution, failed steps (stage, job, task, errors), failed tests, decision state and a tool link while the build exists. Visibility as the PR.
 
   Verify: route tests: the author and their manager get 200, a peer Employee gets 403, and a deleted build returns preview-only evidence marked "No evidence" or with the preview's errors.
-- [ ] 4.2 Dispute, Keep and Remove (design decision 6):
+- [x] 4.2 Dispute, Keep and Remove (design decision 6):
   - **Dispute:** `POST /api/v1/pull-requests/{id}/build-disputes`, by the author or their direct manager, only on an own break, reason of 10 or more characters.
   - **Keep or Remove:** `POST /api/v1/pull-requests/{id}/build-decision` `{decision, removed_as?, reason}`, by the direct manager or all.view, never on their own PR (422). Remove needs `removed_as`.
   - All calls are audited.
 
   Verify: route tests for each permission case, the 422 on their own PR, Remove without `removed_as` (422), Keep on `unknown`, a replaced decision, the audit entries, and a resync keeping the decision.
-- [ ] 4.3 `GET /api/v1/build-health?from&to`:
+- [x] 4.3 `GET /api/v1/build-health?from&to`:
   - own PR breaks: counted by category, excluded by reason, open disputes, top failing tests, each listed only when the user can see the PR
   - nightly regressions per definition and shared branch: last green, red streak, latest failed tests, new failures, flaky tests
 

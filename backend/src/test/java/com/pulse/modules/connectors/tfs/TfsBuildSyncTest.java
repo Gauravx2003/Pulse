@@ -346,6 +346,50 @@ class TfsBuildSyncTest
 
     // ------------------------------------------------------------------ helpers
 
+    // ------------------------------------------------------------------ task 4.3: on-demand commit range
+
+    /**
+     * A red nightly run's commit range: one {@code git/commits} GET between the two commits, first lines only and no
+     * author (context, never attribution); bad ids never reach the tool.
+     */
+    @Test
+    void theCommitRangeOfARedRunIsReadOnDemandWithoutAuthors() throws Exception
+    {
+        TfsConnector connector = new TfsConnector();
+
+        LiveContext ctx = context(new JsonObject(), new JsonObject());
+
+        try
+        {
+            JsonObject range = await(onContext(() -> connector.query(ctx, TfsConnector.COMMIT_RANGE, new JsonObject()
+                    .put("repositoryId", "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11")
+                    .put("fromCommit", "a".repeat(40))
+                    .put("toCommit", "b".repeat(40)))));
+
+            assertFalse(range.getBoolean("truncated"));
+            assertEquals(2, range.getJsonArray("commits").size());
+
+            JsonObject first = range.getJsonArray("commits").getJsonObject(0);
+
+            assertEquals("b".repeat(40), first.getString("commitId"));
+            assertEquals("Merged PR 302: PROJ-12 Fix order totals", first.getString("message"), "the first line only");
+            assertFalse(range.encode().contains("Person") || range.encode().contains("example.com"), "no author is returned");
+            assertEquals(1, mock.requests().size());
+
+            mock.reset();
+
+            Exception bad = org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> await(onContext(() -> connector.query(ctx,
+                    TfsConnector.COMMIT_RANGE, new JsonObject().put("repositoryId", "../x").put("fromCommit", "zz").put("toCommit", "b".repeat(40))))));
+
+            assertNotNull(bad);
+            assertTrue(mock.requests().isEmpty(), "bad ids never reach the tool");
+        }
+        finally
+        {
+            ctx.close();
+        }
+    }
+
     private static JsonObject error(String message)
     {
         return new JsonObject().put("type", "error").put("message", message);

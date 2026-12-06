@@ -1,6 +1,18 @@
 {
   "routes": [
     {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits",
+      "query": {
+        "searchCriteria.itemVersion.version": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "searchCriteria.itemVersion.versionType": "commit",
+        "searchCriteria.compareVersion.version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "searchCriteria.compareVersion.versionType": "commit",
+        "searchCriteria.$top": "101",
+        "api-version": "6.0"
+      },
+      "file": "commits-range.json"
+    },
+    {
       "path": "/DefaultCollection/PRJ/_apis/git/repositories",
       "query": {
         "api-version": "6.0"

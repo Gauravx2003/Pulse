@@ -504,6 +504,53 @@ test.describe('Rules & thresholds', () => {
     await expect(confirm).toBeHidden();
   });
 
+  // change tfs-build-attribution-and-pr-cleanup, task 3.1: review signals, the description check per tool, the
+  // release pattern and the shared build branches on the PR card
+  test('the PR card has review signals, the description modes per tool, the release pattern and the shared branches', async ({
+    page,
+  }) => {
+    await signIn(page, DEMO.admin);
+    await page.goto('/rules');
+
+    const pr = card(page, 'Pull request standard (TFS & GitHub)');
+    const signals = pr.getByLabel('Review signals', { exact: true });
+
+    await expect(signals).toHaveValue('auto');
+    await expect(signals.locator('option')).toHaveText(['Auto', 'On', 'Off']);
+    await expect(pr.getByLabel('Description check (GitHub)')).toHaveValue('required');
+    await expect(pr.getByLabel('Description check (TFS)')).toHaveValue('off');
+    await expect(pr.getByLabel('Release pattern')).toHaveValue('\\b\\d+\\.\\d+\\.\\d+\\b');
+    await expect(pr.getByLabel('Shared build branches')).toHaveValue('master\nmain\ndev');
+    await expect(pr.getByRole('slider', { name: 'Review signals on at' })).toBeVisible();
+    await expect(pr).toContainText('Comment mix, comment panels and rubber-stamp per repo');
+
+    // a choice saves on change, and is put back (retried: other tests save rules in parallel)
+    const choose = async (value) => {
+      await expect(async () => {
+        await page.reload();
+        await signals.selectOption(value);
+        await expect(toast(page, 'Review signals · saved').last()).toBeVisible({ timeout: 2_000 });
+      }).toPass();
+    };
+
+    await choose('on');
+    await page.reload();
+    await expect(signals).toHaveValue('on');
+
+    await choose('auto');
+    await page.reload();
+    await expect(signals).toHaveValue('auto');
+
+    // an invalid release pattern is refused on the field
+    const release = pr.getByLabel('Release pattern');
+
+    await release.fill('(\\d+');
+    await release.press('Enter');
+    await expect(pr.locator('.pl-field-error')).toBeVisible();
+    await page.reload();
+    await expect(release).toHaveValue('\\b\\d+\\.\\d+\\.\\d+\\b');
+  });
+
   test('Manager and Employee get the no-access card on Rules', async ({ page }) => {
     for (const who of [DEMO.manager, DEMO.employee]) {
       await signIn(page, who);

@@ -28,7 +28,9 @@ test('Rahul reviews the team and opens a PR merged below the standard', async ({
 
   await expect(page.locator('section.pl-card').filter({ hasText: 'Signals for 1:1s, not a ranking' })).toBeVisible();
   await expect(card(page, 'Checks across the team').locator('li')).not.toHaveCount(0);
-  await expect(card(page, 'Review comments across the team')).toContainText('Too short');
+  // change tfs-build-attribution-and-pr-cleanup (task 3.3): review signals are auto by default, and no demo repo has
+  // 5 commented PRs in Sprint 43, so the team's comment mix is hidden (the per-repo notice comes with task 6.3)
+  await expect(card(page, 'Review comments across the team')).toContainText('No review comments yet.');
 
   const below = card(page, 'Merged without meeting the standard');
 
@@ -216,10 +218,13 @@ test.describe('Pull requests · TFS states', () => {
     await signIn(page, DEMO.employee);
     await page.goto('/pull-requests');
 
-    await expect(card(page, 'Review comments Priya wrote').locator('[data-test="comment-mix-short"]')).toContainText(
-      'Not enough data (3 of 10 comments)',
+    // change tfs-build-attribution-and-pr-cleanup (task 3.3): with review signals auto, the repos of these PRs have
+    // fewer than 5 commented PRs in the period, so Priya's comments feed no comment mix and her reviews there count
+    // toward no rubber-stamp sample (the per-repo notice comes with task 6.3)
+    await expect(card(page, 'Review comments Priya wrote')).toContainText('No review comments in this period.');
+    await expect(page.getByRole('group', { name: 'Pull requests of the person' })).toContainText(
+      /rubber-stamps: Not enough data \(\d of 10 reviews\)/,
     );
-    await expect(page.getByRole('group', { name: 'Pull requests of the person' })).toContainText('rubber-stamps: Not enough data (4 of 10 reviews)');
 
     const prs = page.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: /^Pull requests · / }) });
     const draft = prs.locator('tbody tr').filter({ hasText: '!102' });

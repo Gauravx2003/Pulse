@@ -18,6 +18,19 @@
       @change="emit('save', $event.target.checked)"
     />
 
+    <select
+      v-else-if="field.type === 'choice'"
+      :id="id"
+      class="pl-input is-sm rule-choice"
+      :value="field.value"
+      :disabled="disabled"
+      :aria-invalid="error ? 'true' : undefined"
+      :aria-describedby="describedBy"
+      @change="emit('save', $event.target.value)"
+    >
+      <option v-for="option in field.options ?? []" :key="option" :value="option">{{ choiceLabel(option) }}</option>
+    </select>
+
     <input
       v-else-if="field.type === 'pattern'"
       :id="id"
@@ -82,7 +95,8 @@
 // One rule (reference 11.4 "Control pattern"): name, help line, then a range slider with the live
 // value, a switch for on/off rules, a text field for the PR title pattern, a text area with one entry
 // per line for list rules (the required PR description headings) and a time field for
-// "Late after" (a 24-hour HH:MM text field: a native time input follows the browser's 12-hour locale).
+// "Late after" (a 24-hour HH:MM text field: a native time input follows the browser's 12-hour locale), and a
+// select for choice rules (the review signals mode, the description check per tool).
 // The value is saved when the control is released (change), not on every step.
 import { computed, ref, watch } from 'vue';
 import { uid } from '@/ui/dialog.js';
@@ -118,6 +132,13 @@ const display = computed(() => {
 
   return `${value}${props.field.unit ?? ''}`;
 });
+
+/** A choice as shown: "auto" -> "Auto". */
+function choiceLabel(option) {
+  const text = String(option);
+
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 /** A list rule's entries: one per non-blank line, trimmed. */
 function lines(value) {
@@ -189,7 +210,8 @@ const describedBy = computed(
 }
 
 .pl-switch,
-input.rule-time {
+input.rule-time,
+.rule-choice {
   justify-self: end;
 }
 
@@ -199,7 +221,8 @@ input.rule-time {
   }
 
   .pl-switch,
-  input.rule-time {
+  input.rule-time,
+  .rule-choice {
     justify-self: start;
   }
 }

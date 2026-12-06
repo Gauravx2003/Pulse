@@ -17,6 +17,10 @@ import static com.pulse.platform.db.TestDb.await;
  * description passes 112 to 157, Sep PR standard 76 to 82, and the person stats gain {@code commentSample} and
  * {@code stampSample}). Those defaults are covered by {@code PrStandardTest}; the oracle tests keep checking the
  * formulas against the prototype under the standard it was written for.
+ *
+ * <p>Change tfs-build-attribution-and-pr-cleanup (task 3.1, design.md decision 7) adds the description check per tool
+ * ({@code prDescTfs}, default off) and review signals per repo ({@code prReviewSignals}, default auto). The prototype
+ * checks the description of every PR and always counts comments and rubber-stamps, so both are pinned to that.
  */
 public final class PrototypeRules
 {
@@ -26,7 +30,8 @@ public final class PrototypeRules
 
     /**
      * Saves a new rule version holding the prototype's PR standard: {@code prMinAppr} and {@code prTitle} as the
-     * first rule version (S100) has them, the three-part description template and no minimum sample. CalcService
+     * first rule version (S100) has them, the three-part description template on every tool, no minimum sample and
+     * review signals on for every repo. CalcService
      * caches by rule version, so results computed after this read the pinned rules.
      */
     public static void pinPrStandard(SqlExecutor owner) throws Exception
@@ -40,7 +45,10 @@ public final class PrototypeRules
                 .put("prMinAppr", first.getValue("prMinAppr"))
                 .put("prTitle", first.getValue("prTitle"))
                 .put("prDescHeadings", new JsonArray().add("summary").add("how it was tested").add("risk|rollback"))
-                .put("prMinSample", 0);
+                .put("prMinSample", 0)
+                .put("prDesc", "required")
+                .put("prDescTfs", "required")
+                .put("prReviewSignals", "on");
 
         await(owner.execute("INSERT INTO rule_versions (version, rule_set, diff, reason) VALUES ($1, $2, '{}'::jsonb, $3)",
                 Tuple.of(current.getInteger("version") + 1, rules, "oracle test: the prototype's PR standard")));

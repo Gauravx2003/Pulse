@@ -29,7 +29,7 @@ public final class PullRequestsRoutes
 
     void mount(Router router)
     {
-        // GET /api/v1/pull_requests/people/:personId?period=m:2026-09 (or all, or a sprint)
+        // GET /api/v1/pull_requests/people/:personId?period=m:2026-09 (or all, or a sprint)&release=10.0.3 (optional)
         router.get("/people/:personId").handler(policy.requiresAny(VIEW)).handler(this::person);
 
         // GET /api/v1/pull_requests/team?period=s:S43&team=Platform
@@ -44,7 +44,8 @@ public final class PullRequestsRoutes
 
     private void person(RoutingContext rc)
     {
-        prs.person(PolicyService.user(rc), Ids.path(rc, "personId").toString(), rc.queryParams().get("period"))
+        prs.person(PolicyService.user(rc), Ids.path(rc, "personId").toString(), rc.queryParams().get("period"),
+                        rc.queryParams().get("release"))
                 .onSuccess(rc::json)
                 .onFailure(rc::fail);
     }

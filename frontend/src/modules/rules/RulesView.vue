@@ -179,6 +179,22 @@ function prValue(path) {
   return prGroup.value?.fields.find((f) => f.path === path)?.value;
 }
 
+/** A description check mode; a rule saved before the modes is a switch (true = required). */
+function descMode(value, fallback) {
+  if (value === true) return 'required';
+  if (value === false) return 'off';
+
+  return value ?? fallback;
+}
+
+/** The review signals mode in words. */
+function reviewSignalsLabel(mode, minPrs) {
+  if (mode === 'on') return 'Review signals on for every repo';
+  if (mode === 'off') return 'Review signals off for every repo';
+
+  return `Review signals per repo: on once ${minPrs ?? '—'} PRs in the period have a human review comment`;
+}
+
 /** "summary|problem" -> "Summary / problem", as the server words a missing heading (PrStandard.headingLabel). */
 function headingLabel(entry) {
   const label = String(entry)
@@ -199,8 +215,9 @@ const prChecks = computed(() => {
     { label: 'Title matches the pattern', on: Boolean(prValue('prTitle')) },
     { label: 'Linked work item', on: Boolean(prValue('prItem')) },
     {
-      label: headings.length ? `Description headings: ${headings.map(headingLabel).join(' · ')}` : 'Description headings',
-      on: Boolean(prValue('prDesc')),
+      label: `${headings.length ? `Description headings: ${headings.map(headingLabel).join(' · ')}` : 'Description headings'}`
+        + ` · GitHub ${descMode(prValue('prDesc'), 'required')} · TFS ${descMode(prValue('prDescTfs'), 'off')}`,
+      on: descMode(prValue('prDesc'), 'required') !== 'off' || descMode(prValue('prDescTfs'), 'off') !== 'off',
     },
     { label: 'Blocking threads resolved before merge', on: Boolean(prValue('prThreads')) },
     { label: `At most ${prValue('prMaxLines') ?? '—'} lines changed`, on: true },
@@ -210,6 +227,11 @@ const prChecks = computed(() => {
       label: `Not enough data below ${sample ?? '—'} comments written (comment mix) or reviews given (rubber-stamp)`,
       on: Number(sample) > 0,
     },
+    {
+      label: reviewSignalsLabel(prValue('prReviewSignals'), prValue('prReviewSignalsMinPrs')),
+      on: prValue('prReviewSignals') !== 'off',
+    },
+    { label: `Release from the title: ${prValue('prReleasePattern') ?? '—'}, else the target branch`, on: true },
   ];
 });
 

@@ -549,4 +549,81 @@ class JiraViolationReviewTest
         return api.queryOne("SELECT p.name FROM issues_with_assignee i JOIN people p ON p.id = i.assignee_id WHERE i.key = 'PROJ-120'")
                 .getString("name");
     }
+
+    @Test
+    @Order(14)
+    void theDailyBreakdownsTagPushedIssuesAndShowAReviewAtOnce() throws Exception
+    {
+        TestApi.Session manager = RoleMatrix.session(api, RoleMatrix.MANAGER);
+
+        JsonObject team = ok(api.get("/api/v1/utilization/team", manager));
+
+        // PROJ-120 was pushed twice (task 4.3), both pushes still open: every day it worked on carries the summary
+        JsonObject day = pushedDay(team.getJsonObject("heatmap").getJsonArray("rows"), "PROJ-120");
+
+        JsonObject line = line(day.getJsonArray("issues"), "PROJ-120");
+
+        JsonObject push = line.getJsonObject("push");
+
+        assertEquals(2, push.getInteger("pushCount"));
+        assertEquals("open", push.getString("state"));
+        assertTrue(push.getBoolean("canReview"), "a manager of the person reviews from the breakdown");
+        assertEquals(2, push.getJsonArray("violations").size());
+        assertTrue(day.getDouble("pushedHours") >= line.getDouble("hoursCounted"), "the pushed issue's hours are split out");
+        assertTrue(day.getDouble("pushedHours") <= day.getDouble("inProgressHours") + day.getDouble("worklogHours"));
+
+        // Daily load on Work items reads the same lists, for the active sprint (set in Pulse over the fixture's days)
+        ok(api.put(API + "/sprints/S31/active", manager, new JsonObject().put("startsOn", "2026-03-02").put("endsOn", "2026-03-27")));
+
+        String person = api.queryOne("SELECT v.person_id::text AS id FROM jira_violations v JOIN issues i ON i.id = v.issue_id"
+                + " WHERE i.key = 'PROJ-120' LIMIT 1").getString("id");
+
+        JsonArray days = ok(api.get(API + "/people/" + person + "/work-items?period=s:S31", manager))
+                .getJsonObject("dailyLoad").getJsonArray("days");
+
+        JsonObject daily = days.stream().map(d -> (JsonObject) d)
+                .filter(d -> d.getValue("issues") instanceof JsonArray list && line(list, "PROJ-120") != null)
+                .findFirst().orElseThrow();
+
+        assertEquals(2, line(daily.getJsonArray("issues"), "PROJ-120").getJsonObject("push").getInteger("pushCount"));
+        assertTrue(daily.getDouble("pushedHours") > 0);
+
+        // a review on the screen shows on the next read, without waiting for the formula's cache
+        for (Object o : push.getJsonArray("violations"))
+        {
+            JsonObject v = (JsonObject) o;
+
+            ok(review(RoleMatrix.MANAGER, v, new JsonObject().put("decision", "legit")));
+        }
+
+        JsonObject after = pushedDay(ok(api.get("/api/v1/utilization/team", manager)).getJsonObject("heatmap").getJsonArray("rows"),
+                "PROJ-120");
+
+        assertEquals("legit", line(after.getJsonArray("issues"), "PROJ-120").getJsonObject("push").getString("state"));
+        assertEquals(day.getDouble("pushedHours"), after.getDouble("pushedHours"), "an excused push is still a pushed issue");
+
+        ok(api.delete(API + "/sprints/active", manager));
+    }
+
+    /** The first heatmap day breakdown listing {@code key}. */
+    private static JsonObject pushedDay(JsonArray rows, String key)
+    {
+        for (Object row : rows)
+        {
+            for (Object cell : ((JsonObject) row).getJsonArray("cells"))
+            {
+                if (((JsonObject) cell).getValue("breakdown") instanceof JsonObject b && line(b.getJsonArray("issues"), key) != null)
+                {
+                    return b;
+                }
+            }
+        }
+
+        throw new AssertionError("no day lists " + key);
+    }
+
+    private static JsonObject line(JsonArray issues, String key)
+    {
+        return issues.stream().map(i -> (JsonObject) i).filter(i -> key.equals(i.getString("key"))).findFirst().orElse(null);
+    }
 }

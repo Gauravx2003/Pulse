@@ -1,0 +1,199 @@
+# Design
+
+## Context
+
+See proposal.md (Why) for the probe results this design rests on. The current state it builds on:
+- **`tfs-live-connector`** (not yet archived) syncs PRs every 15 minutes. `TfsReader` reads each PR's detail, threads, iterations and `_apis/policy/evaluations` (`6.0-preview`). `TfsMapper.buildState` reduces all enabled `Build` evaluations to `passed`, `failed`, `pending` or `na`, and treats a blocking and an optional policy the same way.
+- **What a policy evaluation's `context` holds:** `buildId`, `buildDefinitionId`, `buildDefinitionName`, `buildStartedUtc`, `isExpired`, `buildIsNotCurrent`, `buildAfterMerge`, `wasAutoRequeued` and `buildOutputPreview` (`jobName`, `taskName`, `errors[{message, lineNumber}]`). `configuration.isBlocking` says whether the policy blocks completion.
+- **Server 2020 at `api-version=6.0` answers:**
+  - `_apis/build/builds` (`reasonFilter`, `minTime`, `queryOrder`, `statusFilter`)
+  - `_apis/build/builds/{id}`
+  - `_apis/build/builds/{id}/timeline` (an empty body when the build has none)
+  - `_apis/test/runs?buildUri=` and `_apis/test/runs/{id}/results?outcomes=Failed`
+
+  `_apis/build/changes?fromBuildId&toBuildId` needs `6.0-preview`. A deleted build answers 404.
+- **Signals in the timeline:**
+  - A test failure shows as a failed `Publish Test Results` task with the error "There are one or more test failures detected in result files".
+  - An agent timeout shows as a `canceled` Job with "ran longer than the maximum time of N minutes".
+  - A person's cancel shows as "The build was canceled by <name>" or a `canceled` result.
+  - Other failures show "Build failed." or a non-zero exit code on custom-named tasks.
+- **Rows are written through `IngestService`:** batches of `{entity, records}` keyed by `(source, external_id)`. `IngestService.REF` links a record to another ingested row by external id. `LiveContext.lookup(entity, externalIds)` reads stored rows' columns (task 2.2 of tfs-live-connector).
+- **`PrStandard`** (`backend/calc/work/`) judges the build check from `build_passed` and `build_state`. The comment mix and rubber-stamp come from `pr_comments` and `pr_reviews`, gated today only by `prMinSample`. `RuleCatalogue` holds `prDesc` as a boolean, `prDescHeadings`, `prTitle` and `prMinSample`. `PrViews.titleRewrite` builds the suggested title in conventional-commit form.
+- **Action center:** modules contribute items through `ActionProvider` (`key()`, `actionsFor(user, ctx)`), as `JiraHygieneActionProvider` and `RubberStampActionProvider` do. Managers see their reports' items; all.view holders see everyone's.
+- **Live data for checking without VPN:** `pulse_live` holds 198 synced TFS PRs in 3 repos, with 160 approvals and 11 human comments. That is enough to check every PR-page rule in this change. Build capture can't be checked against the live server until VPN is available, so it is built against fixtures.
+- **Migration numbers:** work migrations reach V399, the top of the 100–399 range that `check-migration-versions.sh` allows. `MigrationRunner` applies a pending version lower than one already applied, with a warning.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Capture every PR build's failure evidence within one sync (15 minutes) of the build finishing, long before retention deletes it.
+- One deterministic, tested classifier for the failure category, shared by PR builds and nightly regressions.
+- Keep the PR build check's inputs inside the connector and calc. No new background job.
+- Every PR-page rule is checkable offline on `pulse_live`, and all build capture on fixtures.
+
+**Non-Goals:**
+- Reading manual builds, release pipelines or test plans.
+- Back-filling builds that are already deleted, beyond what their policy preview says.
+- Statistical flakiness (failure rate over N runs). Flaky means "failed on a commit the same definition also built green".
+
+## Decisions
+
+### 1. Data model: `build_runs` plus child tables, with disputes kept apart
+
+Migration `V389__build_runs.sql` (work, additive; V389 is the free number in the work live range x89–x99, which the Phase 1 migration test relies on):
+- **`build_runs`**: one row per build, keyed by `(source, external_id = tfs|{buildId})`. It has:
+  - definition id and name, `reason` (`pullRequest`, `schedule`, `individualCI`, `batchedCI`), branch, commit, `result`, start and finish times
+  - `category` (`test`, `build_script`, `infra`, `canceled`, `unknown`, null while not failed). The UI labels are Test, Build/script, Infra/timeout, Canceled and No evidence.
+  - `preview` (jsonb, the policy preview), and `detail_captured` (whether the timeline and tests were read)
+  - `requested_for_account_id`, a URL, and a nullable `pull_request_id` (via `IngestService.REF` to the PR's external id)
+  - `policy_blocking`, `evaluation_status`, `evaluation_stale` (expired or not current)
+- **`build_failed_steps`**: build, record type (`Stage`, `Job`, `Task`), name, result, and up to 5 error messages, each truncated to 500 characters.
+- **`build_test_failures`**: build, test run name, `automated_test_name`, `error_message` (truncated to 1,000 characters). Capped at 200 per build, with a `tests_truncated` flag on the build.
+- **`build_disputes`**: app-owned, not ingested, keyed by the build's `external_id` so a decision survives resyncs. One row per build holds:
+  - raised by and the reason (null when a manager decided without a dispute)
+  - state: `open`, `kept` or `removed`
+  - `removed_as` (`infra`, `canceled`, `flaky`) when removed
+  - decided by and when, and the decision reason
+- **`pull_requests.build_state` is not changed.** "Not run before merge" is derived in calc from `pending` on a `Completed` PR, because a merged PR's build can never finish. Widening V399's check isn't possible: on a fresh database V389 runs before V399 creates the column and its check, V399 can't be edited once applied, and no work number above V399 is free.
+- **Views** resolve `requested_for_account_id` through `external_accounts`, as V399 does for PRs.
+
+*Alternatives:*
+- **Columns on `pull_requests`:** fails because a PR can have several builds and nightly builds have no PR.
+- **Storing the raw timeline:** large (dozens of records per build), mostly succeeded steps, and only the failed records are ever shown.
+
+### 2. Capture at sync time, once per build
+
+For each PR the reader already handles, every enabled `Build` evaluation with a `buildId` yields a `build_runs` record from the evaluation alone (preview, blocking, stale). Then:
+- **Stored row already complete:** when `LiveContext.lookup("build_runs", ids)` shows the row with `detail_captured = true` and a final result, nothing more is read.
+- **Otherwise:** `GET builds/{id}`.
+  - On **404**, the row keeps the preview only (`detail_captured = false`, final).
+  - On a **finished failed build**: `GET builds/{id}/timeline`, `GET test/runs?buildUri=`, and for each run with `totalTests > passedTests`, `GET test/runs/{id}/results?outcomes=Failed&$top=200`. Then `detail_captured = true`.
+  - A **running** build is read again at the next sync.
+
+**Nightly and CI builds:** `GET build/builds?reasonFilter=schedule,individualCI,batchedCI&statusFilter=completed&minTime={since − 24 h}&queryOrder=finishTimeAscending`. The answer is filtered to the `buildHealthBranches` Rules list (default `master, main, dev`, matched against `refs/heads/<name>`) before any detail is read, and failed ones then get the same detail. A Rules change applies from the next sync. Builds already stored for a branch that was later removed from the list stay stored and are hidden.
+- **Window:** a full read uses `fullReadDays`. The 24-hour overlap is harmless, because ingest is idempotent and complete rows are skipped.
+- **Cost:** about 15 nightly builds a day, mostly failed, so about 45 extra GETs a day plus about 3 per failed PR build.
+
+*Alternatives:*
+- **A separate nightly job:** a second schedule and cursor for no gain, since the 15-minute sync already runs.
+- **Webhooks (`build.complete`):** out of scope, as in tfs-live-connector.
+
+### 3. Classifier: ordered rules over result plus error text
+
+`BuildFailureClassifier` (pure, in the connector) takes the build result, the failed records with their messages, the test-run counts and the preview. The first match wins:
+1. **`infra`:** a message matches (case-insensitive) `ran longer than the maximum time`, `lost communication with the server`, `agent .* (offline|disconnected|was removed)`, `no space left on device` or `could not find a pool`.
+2. **`canceled`:** the result is `canceled`, a Job is `canceled` with no `infra` match, or a message matches `was canceled by`.
+3. **`test`:** a message matches `test failures detected`, or a linked test run has `totalTests > passedTests`.
+4. **`build_script`:** any failed record has an error.
+5. **`unknown`:** none of these, which in practice means the build was deleted before any timeline, test run or preview error was captured.
+
+The preview's errors count as messages, so a deleted build still classifies from its preview. The patterns are constants with a fixture test per pattern, taken from the probed messages. They are not Rules values, because a wrong pattern changes fairness, and that needs a code review rather than a settings edit. The integration check (tasks group 9) reports the category mix so the patterns can be tuned. Until it runs, the fixtures are the only evidence for the patterns.
+
+### 4. Build check: blocking policies, attributable categories, disputes
+
+- **Mapping (`TfsMapper.buildState`):** evaluations of `isBlocking` policies decide the state. Optional ones are used only when no blocking Build policy exists. A completed PR whose deciding evaluation is still `queued` or `running` keeps `pending`. `PrStandard` reads `pending` on a `Completed` PR as `not_run` (decision 1).
+- **Judging (`PrStandard`):** for `failed`, take the latest deciding failed build. A manager decision applies first: `kept` fails the check, and `removed` gives N/A with the `removed_as` reason. Without a decision:
+  - `test` and `build_script` fail the check. This is an **own PR break**.
+  - `infra`, `canceled` and `unknown` give N/A with a reason ("Infra/timeout (agent timeout)", "Canceled", "No evidence: build deleted before capture")
+  - `not_run` (`pending` on a `Completed` PR) gives N/A "Not run before merge" and adds the PR to merged-without-standard
+- **Attribution badge:** the check result carries `attribution`: `own_break`, `infra`, `canceled`, `no_evidence`, `not_run`, `disputed` (an open dispute on an own break, which still counts until decided), `kept` or `removed`. The PR detail and Build health render it as is.
+- **Why `unknown` is N/A:** with sync-time capture, `unknown` only remains for builds deleted before this change shipped. Blaming an author with no evidence is worse than leaving a real failure out for a few weeks. A manager who knows it was real can **Keep** it.
+
+*Alternative:* counting `unknown`, open to dispute. Rejected by the user on 2026-12-05: the author would carry the burden of disproving a failure nobody can see.
+
+### 5. Nightly regressions are computed, never attributed
+
+The Build health tab has two sections:
+- **Own PR breaks:** PR builds in the period, counted and excluded, by category. It lists the top failing tests, and each break links to its PR, visible as the PR is.
+- **Nightly regressions:** `build_runs` with `reason` in (`schedule`, `individualCI`, `batchedCI`) on the `buildHealthBranches`, grouped by definition and branch:
+- the last green run
+- the red streak (consecutive failed runs up to the latest)
+- the latest run's failed tests
+- the new failures (in this run, not in the previous run)
+- the flaky tests: failed on a commit that the same definition also built green
+
+For a red run whose commit differs from the previous run's, the API adds, as context only:
+- the commit range: `_apis/git/repositories/{repo}/commits` between the two commits, read on demand and cached per pair
+- the PRs whose `merged_at` falls between the two runs' start times on that branch
+
+Nothing in nightly regressions is written to a person's figures. The commit-range read uses `git/commits`, which tfs-live-connector already calls. The `build/changes` endpoint (`6.0-preview`) is not used, so the skipped `builds/{id}/changes` probe is not needed for this design. The integration check confirms the commit range on one real red run.
+
+*Alternative:* naming the commit authors. Rejected for now (probe: 49 of 54 new failures were on unchanged commits, and the 5 with new commits had no PR merged in the range).
+
+### 6. Dispute / Keep / Remove reuse the override pattern
+
+The pattern follows the Discipline override (`culture-values`) and the audit log:
+- **Dispute:** `POST /api/v1/pull-requests/{id}/build-disputes`, by the author or their direct manager, only on an own PR break (`test` or `build_script`, no decision yet). The state becomes `open`.
+- **Keep / Remove:** `POST /api/v1/pull-requests/{id}/build-decision` with `{decision: keep | remove, removed_as?, reason}`, by the author's direct manager (team.view) or an all.view holder, never on their own PR (422). It works with or without an open dispute:
+  - **Keep** on an own break or an open dispute confirms that it counts. Keep on `No evidence` counts it as an own break.
+  - **Remove** needs `removed_as` (`infra`, `canceled` or `flaky`).
+  - A later call replaces the decision, and each replacement is audited.
+- **Validation:** the reason is required (10 or more characters).
+- **Audit:** every call is audited with the before and after state.
+- **Notifications:** an open dispute shows on the PR detail, and the deciding manager gets an Action center item (decision 8).
+
+### 7. Review signals, description modes, title rewrite, release
+
+- **`prReviewSignals`** (`auto | on | off`, default `auto`) and **`prReviewSignalsMinPrs`** (default 5):
+  - In `auto`, signals are on for a repo in a period when at least `prReviewSignalsMinPrs` of the repo's PRs opened in the period have one or more human review comments. Human means the comments the connector already keeps, so system and bot thread comments are excluded.
+  - PRs are counted rather than comments. On `pulse_live`, one repo has 9 comments but on only 2 of its 82 PRs. A comment count would turn it on and flag 58 of its 59 large approvals as rubber-stamps. Counting PRs keeps all 3 repos off today.
+  - `PullRequestService` computes `signalsOn` per repo after loading the period's PRs, as it does for the release.
+  - `PrStandard` and the comment-mix and rubber-stamp feeds (Collaboration, appraisal evidence, achievements, the rubber-stamp Action center item) use only PRs from repos with signals on.
+  - Team, Person and PR detail payloads carry `reviewSignals: [{repo, on, humanComments, prsWithComments}]` so the UI can show the one-line notice per repo that is off.
+  - `on` and `off` force the result for every repo.
+- **Description check per tool:** `prDesc` (GitHub) and the new `prDescTfs` are each `required | advisory | off`. `prDesc` defaults to `required` (a stored `true` reads as `required` and `false` as `off`). `prDescTfs` defaults to `off`. `PrStandard` picks the key by the PR's `tool`.
+- **`PrViews.titleRewrite`** builds `{Product} {release} | {KEY} | {Area} | {summary}`:
+  - **Product:** the leading word of the title when one is present
+  - **Release:** the PR's release (see `prReleasePattern` below)
+  - **KEY:** the PR's work item, else `<KEY>`
+  - **Area and summary:** the remaining parts
+- **The `prTitle` default** changes its second branch from `.+\|.+\|.+` (two separators) to `.+\|.+` (one or more):
+  - The lookahead still requires a Jira key anywhere, so an untagged title fails.
+  - On `pulse_live` this passes all 138 titles with a key (up from 135) and fails the 60 without one.
+  - A stored custom `prTitle` is kept. Only the default changes.
+- **Product in the rewrite:** the title's leading word when it has one. Otherwise it is the most common leading product among the period's passing titles in the same repo, else `<Product>`. The release falls back to `<ver>`. For example, `PIPLINE UPDATES` → `ObserveOps <ver> | <KEY> | PIPLINE UPDATES`.
+- **`prReleasePattern`** (default `\b\d+\.\d+\.\d+\b`): the release is computed in `PullRequestService` after loading a period's PRs (about 200 a month), and the `release` filter applies there, so a Rules change re-applies without a backfill. Every PR row carries `release` and `target_branch`. The pill shows `release ?? target_branch`, so no row is left without a pill.
+
+### 8. Action center: few, high-signal build items
+
+A new `BuildHealthActionProvider` (work module) raises:
+- **Build dispute awaiting your decision:** Medium, for the author's direct manager. all.view holders see every open dispute. The action opens the PR Detail Modal at the build section, with Keep and Remove in place. Key: `work.build-dispute:<build external id>`.
+- **Repeated own PR breaks:** Low, for the manager, when a report has 3 or more counted own PR breaks (`test` or `build_script`, not removed) among PRs opened in the last 14 days. Key: `work.build-breaks:<person>`.
+- **Nightly regression:** Medium, for all.view holders only, with no person. It is raised when a definition on a `buildHealthBranches` branch has been red for 3 or more consecutive runs and its latest run has at least one test that has failed since its last green run. Key: `work.nightly:<definition>:<branch>`.
+- **Test results unreadable:** Low, for Admins, while the last connection test or sync reported the Test Management (Read) warning. Key: `work.build-tests-scope:<connection>`.
+
+The existing `RubberStampActionProvider` raises items only for PRs in repos with review signals on. The thresholds (3 breaks, 14 days, 3 runs) are constants with tests, not Rules values, to keep the list quiet. They can be promoted to Rules if the team asks.
+
+*Alternative:* an item for every own PR break. Rejected because it is too noisy: PR builds re-run, and a single break is already visible on the PR.
+
+### 9. Verification without the live server
+
+- **PR cleanup:** checked on `pulse_live` (198 TFS PRs). Expected figures:
+  - titles: 138 pass and 60 fail
+  - review signals: off in all 3 repos
+  - rubber-stamps shown: 0
+  - description check: off
+  - every row has a pill: release from the title on 134, target branch on 64
+
+  Only aggregate counts are recorded.
+- **Build capture:** checked on anonymized fixtures recreated from the 2026-12-04 probe's shapes and messages: a timeout, a cancel, a test failure with failed results, a build/script failure, a 404, an empty timeline, and a nightly green-then-red pair on one commit.
+- **Live:** the integration check (tasks group 9) runs once on VPN, before Build health is announced. It includes the deferred commit-range check.
+
+## Risks / Trade-offs
+
+- **[Error texts change with a server update or a new task]** → The classifier falls through to `build_script` (counted, disputable). A per-pattern fixture test and the integration check's category mix catch drift.
+- **[Error messages may carry a person's name ("canceled by …") or file paths]** → They are visible only where the PR or the Pull requests page is, truncated, and never exported to other modules. Fixtures stay anonymized.
+- **[Retention shorter than one sync interval for some build]** → Not observed (10 or more days). The preview is still stored.
+- **[`unknown` as N/A leaves real failures of already-deleted builds out of the score]** → It affects only builds from before the ship date. A manager can Keep one. The Build health summary shows the No evidence count.
+- **[Fixtures don't match the live server's current shapes]** → They are taken from the probe one day earlier. The integration check runs before Build health is announced.
+- **[Auto review signals flip on and off near the threshold between periods]** → The notice states the counts, and Admins can force `on` or `off`.
+- **[Hiding review signals hides a real problem if the team starts commenting]** → `auto` turns signals on by itself once 5 PRs in a repo get comments.
+- **[A V389 migration below the applied V399]** → The runner applies it with a warning. `check-migration-versions.sh` stays green, since the number is free and inside the range.
+
+## Migration Plan
+
+1. Deploy V389: additive tables and views only. Rollback: drop the new views and tables (no data depends on them yet).
+2. Deploy the connector and calc changes. The first sync after deploy captures evidence for PR builds that still exist and previews for deleted ones. Nightly builds are read back `fullReadDays`.
+3. **Rules:** new keys take their defaults: review signals `auto` (5 PRs), `prDescTfs` off, the release pattern, the shared branches and the new `prTitle` default. Existing stored values are kept.
+4. Check the PR cleanup on `pulse_live` (tasks group 8), which is possible without VPN.
+5. Run the integration check (tasks group 9) locally against the real server, on VPN, before announcing Build health.

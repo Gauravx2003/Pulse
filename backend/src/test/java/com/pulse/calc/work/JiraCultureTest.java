@@ -102,6 +102,37 @@ class JiraCultureTest
         assertNull(JiraCulture.effortAccuracy(List.of(unestimated)), "no estimate: no data");
     }
 
+    /** Change culture-data-coverage task 5.2: the End Time basis of Effort predictability. */
+    @Test
+    void endTimeShareCountsDoneIssuesFinishedByTheirFirstEndTime()
+    {
+        // a: resolved on the promised day; b: to QA a day early, resolved late; c: resolved a day late
+        JsonObject onTime = done("a", "2026-09-10");
+        JsonObject qaEarly = done("b", "2026-09-15");
+        JsonObject late = done("c", "2026-09-11");
+
+        // d has no End Time (Dev); e is not done
+        JsonObject noEndTime = done("d", "2026-09-01");
+        JsonObject open = new JsonObject().put("id", "e").put("status", "In Progress");
+
+        JsonObject qaOn = new JsonObject().put("b", "2026-09-09");
+
+        JsonObject firstEnd = new JsonObject().put("a", "2026-09-10").put("b", "2026-09-10").put("c", "2026-09-10")
+                .put("e", "2026-09-10");
+
+        JsonObject share = JiraCulture.endTimeShare(List.of(onTime, qaEarly, late, noEndTime, open), qaOn, firstEnd);
+
+        assertEquals(new JsonObject().put("onTime", 2).put("of", 3), share, "d and e are left out");
+
+        assertEquals(new JsonObject().put("onTime", 0).put("of", 0),
+                JiraCulture.endTimeShare(List.of(noEndTime), qaOn, new JsonObject()), "no End Time: nothing to measure");
+    }
+
+    private static JsonObject done(String id, String resolvedOn)
+    {
+        return new JsonObject().put("id", id).put("status", "Done").put("resolvedOn", resolvedOn);
+    }
+
     private static JsonObject dwell(double blockedDays)
     {
         return new JsonObject().put("phases", new JsonObject().put(PhaseDwell.BLOCKED,

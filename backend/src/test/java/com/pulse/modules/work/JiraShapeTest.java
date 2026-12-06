@@ -234,6 +234,9 @@ class JiraShapeTest
 
         api.exec(insert.formatted("2026-11-24 12:00+05:30", "sprint_change", "Sprint", "NULL", sprint, "Sprint → 147",
                 live.getString("key") + "|review.s"));
+        // started before it was taken over (change culture-data-coverage: a reassignment before work starts is planning)
+        api.exec(insert.formatted("2026-11-25 10:00+05:30", "transition", "status", "'To Do'", "In Progress",
+                "Status → In Progress", live.getString("key") + "|review.t"));
         api.exec(insert.formatted("2026-11-25 11:00+05:30", "assignee_change", "assignee", "'dev.user2'", "dev.user1",
                 "Assigned to Dev User 1", live.getString("key") + "|review.a"));
 

@@ -18,18 +18,24 @@ import java.util.Set;
  *       ≥ d2 (50) → 2, else 1;</li>
  *   <li>b. stale tickets (In Progress or In Review only, never In QA or Waiting): 3 or more −0.5; any while the
  *       base is 5 −0.5;</li>
- *   <li>c. re-planning before the due date: under 50% −0.5, under 80% −0.25;</li>
+ *   <li>c. re-planning before the due date: under 50% −0.5, under 80% −0.25. For a person with no
+ *       {@code discipline_inputs} row it is read from their End Time (Dev) pushes in the hygiene window: a push made
+ *       before the promised date is proactive, a late push is not (change culture-data-coverage, design.md
+ *       decision 4);</li>
  *   <li>(c–g: a rule whose source is not connected yet arrives as null and is left out, a neutral 0; rule g averages
  *       the parts that are known);</li>
- *   <li>d. status accuracy under 90% −0.25;</li>
+ *   <li>d. status accuracy under 90% −0.25. Without a {@code discipline_inputs} row it is read from the person's
+ *       skipped To Do → Done moves (not ignored, not legit) against the issues they moved to Done in the hygiene
+ *       window;</li>
  *   <li>e. time logging: under 70% same-day or 3+ bulk entries −0.25;</li>
  *   <li>f. blockers raised within a day under 70% −0.25;</li>
  *   <li>g. process adherence (DoD, PR review from the TFS PR standard %, stand-up average) under 85% −0.25;</li>
  *   <li>h. attendance score (task 4.6, when rule {@code att.inCulture} is on): under 70% −0.5, under 85%
  *       −0.25, and −0.25 for any day absent without leave;</li>
  *   <li>i. Jira hygiene (change jira-hygiene-and-slippage, when rule {@code hygiene.inDiscipline} is on): unexcused
- *       Jira violations in the hygiene window at or above the major cut-off (6) −0.5, at or above the minor one (3)
- *       −0.25. It adjusts an existing score only: a person with no Discipline data stays 3.0.</li>
+ *       Jira violations in the hygiene window, except End Time pushes and To Do → Done moves, which rules c and d
+ *       already score ({@code jira.unexcusedOther}), at or above the major cut-off (6) −0.5, at or above the minor
+ *       one (3) −0.25. It adjusts an existing score only: a person with no Discipline data stays 3.0.</li>
  * </ul>
  * The score is never more than 1 below the base and never below 1, and stays 3.0 until 4 weeks of
  * data exist. A holder of reviews.calibrate may override it with a score 1–5 and a written reason
@@ -43,7 +49,8 @@ import java.util.Set;
  *  "logSame": 85, "bulk": 1,              // % worklogs same day, bulk entries
  *  "dod": 95, "review": 100, "standup": 90,  // process adherence %; review from the PR data (calc/work)
  *  "attendance": {"score": 92, "absent": 0},  // attStats (task 4.6), or null
- *  "jira": {"unexcused": 4}}              // work.jiraHygiene (rule i), or null
+ *  "jira": {"unexcused": 6,               // work.jiraHygiene, or null
+ *           "unexcusedOther": 4}}         // rule i: without pushes and skipped moves (else unexcused)
  * }</pre>
  * Rules: {@code {d5, d4, d3, d2, attInCulture, hygieneInDiscipline, hygieneMinor, hygieneMajor}}.
  */
@@ -219,7 +226,8 @@ public final class Discipline
 
         if (rules.getBoolean("hygieneInDiscipline", true) && jira != null)
         {
-            int unexcused = jira.getInteger("unexcused", 0);
+            // rule i leaves out the pushes and skipped moves that rules c and d score (change culture-data-coverage)
+            int unexcused = jira.getInteger("unexcusedOther", jira.getInteger("unexcused", 0));
 
             String shown = unexcused + " unexcused";
 

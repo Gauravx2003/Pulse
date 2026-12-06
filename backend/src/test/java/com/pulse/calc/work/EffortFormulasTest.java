@@ -234,6 +234,9 @@ class EffortFormulasTest
 
         String takeover = issue("PLAT-9002", "Collector restart storm", "Story", dev, "In Progress", null);
 
+        // taken over while In Progress (change culture-data-coverage: a To Do reassignment is planning)
+        event(takeover, "transition", "To Do", "In Progress", "2026-11-04T10:00:00+05:30", "Kiran Rao");
+
         event(takeover, "assignee_change", people.get("kr"), dev, "2026-11-05T10:00:00+05:30", "Rahul Nair");
 
         issue("PLAT-9003", "Trap filter wildcard", "Bug", people.get("nj"), "In Progress", null);
@@ -420,6 +423,120 @@ class EffortFormulasTest
                                              external_id, self_picked, sprint_planned)
                 VALUES ($1, $1, 'Medium', $2::uuid, $3, 'Resolved', '2026-11-17', $4, 'test', $1, $5, $6)""",
                 Tuple.of(key, person, selfPicked ? "Self-picked" : "Assigned", LocalDate.parse(resolved), selfPicked, planned)));
+    }
+
+    // ------------------------------------------------------------------ takeovers
+
+    /**
+     * Change culture-data-coverage: a takeover is a reassignment while In Progress or In Review, never a To Do
+     * (triage) one, never back to someone who held the issue, never inside a bulk edit (the same actor reassigning
+     * another issue within 60 seconds), and at most once per issue in the period.
+     */
+    @Test
+    void onlyGenuineMidWorkTakeoversAreDetected() throws Exception
+    {
+        String me = people.get("am");
+
+        String other = people.get("nj");
+
+        String third = people.get("kr");
+
+        // counted: In Progress, then taken over
+        String started = looseIssue("TK-1", me);
+        event(started, "transition", "To Do", "In Progress", "2026-10-05T10:00:00+05:30", "Actor TK");
+        event(started, "assignee_change", other, me, "2026-10-06T10:00:00+05:30", "Actor TK1");
+
+        // counted: In Review, then taken over
+        String inReview = looseIssue("TK-2", me);
+        event(inReview, "transition", "In Progress", "In Review", "2026-10-05T10:00:00+05:30", "Actor TK");
+        event(inReview, "assignee_change", other, me, "2026-10-07T10:00:00+05:30", "Actor TK2");
+
+        // not counted: still To Do (triage), and Done (record keeping)
+        String todo = looseIssue("TK-3", me);
+        event(todo, "assignee_change", null, me, "2026-10-08T10:00:00+05:30", "Actor TK3");
+        String done = looseIssue("TK-4", me);
+        event(done, "transition", "In QA", "Done", "2026-10-05T10:00:00+05:30", "Actor TK");
+        event(done, "assignee_change", other, me, "2026-10-09T10:00:00+05:30", "Actor TK4");
+
+        // not counted: bounced back to someone who held it
+        String bounced = looseIssue("TK-5", me);
+        event(bounced, "transition", "To Do", "In Progress", "2026-10-05T10:00:00+05:30", "Actor TK");
+        event(bounced, "assignee_change", me, other, "2026-10-10T10:00:00+05:30", "Actor TK5");
+        event(bounced, "assignee_change", other, me, "2026-10-12T10:00:00+05:30", "Actor TK5b");
+
+        // not counted: a bulk edit, two issues reassigned by one actor 30 seconds apart
+        for (String key : List.of("TK-6", "TK-7"))
+        {
+            String bulk = looseIssue(key, me);
+            event(bulk, "transition", "To Do", "In Progress", "2026-10-05T10:00:00+05:30", "Actor TK");
+            event(bulk, "assignee_change", other, me, "2026-10-14T10:00:" + ("TK-6".equals(key) ? "00" : "30") + "+05:30", "Actor Bulk");
+        }
+
+        // counted once: the same issue reassigned to the person twice (a duplicated changelog entry)
+        String twice = looseIssue("TK-8", me);
+        event(twice, "transition", "To Do", "In Progress", "2026-10-05T10:00:00+05:30", "Actor TK");
+        event(twice, "assignee_change", other, me, "2026-10-15T10:00:00+05:30", "Actor TK8");
+        event(twice, "assignee_change", third, me, "2026-10-16T10:00:00+05:30", "Actor TK8b");
+
+        calc.invalidate(EffortFormulas.EXTRA_ITEMS);
+
+        JsonArray found = (JsonArray) await(calc.get(EffortFormulas.DETECTED,
+                new JsonObject().put("person", me).put("period", "m:2026-10")));
+
+        List<String> takeovers = found.stream().map(JsonObject.class::cast).filter(i -> "takeover".equals(i.getString("kind")))
+                .map(i -> i.getString("ref")).sorted().toList();
+
+        assertEquals(List.of("TK-1", "TK-2", "TK-8"), takeovers);
+    }
+
+    /**
+     * Change culture-data-coverage: a mid-sprint addition counts once per issue and never inside a bulk edit (the same
+     * actor moving another issue's sprint within 60 seconds).
+     */
+    @Test
+    void midSprintAdditionsSkipBulkEditsAndCountOncePerIssue() throws Exception
+    {
+        String me = people.get("am");
+
+        // the seeded sprint running on 2 Oct (started in September)
+        String day = "2026-10-02";
+
+        String key = await(owner.queryOne("SELECT key FROM sprints WHERE starts_on < $1 AND ends_on >= $1 ORDER BY starts_on LIMIT 1",
+                Tuple.of(LocalDate.parse(day)))).getString("key");
+
+        // counted: added alone after the sprint started
+        String alone = looseIssue("MS-1", me);
+        event(alone, "sprint_change", null, key, day + "T10:00:00+05:30", "Actor MS1");
+
+        // not counted: a bulk move, two issues by one actor 20 seconds apart
+        String bulkA = looseIssue("MS-2", me);
+        String bulkB = looseIssue("MS-3", me);
+        event(bulkA, "sprint_change", null, key, day + "T11:00:00+05:30", "Actor MSBulk");
+        event(bulkB, "sprint_change", null, key, day + "T11:00:20+05:30", "Actor MSBulk");
+
+        // counted once: the same issue's sprint set twice
+        String twice = looseIssue("MS-4", me);
+        event(twice, "sprint_change", null, key, day + "T12:00:00+05:30", "Actor MS4");
+        event(twice, "sprint_change", null, key, day + "T15:00:00+05:30", "Actor MS4b");
+
+        calc.invalidate(EffortFormulas.EXTRA_ITEMS);
+
+        JsonArray found = (JsonArray) await(calc.get(EffortFormulas.DETECTED,
+                new JsonObject().put("person", me).put("period", "m:2026-10")));
+
+        List<String> added = found.stream().map(JsonObject.class::cast).filter(i -> "midsprint".equals(i.getString("kind")))
+                .map(i -> i.getString("ref")).filter(r -> r.startsWith("MS-")).sorted().toList();
+
+        assertEquals(List.of("MS-1", "MS-4"), added);
+    }
+
+    /** An issue outside any sprint, assigned to {@code assignee}. */
+    private static String looseIssue(String key, String assignee) throws Exception
+    {
+        return await(owner.queryOne("""
+                INSERT INTO issues (key, summary, issue_type, status, assignee_id, source, external_id)
+                VALUES ($1, $1, 'Task', 'In Progress', $2::uuid, 'test', $1)
+                RETURNING id""", Tuple.of(key, assignee))).getString("id");
     }
 
     // ------------------------------------------------------------------ unplanned without a started sprint

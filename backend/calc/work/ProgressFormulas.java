@@ -231,7 +231,7 @@ public final class ProgressFormulas implements FormulaModule
                     : ctx.get(EffortFormulas.EFFORT, ref.copy().put("period", sprint.getString("key")));
 
             Future<JsonArray> prs = sprint == null ? Future.succeededFuture(new JsonArray()) : WorkSql.rows(ctx, """
-                    SELECT title FROM pull_requests
+                    SELECT title FROM pull_requests_with_people
                     WHERE author_id = $1 AND status = 'Active' AND opened_at::date BETWEEN $2 AND $3""",
                     Tuple.of(person, LocalDate.parse(sprint.getString("from")), LocalDate.parse(sprint.getString("to"))));
 

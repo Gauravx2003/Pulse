@@ -245,7 +245,13 @@ public final class WorkViewFormulas implements FormulaModule
 
             Future<WorkloadFormulas.IntervalDays> intervals = days.compose(d -> WorkloadFormulas.intervalHours(ctx, person, from, workEnd, d));
 
-            return Future.all(days, logged, live, intervals).map(all ->
+            // the issues behind each past day (the heatmap breakdown reads the same lists)
+            LocalDate lastPast = ctx.today().minusDays(1).isBefore(workEnd) ? ctx.today().minusDays(1) : workEnd;
+
+            Future<JsonObject> dayIssues = lastPast.isBefore(from) ? Future.succeededFuture(new JsonObject())
+                    : days.compose(d -> WorkloadFormulas.dayIssues(ctx, person, from, lastPast, d));
+
+            return Future.all(List.of(days, logged, live, intervals, dayIssues)).map(all ->
             {
                 Map<String, Double> hours = new HashMap<>();
 
@@ -277,8 +283,9 @@ public final class WorkViewFormulas implements FormulaModule
                 return (Object) new JsonObject()
                         .put("sprint", sprint.getString("key"))
                         .put("focus", ctx.rules().getDouble("focus", 6.0))
-                        .put("days", WorkViews.dailyLoad(sprintDays, ctx.today(), hours, intervals.result().load(), metrics.getDouble("rem"),
-                                metrics.getInteger("cap"), days.result().person(), leave, visitDays(profile.getJsonArray("visits")), ctx.rules()));
+                        .put("days", WorkViews.withIssues(WorkViews.dailyLoad(sprintDays, ctx.today(), hours, intervals.result().load(),
+                                metrics.getDouble("rem"), metrics.getInteger("cap"), days.result().person(), leave,
+                                visitDays(profile.getJsonArray("visits")), ctx.rules()), dayIssues.result()));
             });
         });
     }
@@ -685,27 +692,7 @@ public final class WorkViewFormulas implements FormulaModule
 
         Future<PeriodCalendar> calendar = ctx.calendar();
 
-        // the issues behind each past day of the active sprint
-        Future<JsonObject> dayIssues = Future.all(calendar, days).compose(all ->
-        {
-            JsonObject sprint = calendar.result().activeSprint();
-
-            if (sprint == null)
-            {
-                return Future.succeededFuture(new JsonObject());
-            }
-
-            LocalDate from = LocalDate.parse(sprint.getString("from"));
-
-            LocalDate end = LocalDate.parse(sprint.getString("end"));
-
-            LocalDate lastPast = ctx.today().minusDays(1).isBefore(end) ? ctx.today().minusDays(1) : end;
-
-            return lastPast.isBefore(from) ? Future.succeededFuture(new JsonObject())
-                    : WorkloadFormulas.dayIssues(ctx, person, from, lastPast, days.result());
-        });
-
-        return Future.all(List.of(load, live, onboarding, joined, issues, dayIssues)).map(all ->
+        return Future.all(List.of(load, live, onboarding, joined, issues, days, calendar)).map(all ->
         {
             if (!(load.result() instanceof JsonObject daily) || daily.getJsonArray("days") == null)
             {
@@ -722,7 +709,7 @@ public final class WorkViewFormulas implements FormulaModule
 
             JsonArray cells = TeamViews.withDayBreakdown(
                     TeamViews.heatmapRow(daily.getJsonArray("days"), joinedOn, onPlan, util, ctx.rules()),
-                    daily.getJsonArray("days"), dayIssues.result(), ctx.rules());
+                    daily.getJsonArray("days"), WorkViews.issuesByDay(daily.getJsonArray("days")), ctx.rules());
 
             JsonObject forecast = null;
 

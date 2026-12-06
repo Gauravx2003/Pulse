@@ -93,9 +93,10 @@ class LiveIssuesTest
 
         ScriptCatalog full = ScriptCatalog.load(loader, ScriptCatalog.sourcesFor(ModuleRegistry.discover(loader).modules()));
 
-        // every Phase 1 migration (V3xx included) already applied, the Phase 2 ones (Vx90-Vx99) pulled together
+        // every Phase 1 migration (V3xx included) already applied, the Phase 2 ones (the live range Vx89-Vx99, as in
+        // BugsSupportMigrationTest: V389 build runs needs V190) pulled together
         List<SqlScript> phase1 = full.scripts(SqlScript.Kind.MIGRATION).stream()
-                .filter(s -> s.version() % 100 < 90)
+                .filter(s -> s.version() % 100 < 89)
                 .toList();
 
         try (TestDb db = TestDb.open())

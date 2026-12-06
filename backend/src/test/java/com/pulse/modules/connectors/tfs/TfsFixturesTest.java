@@ -94,7 +94,7 @@ class TfsFixturesTest
     }
 
     @Test
-    void everyRouteAsksForApiVersion60AndEveryFileIsServed()
+    void everyRouteAsksForThePinnedApiVersionAndEveryFileIsServed()
     {
         Set<String> served = new HashSet<>();
 
@@ -102,7 +102,9 @@ class TfsFixturesTest
         {
             JsonObject route = (JsonObject) o;
 
-            assertEquals("6.0", route.getJsonObject("query").getString("api-version"), route.getString("path"));
+            // 6.0, or 6.0-preview on the two preview-only resources
+            assertEquals(TfsConnector.apiVersion(route.getString("path")), route.getJsonObject("query").getString("api-version"),
+                    route.getString("path"));
             assertTrue(route.getString("path").startsWith("/DefaultCollection/"), route.getString("path"));
 
             served.add(route.getString("file"));
@@ -149,7 +151,8 @@ class TfsFixturesTest
         {
             t.getJsonArray("comments").forEach(c -> types.add(((JsonObject) c).getString("commentType")));
 
-            JsonObject kind = t.getJsonObject("properties", new JsonObject()).getJsonObject("CodeReviewThreadType");
+            // a human thread may carry "properties": null, as the real server sends it
+            JsonObject kind = t.getValue("properties") instanceof JsonObject p ? p.getJsonObject("CodeReviewThreadType") : null;
 
             if (kind != null)
             {

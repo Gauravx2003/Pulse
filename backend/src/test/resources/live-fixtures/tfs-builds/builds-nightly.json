@@ -1,0 +1,133 @@
+{
+  "count": 4,
+  "value": [
+    {
+      "id": 9401,
+      "buildNumber": "2026.9401",
+      "status": "completed",
+      "result": "succeeded",
+      "queueTime": "2026-11-29T20:30:00Z",
+      "startTime": "2026-11-29T20:30:00Z",
+      "finishTime": "2026-11-29T21:10:00Z",
+      "url": "{{baseUrl}}/DefaultCollection/PRJ/_apis/build/Builds/9401",
+      "uri": "vstfs:///Build/Build/9401",
+      "definition": {
+        "id": 12,
+        "name": "core-service-nightly"
+      },
+      "project": {
+        "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+        "name": "PRJ"
+      },
+      "sourceBranch": "refs/heads/master",
+      "sourceVersion": "5555555555555555555555555555555555555555",
+      "reason": "schedule",
+      "requestedFor": {
+        "displayName": "Project Collection Build Service",
+        "id": "b5b5b5b5-0000-4000-8000-00000000000b",
+        "uniqueName": "EXAMPLE\\build.service"
+      },
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "type": "TfsGit",
+        "name": "core-service"
+      }
+    },
+    {
+      "id": 9403,
+      "buildNumber": "2026.9403",
+      "status": "completed",
+      "result": "failed",
+      "queueTime": "2026-11-30T06:00:00Z",
+      "startTime": "2026-11-30T06:00:00Z",
+      "finishTime": "2026-11-30T06:20:00Z",
+      "url": "{{baseUrl}}/DefaultCollection/PRJ/_apis/build/Builds/9403",
+      "uri": "vstfs:///Build/Build/9403",
+      "definition": {
+        "id": 12,
+        "name": "core-service-nightly"
+      },
+      "project": {
+        "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+        "name": "PRJ"
+      },
+      "sourceBranch": "refs/heads/master",
+      "sourceVersion": "5555555555555555555555555555555555555555",
+      "reason": "manual",
+      "requestedFor": {
+        "displayName": "Person A",
+        "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+        "uniqueName": "EXAMPLE\\person.a"
+      },
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "type": "TfsGit",
+        "name": "core-service"
+      }
+    },
+    {
+      "id": 9404,
+      "buildNumber": "2026.9404",
+      "status": "completed",
+      "result": "failed",
+      "queueTime": "2026-11-30T19:30:00Z",
+      "startTime": "2026-11-30T19:30:00Z",
+      "finishTime": "2026-11-30T20:00:00Z",
+      "url": "{{baseUrl}}/DefaultCollection/PRJ/_apis/build/Builds/9404",
+      "uri": "vstfs:///Build/Build/9404",
+      "definition": {
+        "id": 12,
+        "name": "core-service-nightly"
+      },
+      "project": {
+        "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+        "name": "PRJ"
+      },
+      "sourceBranch": "refs/heads/feature/ABC-404-tiles",
+      "sourceVersion": "6666666666666666666666666666666666666666",
+      "reason": "schedule",
+      "requestedFor": {
+        "displayName": "Project Collection Build Service",
+        "id": "b5b5b5b5-0000-4000-8000-00000000000b",
+        "uniqueName": "EXAMPLE\\build.service"
+      },
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "type": "TfsGit",
+        "name": "core-service"
+      }
+    },
+    {
+      "id": 9402,
+      "buildNumber": "2026.9402",
+      "status": "completed",
+      "result": "failed",
+      "queueTime": "2026-11-30T20:30:00Z",
+      "startTime": "2026-11-30T20:30:00Z",
+      "finishTime": "2026-11-30T21:15:00Z",
+      "url": "{{baseUrl}}/DefaultCollection/PRJ/_apis/build/Builds/9402",
+      "uri": "vstfs:///Build/Build/9402",
+      "definition": {
+        "id": 12,
+        "name": "core-service-nightly"
+      },
+      "project": {
+        "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+        "name": "PRJ"
+      },
+      "sourceBranch": "refs/heads/master",
+      "sourceVersion": "5555555555555555555555555555555555555555",
+      "reason": "schedule",
+      "requestedFor": {
+        "displayName": "Project Collection Build Service",
+        "id": "b5b5b5b5-0000-4000-8000-00000000000b",
+        "uniqueName": "EXAMPLE\\build.service"
+      },
+      "repository": {
+        "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+        "type": "TfsGit",
+        "name": "core-service"
+      }
+    }
+  ]
+}

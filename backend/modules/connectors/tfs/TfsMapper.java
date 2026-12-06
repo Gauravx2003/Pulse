@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
  *   <li>TFS {@code active | completed | abandoned} map onto Active, Completed and Abandoned; {@code isDraft}
  *       becomes {@code is_draft}.</li>
  *   <li>The work item is the first Jira key in the title, then the description, then the source branch.</li>
- *   <li>{@code build_state} comes from the {@code Build} policy evaluations only.</li>
+ *   <li>{@code build_state} comes from the {@code Build} policy evaluations only, blocking ones first; each
+ *       evaluation that names a build also gives a {@code build_runs} record.</li>
  *   <li>{@code description_headings} are the description's markdown headings, trimmed and lower-cased.</li>
  *   <li>Reviewers become {@code pr_reviews} (group reviewers dropped), human thread comments {@code pr_comments};
  *       system threads only give {@code reviewed_at} and {@code first_review_hours}.</li>
@@ -218,55 +219,226 @@ final class TfsMapper
     }
 
     /**
-     * The PR's build state from its policy evaluations, {@code Build} policies only:
+     * The PR's build state from its deciding {@code Build} policy evaluations ({@link #decidingEvaluations}):
      * <ul>
      *   <li>none (no build policy on the target branch, or none that applies) → {@code na}</li>
      *   <li>any {@code rejected} → {@code failed}</li>
      *   <li>all {@code approved} → {@code passed}</li>
      *   <li>otherwise ({@code queued}, {@code running}, {@code broken}) → {@code pending}</li>
      * </ul>
-     * An evaluation whose status is {@code notApplicable} (the policy's path filter skipped this PR) or whose
-     * policy is disabled or deleted counts as no evaluation.
+     * A completed PR whose deciding build never finished keeps {@code pending}: its build can no longer finish, and
+     * calc reads {@code pending} on a Completed PR as {@code not_run} ("Not run before merge", change
+     * tfs-build-attribution-and-pr-cleanup design.md decisions 1 and 4).
      */
     static String buildState(JsonArray evaluations)
     {
-        int count = 0;
+        List<JsonObject> deciding = decidingEvaluations(evaluations);
+
+        if (deciding.isEmpty())
+        {
+            return BUILD_NA;
+        }
 
         boolean allApproved = true;
+
+        for (JsonObject evaluation : deciding)
+        {
+            String status = evaluation.getString("status", "").toLowerCase(Locale.ROOT);
+
+            if ("rejected".equals(status))
+            {
+                return BUILD_FAILED;
+            }
+
+            allApproved &= "approved".equals(status);
+        }
+
+        return allApproved ? BUILD_PASSED : BUILD_PENDING;
+    }
+
+    /**
+     * The evaluations that decide the PR's build check: those of blocking {@code Build} policies, or, when the PR has
+     * none, those of optional ones. An evaluation whose status is {@code notApplicable} (the policy's path filter
+     * skipped this PR) or whose policy is disabled or deleted counts as no evaluation.
+     */
+    static List<JsonObject> decidingEvaluations(JsonArray evaluations)
+    {
+        List<JsonObject> blocking = new ArrayList<>();
+
+        List<JsonObject> optional = new ArrayList<>();
 
         if (evaluations != null)
         {
             for (Object o : evaluations)
             {
-                if (!(o instanceof JsonObject evaluation) || !isBuildEvaluation(evaluation))
+                if (!(o instanceof JsonObject evaluation) || !isBuildEvaluation(evaluation)
+                        || "notapplicable".equalsIgnoreCase(evaluation.getString("status", "")))
                 {
                     continue;
                 }
 
-                String status = evaluation.getString("status", "").toLowerCase(Locale.ROOT);
-
-                if ("notapplicable".equals(status))
-                {
-                    continue;
-                }
-
-                if ("rejected".equals(status))
-                {
-                    return BUILD_FAILED;
-                }
-
-                count++;
-
-                allApproved &= "approved".equals(status);
+                (isBlocking(evaluation) ? blocking : optional).add(evaluation);
             }
         }
 
-        if (count == 0)
+        return blocking.isEmpty() ? optional : blocking;
+    }
+
+    /** True when the evaluation's policy blocks completion; a policy without the flag counts as blocking. */
+    static boolean isBlocking(JsonObject evaluation)
+    {
+        return evaluation.getJsonObject("configuration", new JsonObject()).getBoolean("isBlocking", true);
+    }
+
+    // ------------------------------------------------------------------ build runs
+
+    /** {@code build_runs.evaluation_status} values, by lower-cased TFS policy evaluation status. */
+    private static final Map<String, String> EVALUATION_STATUS = Map.of(
+            "queued", "queued",
+            "running", "running",
+            "approved", "approved",
+            "rejected", "rejected",
+            "notapplicable", "notApplicable",
+            "broken", "broken");
+
+    /** The {@code external_id} of a build: {@code tfs|{buildId}}. */
+    static String buildExternalId(long buildId)
+    {
+        return TfsConnector.TOOL + "|" + buildId;
+    }
+
+    /**
+     * The {@code build_runs} records of a PR's builds, one per enabled {@code Build} policy evaluation that names a
+     * build, from the evaluation alone (change tfs-build-attribution-and-pr-cleanup design.md decisions 1 and 2):
+     * build id, definition, start time, whether the policy is blocking, the evaluation's status, whether it is
+     * stale (expired, or the build is not current), the output preview and the PR it belongs to.
+     *
+     * <p>The build's result, branch, commit, requester, category and detail come from reading the build itself, so
+     * they are not written here, and an ingest of these records never clears them. The preview and start time are
+     * written only when the evaluation carries them, so a later evaluation without them keeps the stored ones.
+     * A build named by two evaluations is written once, as blocking when either policy blocks.
+     *
+     * @param pr          the PR detail (its repository and id link the build to the PR)
+     * @param evaluations the {@code value} of {@code GET _apis/policy/evaluations} for this PR, or null
+     * @param collection  the normalized collection URL, the base of the build's link
+     */
+    static JsonArray buildRuns(JsonObject pr, JsonArray evaluations, String collection)
+    {
+        Map<String, JsonObject> byBuild = new LinkedHashMap<>();
+
+        String prExternalId = prExternalId(pr);
+
+        if (prExternalId == null || evaluations == null)
         {
-            return BUILD_NA;
+            return new JsonArray();
         }
 
-        return allApproved ? BUILD_PASSED : BUILD_PENDING;
+        JsonObject repository = pr.getJsonObject("repository", new JsonObject());
+
+        String project = repository.getJsonObject("project", new JsonObject()).getString("name");
+
+        for (Object o : evaluations)
+        {
+            if (!(o instanceof JsonObject evaluation) || !isBuildEvaluation(evaluation))
+            {
+                continue;
+            }
+
+            JsonObject context = evaluation.getJsonObject("context", new JsonObject());
+
+            Long buildId = number(context.getValue("buildId"));
+
+            String definitionId = definitionId(evaluation);
+
+            if (buildId == null || definitionId == null)
+            {
+                continue;
+            }
+
+            String externalId = buildExternalId(buildId);
+
+            JsonObject existing = byBuild.get(externalId);
+
+            if (existing != null)
+            {
+                existing.put("policy_blocking", existing.getBoolean("policy_blocking") || isBlocking(evaluation));
+
+                continue;
+            }
+
+            JsonObject row = new JsonObject()
+                    .put("external_id", externalId)
+                    .put("definition_id", definitionId)
+                    .put("definition_name", context.getString("buildDefinitionName"))
+                    .put("reason", "pullRequest")
+                    .put("repository_id", repository.getString("id"))
+                    .put("pull_request_id", ref("pull_requests", prExternalId))
+                    .put("policy_blocking", isBlocking(evaluation))
+                    .put("evaluation_status",
+                            EVALUATION_STATUS.get(evaluation.getString("status", "").toLowerCase(Locale.ROOT)))
+                    .put("evaluation_stale", context.getBoolean("isExpired", false)
+                            || context.getBoolean("buildIsNotCurrent", false))
+                    .put("url", buildUrl(collection, project, buildId));
+
+            String started = iso(context.getString("buildStartedUtc"));
+
+            if (started != null)
+            {
+                row.put("started_at", started);
+            }
+
+            if (context.getValue("buildOutputPreview") instanceof JsonObject preview)
+            {
+                row.put("preview", preview);
+            }
+
+            byBuild.put(externalId, row);
+        }
+
+        return new JsonArray(new ArrayList<>(byBuild.values()));
+    }
+
+    /** The evaluation's build definition id: its context's, else its policy settings'. Null when neither has one. */
+    private static String definitionId(JsonObject evaluation)
+    {
+        Object id = evaluation.getJsonObject("context", new JsonObject()).getValue("buildDefinitionId");
+
+        if (id == null)
+        {
+            id = evaluation.getJsonObject("configuration", new JsonObject())
+                    .getJsonObject("settings", new JsonObject()).getValue("buildDefinitionId");
+        }
+
+        return id == null ? null : String.valueOf(id);
+    }
+
+    private static Long number(Object value)
+    {
+        if (value instanceof Number n)
+        {
+            return n.longValue();
+        }
+
+        if (value instanceof String s && s.matches("\\d+"))
+        {
+            return Long.parseLong(s);
+        }
+
+        return null;
+    }
+
+    /**
+     * The build's page in TFS: {@code {collection}/{project}/_build/results?buildId={id}}, built from the configured
+     * collection URL. Null when the collection or project is unknown.
+     */
+    static String buildUrl(String collection, String project, long buildId)
+    {
+        if (collection == null || project == null)
+        {
+            return null;
+        }
+
+        return collection + "/" + segment(project) + "/_build/results?buildId=" + buildId;
     }
 
     /** True for an enabled, not deleted {@code Build} policy's evaluation, by type id or display name. */

@@ -5,6 +5,7 @@ import com.pulse.platform.http.ApiException;
 import com.pulse.platform.secrets.SecretBox;
 import com.pulse.platform.secrets.SecretKeyException;
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
 import java.util.Objects;
@@ -49,6 +50,15 @@ public final class ConnectionStore
      */
     public Future<JsonObject> save(String tool, JsonObject config, String secret, String expiresAt)
     {
+        return save(tool, config, secret, expiresAt, new JsonArray());
+    }
+
+    /**
+     * As above, recording {@code testWarnings}: the connector's warnings of the passing test these values were
+     * saved with ({@code [{code, message}]}, V198), shown again in {@link #view} as {@code testWarnings}.
+     */
+    public Future<JsonObject> save(String tool, JsonObject config, String secret, String expiresAt, JsonArray testWarnings)
+    {
         if (!connectors.has(tool))
         {
             return Future.failedFuture(ApiException.unprocessable("connector_not_live",
@@ -62,7 +72,8 @@ public final class ConnectionStore
         }
 
         return box.seal(tool, secret)
-                .compose(sealed -> repo.save(tool, config == null ? new JsonObject() : config, sealed, expiresAt))
+                .compose(sealed -> repo.save(tool, config == null ? new JsonObject() : config, sealed, expiresAt,
+                        testWarnings))
                 .compose(v -> view(tool));
     }
 

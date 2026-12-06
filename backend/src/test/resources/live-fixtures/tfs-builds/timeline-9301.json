@@ -1,0 +1,62 @@
+{
+  "records": [
+    {
+      "id": "s1",
+      "parentId": null,
+      "type": "Stage",
+      "name": "Build",
+      "state": "completed",
+      "result": "failed",
+      "issues": []
+    },
+    {
+      "id": "j1",
+      "parentId": "s1",
+      "type": "Job",
+      "name": "Build job",
+      "state": "completed",
+      "result": "failed",
+      "issues": []
+    },
+    {
+      "id": "t1",
+      "parentId": "j1",
+      "type": "Task",
+      "name": "Checkout",
+      "state": "completed",
+      "result": "succeeded",
+      "issues": []
+    },
+    {
+      "id": "t2",
+      "parentId": "j1",
+      "type": "Task",
+      "name": "Publish Test Results",
+      "state": "completed",
+      "result": "failed",
+      "issues": [
+        {
+          "type": "error",
+          "category": "General",
+          "message": "There are one or more test failures detected in result files. Detailed summary of published test results can be viewed in the Tests tab."
+        },
+        {
+          "type": "warning",
+          "category": "General",
+          "message": "No coverage file found"
+        }
+      ]
+    },
+    {
+      "id": "p1",
+      "parentId": "s1",
+      "type": "Phase",
+      "name": "Build job",
+      "state": "completed",
+      "result": "failed",
+      "issues": []
+    }
+  ],
+  "id": "tl",
+  "changeId": 9
+}

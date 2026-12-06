@@ -25,6 +25,9 @@ import java.util.UUID;
  *
  * <p>Rows are read through the {@code *_with_people} views (V399, change tfs-live-connector): a seed row keeps its
  * person columns, a live TFS row resolves its account ids to people through {@code external_accounts}.
+ *
+ * <p>Each row carries {@code workItemLabels}: the distinct Jira labels of the issues whose key is the PR's
+ * {@code work_item_key} (change culture-data-coverage, task 2.1), read by the PR keyword classes.
  */
 public final class PrFormulas implements FormulaModule
 {
@@ -53,13 +56,16 @@ public final class PrFormulas implements FormulaModule
     private static final String PR_ROW = """
             SELECT p.id, p.number, p.tool, p.repo, p.url, p.author_id AS "authorId", a.name AS "authorName", p.title,
                    p.suggested_title AS "suggestedTitle",
-                   p.work_item_key AS "workItemKey", p.status,
+                   p.work_item_key AS "workItemKey", p.source_branch AS "sourceBranch", p.status,
                    to_char(p.opened_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "openedAt",
                    to_char(p.merged_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "mergedAt",
                    p.lines_changed AS "linesChanged", p.files_changed AS "filesChanged", p.has_summary AS "hasSummary", p.has_testing AS "hasTesting",
                    p.has_risk AS "hasRisk", p.build_passed AS "buildPassed", p.first_review_hours AS "firstReviewHours",
                    p.build_state AS "buildState", p.is_draft AS "isDraft", p.size_approximate AS "sizeApproximate",
                    to_json(p.description_headings) AS "descriptionHeadings",
+                   coalesce((SELECT json_agg(DISTINCT l.label ORDER BY l.label)
+                             FROM issues i CROSS JOIN LATERAL unnest(i.labels) AS l(label)
+                             WHERE i.key = p.work_item_key), '[]'::json) AS "workItemLabels",
                    extract(epoch FROM p.opened_at)::bigint AS "openedEpoch",
                    coalesce((SELECT json_agg(json_build_object(
                                  'reviewerId', r.reviewer_id, 'vote', r.vote,
@@ -295,6 +301,7 @@ public final class PrFormulas implements FormulaModule
                             .put("buildState", pr.getString("buildState"))
                             .put("firstReviewHours", pr.getValue("firstReviewHours"))
                             .put("workItemKey", pr.getString("workItemKey"))
+                            .put("workItemLabels", pr.getJsonArray("workItemLabels"))
                             .put("url", pr.getString("url")))
                     .put("suggestedTitle", PrViews.titleRewrite(pr.getString("title"), pr.getString("workItemKey"),
                             pr.getString("suggestedTitle"), rules));

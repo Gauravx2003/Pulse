@@ -365,6 +365,30 @@ class DisciplineTest
         assertEquals(3.0, Discipline.score(null, null).getDouble("score"));
     }
 
+    /**
+     * Change culture-data-coverage, design.md decision 4: rule i counts {@code unexcusedOther}, so 6 unexcused End Time
+     * pushes alone cost nothing under it; rule c reflects them.
+     */
+    @Test
+    void pushesAloneGiveNoRuleIAdjustment()
+    {
+        JsonObject in = withJira(6);
+
+        in.getJsonObject("jira").put("unexcusedOther", 0);
+
+        in.put("replan", new JsonArray().add(3).add(3));
+
+        JsonObject m = Discipline.metrics(in, hygieneRules(true));
+
+        assertEquals(0, ruleI(m).size(), m.encode());
+        assertEquals(50, m.getInteger("replan"));
+
+        // 4 other unexcused violations still cost 0.25
+        in.getJsonObject("jira").put("unexcusedOther", 4);
+
+        assertEquals(-0.25, ruleI(Discipline.metrics(in, hygieneRules(true))).getJsonObject(0).getDouble("points"));
+    }
+
     @Test
     void ruleIKeepsTheOneBelowBaseCap()
     {

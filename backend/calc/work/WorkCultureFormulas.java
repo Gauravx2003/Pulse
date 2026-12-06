@@ -2,6 +2,7 @@ package com.pulse.calc.work;
 
 import com.pulse.calc.core.CalcContext;
 import com.pulse.calc.core.CalcService;
+import com.pulse.calc.core.CultureParameters;
 import com.pulse.calc.core.Formula;
 import com.pulse.calc.core.FormulaModule;
 import com.pulse.calc.core.PeriodCalendar;
@@ -28,7 +29,8 @@ import static com.pulse.calc.work.WorkloadFormulas.uuid;
  * <ul>
  *   <li>Last 3 finished sprints: {@code commitment_met} (average commitment %, {@code work.sprintMetrics}),
  *       {@code issues_carried_over} (per sprint), {@code median_cycle_time} (start to the first move into QA or to
- *       resolution) and {@code logged_vs_estimate} (with work-interval hours, {@code work.sprintCultureFacts}),
+ *       resolution) and {@code logged_vs_estimate} (with work-interval hours, {@code work.sprintCultureFacts}; without
+ *       estimates, the share finished by the first End Time (Dev), {@code basis: "endTime"}),
  *       {@code scope_estimate_churn} (own live issues whose estimate, story points, due date or End Time (Dev)
  *       changed after the sprint started).</li>
  *   <li>Last 6 finished sprints: {@code delivery_overloaded_sprints}.</li>
@@ -42,13 +44,18 @@ import static com.pulse.calc.work.WorkloadFormulas.uuid;
  *       quarter, {@code clean_pr_builds}, {@code refactor_perf_prs}, {@code automation_prs} (with confirmed untracked
  *       items) and {@code tests_templates_ci} (with done issues labelled template or automation).</li>
  *   <li>The active sprint ({@code work.liveSprint}): {@code stale_share}, issues in QA or Waiting left out.</li>
- *   <li>Done extra-mile items of the quarter: {@code mid_sprint_work_absorbed} (mid-sprint and takeovers) and
+ *   <li>Done extra-mile items of the quarter, pending or confirmed (never rejected): {@code mid_sprint_work_absorbed} (mid-sprint and takeovers) and
  *       {@code helped_others} (help and takeovers); {@code mood_heavy_weeks} from the weekly pulse.</li>
  * </ul>
  *
  * <p>A parameter with no data reads as missing ({@code raw} null). While no pull request is stored at all, every TFS
  * parameter is missing with {@code note: "source"} ("Source not connected"); so are the bug parameters while no bug is
  * stored. A count of 0 stays 0, which the no-opportunity parameters show as "0 — no opportunity".
+ *
+ * <p>Too little data for a fair score (change culture-data-coverage): {@code review_comments_standard} is missing with
+ * {@code note: "sample"} under {@value #CULTURE_MIN_COMMENTS} comments written in the month, and
+ * {@code others_bugs_fixed_proactively} with {@code note: "pool"} while fewer than {@value #CULTURE_MIN_UNASSIGNED_BUGS}
+ * Jira bugs (Bug, Defect) were moved from unassigned in the quarter, across the project ("Not enough data").
  */
 public final class WorkCultureFormulas implements FormulaModule
 {
@@ -56,6 +63,21 @@ public final class WorkCultureFormulas implements FormulaModule
 
     /** The note of a parameter whose source holds no data at all ("Source not connected"). */
     public static final String SOURCE = "source";
+
+    /** The note of a parameter under its minimum sample ("Not enough data"): fewer review comments written. */
+    public static final String SAMPLE = "sample";
+
+    /** The note of a parameter whose project-wide pool is too small ("Not enough data"): few unassigned bugs. */
+    public static final String POOL = "pool";
+
+    /**
+     * Review comments written in the month below which "Review comment quality" is not applicable (change
+     * culture-data-coverage, design.md decision 6); independent of {@code prMinSample}, which governs the PR screens.
+     */
+    public static final int CULTURE_MIN_COMMENTS = 5;
+
+    /** Bugs unassigned in the quarter, across the project, below which "Self-picked bug fixes" is not applicable. */
+    public static final int CULTURE_MIN_UNASSIGNED_BUGS = 5;
 
     /** The keys this port returns (design.md §2, Track 2). */
     public static final List<String> KEYS = List.of("commitment_met", "issues_carried_over", "clean_pr_builds",
@@ -111,12 +133,16 @@ public final class WorkCultureFormulas implements FormulaModule
                         SELECT unnest(components) AS area FROM issues_with_assignee
                         WHERE assignee_id = $1 AND status = 'Done' AND resolved_on BETWEEN $4 AND $3
                         UNION
-                        SELECT repo FROM pull_requests
+                        SELECT repo FROM pull_requests_with_people
                         WHERE author_id = $1 AND status = 'Completed'
                           AND (merged_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $4 AND $3) a) AS areas,
                    EXISTS (SELECT 1 FROM issues WHERE cardinality(components) > 0) AS "anyComponents",
                    EXISTS (SELECT 1 FROM pull_requests) AS prs,
                    EXISTS (SELECT 1 FROM bugs) AS bugs,
+                   (SELECT count(DISTINCT e.issue_id) FROM issue_events e JOIN issues i ON i.id = e.issue_id
+                    WHERE e.kind = 'assignee_change' AND coalesce(e.from_value, '') = ''
+                      AND lower(i.issue_type) IN ('bug', 'defect')
+                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3) AS "unassignedBugs",
                    (SELECT count(*) FROM extra_items WHERE person_id = $1 AND kind = 'untracked' AND state = 'confirmed'
                       AND occurred_on BETWEEN $2 AND $3) AS untracked""".replace("{poc}", JiraCulture.POC_LABEL).replace("{template}", JiraCulture.TEMPLATE_LABEL);
 
@@ -226,7 +252,7 @@ public final class WorkCultureFormulas implements FormulaModule
             Future<Object> kudos = ctx.optional("people.kudosReceived", ref.copy().put("period", quarter.getString("key")));
 
             Future<JsonArray> extra = WorkSql.rows(ctx, "SELECT kind FROM extra_items WHERE person_id = $1 AND is_done "
-                    + "AND occurred_on BETWEEN $2 AND $3", Tuple.of(person, from, to));
+                    + "AND state <> 'rejected' AND occurred_on BETWEEN $2 AND $3", Tuple.of(person, from, to));
 
             Future<JsonObject> counts = WorkSql.row(ctx, JIRA_COUNTS, Tuple.of(person, from, lastDay, sixMonths,
                     JiraCulture.SPIKE_TYPES.toArray(String[]::new), JiraCulture.RISK_LABEL));
@@ -277,7 +303,7 @@ public final class WorkCultureFormulas implements FormulaModule
 
                 inputs.put("scope_estimate_churn", raw(total == 0 ? null : Math.round(ch.getInteger("churned", 0) * 100.0 / total)));
 
-                bugInputs(inputs, c.getBoolean("bugs", false) ? (JsonObject) bugs.result() : null);
+                bugInputs(inputs, c.getBoolean("bugs", false) ? (JsonObject) bugs.result() : null, c.getInteger("unassignedBugs", 0));
 
                 boolean anyPrs = c.getBoolean("prs", false);
 
@@ -343,9 +369,7 @@ public final class WorkCultureFormulas implements FormulaModule
 
         inputs.put("median_cycle_time", raw(cycles.isEmpty() ? null : SprintMetrics.median(cycles)));
 
-        List<Double> estimates = numbers(facts, "est");
-
-        inputs.put("logged_vs_estimate", raw(estimates.isEmpty() ? null : Math.round(average(estimates))));
+        inputs.put("logged_vs_estimate", effortPredictability(facts));
 
         List<Double> overloaded = new ArrayList<>();
 
@@ -365,10 +389,43 @@ public final class WorkCultureFormulas implements FormulaModule
     }
 
     /**
-     * The bug parameters from {@code work.bugStats} (the quarter's fixes and tickets); all missing with note
-     * "source" when {@code q} is null (no bug data at all).
+     * "Effort predictability" over the last 3 finished sprints' facts: the average hours ÷ estimate % of the sprints
+     * with an estimate; with no estimate at all, the share of done issues finished on or before their first End Time
+     * (Dev), with {@code basis: "endTime"} (change culture-data-coverage, design.md decision 5). Missing when neither
+     * exists.
      */
-    static void bugInputs(JsonObject inputs, JsonObject q)
+    static JsonObject effortPredictability(List<JsonObject> facts)
+    {
+        List<Double> estimates = numbers(facts, "est");
+
+        if (!estimates.isEmpty())
+        {
+            return raw(Math.round(average(estimates)));
+        }
+
+        int onTime = 0;
+
+        int of = 0;
+
+        for (JsonObject f : facts)
+        {
+            JsonObject endTime = f.getJsonObject("endTime", new JsonObject());
+
+            onTime += endTime.getInteger("onTime", 0);
+
+            of += endTime.getInteger("of", 0);
+        }
+
+        return raw(of == 0 ? null : Math.round(onTime * 100.0 / of)).put("basis", CultureParameters.BASIS_END_TIME);
+    }
+
+    /**
+     * The bug parameters from {@code work.bugStats} (the quarter's fixes and tickets); all missing with note
+     * "source" when {@code q} is null (no bug data at all). Self-picked fixes are missing with note "pool" while
+     * {@code unassigned} (bugs moved from unassigned in the quarter, project-wide) is under
+     * {@value #CULTURE_MIN_UNASSIGNED_BUGS}.
+     */
+    static void bugInputs(JsonObject inputs, JsonObject q, int unassigned)
     {
         if (q == null)
         {
@@ -386,7 +443,9 @@ public final class WorkCultureFormulas implements FormulaModule
 
         inputs.put("bugs_fixed_without_reopening", raw(fixed == 0 ? null : Math.round(clean * 100.0 / fixed)).put("of", fixed));
 
-        inputs.put("others_bugs_fixed_proactively", raw(q.getInteger("selfPicked")));
+        inputs.put("others_bugs_fixed_proactively", unassigned < CULTURE_MIN_UNASSIGNED_BUGS
+                ? raw(null).put("note", POOL)
+                : raw(q.getInteger("selfPicked")));
 
         inputs.put("support_tickets_resolved", raw(q.getInteger("supResolvedQ", 0)));
     }
@@ -395,7 +454,9 @@ public final class WorkCultureFormulas implements FormulaModule
      * The TFS parameters from {@code work.prStats} of the month ({@code month}) and of the quarter ({@code quarter});
      * the six pull-request-only ones are missing with note "source" when both are null (no pull requests at all).
      * Automation PRs add the quarter's confirmed untracked items, and templates and tests add the done issues labelled
-     * template or automation, so both still count from Jira alone.
+     * template or automation, so both still count from Jira alone. Review comment quality is the month's comments to
+     * the standard ({@code std}) ÷ comments written ({@code cm}), missing with note "sample" under
+     * {@value #CULTURE_MIN_COMMENTS} comments, whatever {@code prMinSample} says.
      */
     static void prInputs(JsonObject inputs, JsonObject month, JsonObject quarter, int untracked, int templates)
     {
@@ -419,7 +480,11 @@ public final class WorkCultureFormulas implements FormulaModule
 
         inputs.put("pr_reviews_given", raw(month.getJsonArray("rv", new JsonArray()).size()));
 
-        inputs.put("review_comments_standard", raw(month.getValue("stdPct")));
+        int written = month.getJsonArray("cm", new JsonArray()).size();
+
+        inputs.put("review_comments_standard", written < CULTURE_MIN_COMMENTS
+                ? raw(null).put("note", SAMPLE)
+                : raw(Math.round(month.getInteger("std", 0) * 100.0 / written)));
 
         inputs.put("pr_review_turnaround_hours", raw(month.getValue("turnaround")));
 

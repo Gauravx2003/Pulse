@@ -1,0 +1,18 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "id": 7001,
+      "name": "VSTest Test Run release any cpu",
+      "build": {
+        "id": "9102"
+      },
+      "state": "Completed",
+      "totalTests": 8,
+      "passedTests": 8,
+      "incompleteTests": 0,
+      "notApplicableTests": 0,
+      "unanalyzedTests": 0
+    }
+  ]
+}

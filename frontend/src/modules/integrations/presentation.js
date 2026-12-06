@@ -47,6 +47,46 @@ export function triggerLabel(trigger) {
   return TRIGGER_LABELS[trigger] ?? TRIGGER_LABELS.manual;
 }
 
+/**
+ * Failure codes that read better as words, on a failed test and a "Sync failed · code" tile (change
+ * tfs-live-connector 8.1). Any other code is shown as it is.
+ */
+export const FAILURE_LABELS = {
+  tls_untrusted: 'Certificate not trusted',
+};
+
+/** Where to read how to fix a failure code; only codes with a runbook section are listed. */
+export const FAILURE_RUNBOOKS = {
+  tls_untrusted: 'docs/live-connectors.md → “TFS: trusting the server certificate”',
+};
+
+export function failureLabel(code) {
+  return FAILURE_LABELS[code] ?? (code == null ? '' : String(code));
+}
+
+export function failureRunbook(code) {
+  return FAILURE_RUNBOOKS[code] ?? '';
+}
+
+/** The failure code of a tile's "Sync failed · code" status, or '' for any other state. */
+export function tileFailureCode(tile) {
+  if (tile?.state !== 'sync_failed') {
+    return '';
+  }
+
+  const status = String(tile.status ?? '');
+  const at = status.indexOf(' · ');
+
+  return at < 0 ? '' : status.slice(at + 3).trim();
+}
+
+/** A tile's status text, with a known failure code replaced by its words. */
+export function tileStatusText(tile) {
+  const code = tileFailureCode(tile);
+
+  return code && FAILURE_LABELS[code] ? `Sync failed · ${FAILURE_LABELS[code]}` : (tile?.status ?? '');
+}
+
 /** Jira boards offered by the board picker (reference 11.3). */
 export const JIRA_BOARDS = ['PLAT', 'NET', 'UI'];
 

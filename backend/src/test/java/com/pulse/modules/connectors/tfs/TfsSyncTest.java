@@ -134,12 +134,13 @@ class TfsSyncTest
 
         assertTrue(result.getInteger("accounts") > 0);
 
-        // every call carries the pinned API version and is a GET
+        // every call carries the pinned API version (6.0-preview on the preview-only resources) and is a GET
         mock.requests().forEach(r ->
         {
             assertEquals("GET", r.getString("method"), r.encode());
 
-            assertEquals("6.0", r.getJsonObject("query").getString("api-version"), r.getString("path"));
+            assertEquals(TfsConnector.apiVersion(r.getString("path")), r.getJsonObject("query").getString("api-version"),
+                    r.getString("path"));
         });
     }
 
@@ -217,6 +218,18 @@ class TfsSyncTest
         assertEquals(TODAY.minusSeconds(30L * 86_400), plain.from(null));
 
         assertEquals(Instant.parse("2026-11-28T00:00:00Z"), plain.from("2026-11-28T00:00:00Z"), "a cursor wins");
+    }
+
+    /** Change culture-data-coverage task 1.2: with no cursor and no backfill, PRs are read from 90 days back. */
+    @Test
+    void theDefaultFullReadCoversAQuarter() throws Exception
+    {
+        assertEquals(90, TfsConnector.FULL_READ_DAYS);
+
+        TfsReader reader = new TfsReader(context(new JsonObject()), vertx, 0, Clock.fixed(TODAY, ZoneOffset.UTC),
+                TfsConnector.FULL_READ_DAYS);
+
+        assertEquals(TODAY.minusSeconds(90L * 86_400), reader.from(null));
     }
 
     @Test

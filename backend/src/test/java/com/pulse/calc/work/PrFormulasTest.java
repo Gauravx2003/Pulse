@@ -14,6 +14,7 @@ import com.pulse.testsupport.Oracle;
 import com.pulse.testsupport.PrototypeRules;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import io.vertx.sqlclient.Tuple;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -196,6 +197,46 @@ class PrFormulasTest
         assertTrue(kinds > 0, "merged PRs with a title type");
 
         assertTrue(repos > 0, "repositories of merged PRs");
+    }
+
+    /**
+     * Change culture-data-coverage, task 2.1: a PR row carries the distinct labels of the Jira issues its work item key
+     * names (one key held by two sources is merged), and none when no issue has that key. The fixture PR is removed
+     * again so the prototype comparisons keep their 177 PRs.
+     */
+    @Test
+    void aPrCarriesTheLabelsOfItsLinkedIssue() throws Exception
+    {
+        await(owner.execute("""
+                INSERT INTO issues (key, summary, status, labels, source, external_id) VALUES
+                    ('PROJ-1', 'Fixture', 'Done', '{Automation-Testing,backend}', 'jira', 'label-1'),
+                    ('PROJ-1', 'Fixture', 'Done', '{backend,template}', 'test', 'label-1')""", Tuple.tuple()));
+
+        await(owner.execute("""
+                INSERT INTO pull_requests (number, tool, repo, title, work_item_key, status, opened_at, lines_changed,
+                                           source, external_id) VALUES
+                    ('!9001', 'TFS', 'Core', 'Linked', 'PROJ-1', 'Completed', '2026-09-01T10:00:00+05:30', 10, 'test', 'label-pr-1'),
+                    ('!9002', 'TFS', 'Core', 'Unlinked', 'PROJ-2', 'Completed', '2026-09-01T10:00:00+05:30', 10, 'test', 'label-pr-2')""", Tuple.tuple()));
+
+        try
+        {
+            JsonObject linked = (JsonObject) await(calc.get(PrFormulas.DETAIL, new JsonObject().put("pr",
+                    await(owner.queryOne("SELECT id FROM pull_requests WHERE external_id = 'label-pr-1'")).getString("id"))));
+
+            assertEquals(new JsonArray().add("Automation-Testing").add("backend").add("template"),
+                    linked.getJsonObject("pr").getJsonArray("workItemLabels"));
+
+            JsonObject unlinked = (JsonObject) await(calc.get(PrFormulas.DETAIL, new JsonObject().put("pr",
+                    await(owner.queryOne("SELECT id FROM pull_requests WHERE external_id = 'label-pr-2'")).getString("id"))));
+
+            assertEquals(new JsonArray(), unlinked.getJsonObject("pr").getJsonArray("workItemLabels"));
+        }
+        finally
+        {
+            await(owner.execute("DELETE FROM pull_requests WHERE external_id IN ('label-pr-1', 'label-pr-2')", Tuple.tuple()));
+
+            await(owner.execute("DELETE FROM issues WHERE key = 'PROJ-1' AND external_id = 'label-1'", Tuple.tuple()));
+        }
     }
 
     @Test

@@ -22,13 +22,16 @@
           :name="t.name"
           :description="t.reads ?? ''"
           :detail="t.feeds ? `Feeds: ${t.feeds}` : ''"
-          :status-text="t.status"
+          :status-text="tileStatusText(t)"
           :status-tone="STATE_TONES[t.state] ?? ''"
           :action-label="ACTION_LABELS[t.action] ?? 'Settings'"
           :badge="isLive(t) ? 'Live' : ''"
           @action="onTileAction(t)"
         >
           <template v-if="isLive(t)" #extra>
+            <span v-if="failureRunbook(tileFailureCode(t))" class="pl-caption" data-test="tile-runbook">
+              Fix it as the runbook says: <span class="pl-mono">{{ failureRunbook(tileFailureCode(t)) }}</span>
+            </span>
             <button
               type="button"
               class="pl-btn pl-btn-sm"
@@ -221,7 +224,16 @@ import SeededCredentialsModal from './SeededCredentialsModal.vue';
 import SettingsModal from './SettingsModal.vue';
 import UnmatchedAccountsPanel from './UnmatchedAccountsPanel.vue';
 import ActiveSprintDialog from '../work/ActiveSprintDialog.vue';
-import { ACTION_LABELS, JIRA_BOARDS, STATE_TONES, SYNC_MODE_LABELS, triggerLabel } from './presentation.js';
+import {
+  ACTION_LABELS,
+  JIRA_BOARDS,
+  STATE_TONES,
+  SYNC_MODE_LABELS,
+  failureRunbook,
+  tileFailureCode,
+  tileStatusText,
+  triggerLabel,
+} from './presentation.js';
 
 const SYNC_COLUMNS = [
   { key: 'time', label: 'Time' },

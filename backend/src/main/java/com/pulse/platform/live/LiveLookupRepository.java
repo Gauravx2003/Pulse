@@ -4,6 +4,7 @@ import com.pulse.platform.db.BaseRepository;
 import com.pulse.platform.db.SqlExecutor;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Tuple;
 
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.regex.Pattern;
  * The read behind {@link LiveContext#lookup} (change tfs-live-connector, task 2.2, design.md decision 3): selected
  * columns of rows a live connector stored earlier, found by external id under the connector's own source. Read
  * only. The table and column names come from connector code, never from a request; they must still be plain lower-case
- * identifiers and are quoted, so nothing else reaches the statement.
+ * identifiers and are quoted, so nothing else reaches the statement. Also the read behind {@link LiveContext#rules}.
  */
 public final class LiveLookupRepository extends BaseRepository
 {
@@ -46,5 +47,12 @@ public final class LiveLookupRepository extends BaseRepository
         select.append(" FROM \"").append(table).append("\" WHERE source = $1 AND external_id = ANY($2::text[])");
 
         return queryList(select.toString(), Tuple.of(source, (Object) externalIds.toArray(String[]::new)));
+    }
+
+    /** The rule set in force (the newest {@code rule_versions} row), or an empty object before the base seed. */
+    public Future<JsonObject> ruleSet()
+    {
+        return queryOne("SELECT rule_set FROM rule_versions ORDER BY version DESC LIMIT 1", Tuple.tuple())
+                .map(row -> row == null || !(row.getValue("rule_set") instanceof JsonObject set) ? new JsonObject() : set);
     }
 }

@@ -198,8 +198,17 @@ const raterRows = computed(() =>
   (d.value?.raterGroups ?? []).map((g) => ({ group: g.group, weight: g.weight == null ? '—' : `${g.weight}%`, average: fixed(g.average) })),
 );
 
+// input notes for too little data to score fairly (change culture-data-coverage): under the minimum sample, or a
+// project-wide pool too small; anything else is shown as the backend wrote it
+const NOT_ENOUGH_DATA_NOTES = new Set(['sample', 'pool']);
+
 const paramRows = computed(() =>
-  (d.value?.parameters ?? []).map((p) => ({ ...p, bands: bandText(p.bands, p.higherIsBetter, p.unit ?? ''), weight: `${p.weight}%` })),
+  (d.value?.parameters ?? []).map((p) => ({
+    ...p,
+    note: NOT_ENOUGH_DATA_NOTES.has(p.note) ? 'Not enough data' : p.note,
+    bands: bandText(p.bands, p.higherIsBetter, p.unit ?? ''),
+    weight: `${p.weight}%`,
+  })),
 );
 
 const formulaNote = computed(() => {

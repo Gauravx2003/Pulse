@@ -123,6 +123,23 @@ public final class HygieneRepository extends BaseRepository
     }
 
     /**
+     * The detected End date pushed violations of the given issues (the workload breakdowns, {@link PushLinks}):
+     * {@code [{id, issueId, personId, personUserId, occurredAt, detail, ignoredReason, reviewStatus, version}]}.
+     */
+    public Future<JsonArray> pushViolations(UUID[] issueIds)
+    {
+        return queryList("""
+                SELECT v.id::text AS id, v.issue_id::text AS "issueId", v.person_id::text AS "personId",
+                       p.user_id::text AS "personUserId", v.occurred_at AS "occurredAt", v.detail,
+                       v.ignored_reason AS "ignoredReason", v.review_status AS "reviewStatus", v.version
+                FROM jira_violations v
+                JOIN people p ON p.id = v.person_id
+                WHERE v.rule = $1 AND v.detected AND v.issue_id = ANY($2)
+                ORDER BY v.issue_id, v.occurred_at, v.id
+                """, Tuple.of(com.pulse.calc.work.JiraHygiene.END_PUSH, (Object) issueIds));
+    }
+
+    /**
      * {@code {originalDevEnd, currentDevEnd, pushCount, daysPushed, latePushCount, silentPushCount, ignoredPushCount,
      * lastPushAt}}: the stored summary of an issue; null when it has none.
      */

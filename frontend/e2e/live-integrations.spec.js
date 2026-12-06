@@ -58,6 +58,7 @@ const TILES = {
   e2estub: { ...base, id: 'e2estub', mark: 'ES', name: 'E2E Stub', connected: false, state: 'not_connected', status: 'Not connected', action: 'connect', connectEnabled: true, note: null },
   e2elive: { ...base, id: 'e2elive', mark: 'EL', name: 'E2E Live', connected: true, syncing: false, state: 'connected', status: 'Connected · synced just now', action: 'settings' },
   e2efail: { ...base, id: 'e2efail', mark: 'EF', name: 'E2E Fail', connected: true, syncing: false, state: 'sync_failed', status: 'Sync failed · 500', action: 'fix' },
+  e2etls: { ...base, id: 'e2etls', mark: 'ET', name: 'E2E Tls', connected: true, syncing: false, state: 'sync_failed', status: 'Sync failed · tls_untrusted', action: 'fix' },
 };
 
 /** Serves the stub tools; `calls` records the live requests the page made. */
@@ -73,7 +74,7 @@ async function stubTools(page, { testAnswers = [], syncDelayMs = 0 } = {}) {
     await route.fulfill({ response: res, json });
   });
 
-  await page.route(/\/api\/v1\/integrations\/tools\/e2e(stub|live|fail)$/, (route) => {
+  await page.route(/\/api\/v1\/integrations\/tools\/e2e(stub|live|fail|tls)$/, (route) => {
     const id = route.request().url().split('/').pop();
 
     return route.fulfill({
@@ -81,7 +82,7 @@ async function stubTools(page, { testAnswers = [], syncDelayMs = 0 } = {}) {
     });
   });
 
-  await page.route(/\/api\/v1\/integrations\/e2e(stub|live|fail)\/(connection|test|sync)$/, async (route) => {
+  await page.route(/\/api\/v1\/integrations\/e2e(stub|live|fail|tls)\/(connection|test|sync)$/, async (route) => {
     const req = route.request();
     const [, tool, action] = new URL(req.url()).pathname.match(/integrations\/(e2e\w+)\/(\w+)$/);
 
@@ -129,6 +130,8 @@ const PASS = (proof) => ({
   warnings: [{ field: 'baseUrl', code: 'insecure_http', message: '`http` sends credentials unencrypted' }],
   proof,
 });
+
+const FAIL_TLS = { ok: false, status: null, code: 'tls_untrusted', account: null, scopes: [], fields: {}, hint: 'Certificate not trusted', warnings: [] };
 
 const FAIL_401 = { ok: false, status: 401, code: '401', account: null, scopes: [], fields: {}, hint: 'Check the token.', warnings: [] };
 
@@ -292,6 +295,39 @@ test.describe('Live connectors · generic form and tiles', () => {
     await expect(settings).toContainText('••••9f3a');
 
     await expectNoHorizontalScroll(page);
+  });
+
+  test('an untrusted certificate reads "Certificate not trusted" with the runbook, on the tile and the test (tfs-live-connector 8.1)', async ({ page }) => {
+    const calls = await stubTools(page, { testAnswers: [FAIL_TLS] });
+
+    await signIn(page, DEMO.admin);
+    await page.goto('/integrations');
+
+    const tile = page.locator('.pl-int').filter({ hasText: 'E2E Tls' });
+
+    await expect(tile).toContainText('Sync failed · Certificate not trusted');
+    await expect(tile).not.toContainText('tls_untrusted');
+    await expect(tile.locator('[data-test="tile-runbook"]')).toContainText('docs/live-connectors.md');
+
+    // any other failure keeps its code and gets no runbook line
+    const other = page.locator('.pl-int').filter({ hasText: 'E2E Fail' });
+
+    await expect(other).toContainText('Sync failed · 500');
+    await expect(other.locator('[data-test="tile-runbook"]')).toHaveCount(0);
+
+    await tile.getByRole('button', { name: 'Fix E2E Tls' }).click();
+
+    const form = page.getByRole('dialog', { name: 'Change credentials · E2E Tls' });
+
+    await form.getByLabel('Token').fill('tok-e2e-secret');
+    await form.getByRole('button', { name: 'Test connection' }).click();
+
+    const result = form.locator('[data-test="live-test-result"]');
+
+    await expect(result).toContainText('Failed · Certificate not trusted');
+    await expect(result.locator('[data-test="live-test-runbook"]')).toContainText('docs/live-connectors.md');
+    await expect(form.getByRole('button', { name: 'Save new credentials' })).toBeDisabled();
+    expect(calls.test).toHaveLength(1);
   });
 
   test('keyboard only: connect a stub tool through the modal', async ({ page }) => {

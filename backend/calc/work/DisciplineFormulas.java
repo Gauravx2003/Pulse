@@ -26,8 +26,19 @@ import java.util.UUID;
  * rule, while that source is not connected; stale tickets are the live sprint's issues flagged Stale (In Progress or
  * In Review, never In QA or Waiting: change culture-values-real-stack); the PR review part of rule g is the person's
  * TFS PR standard this month ({@code prDiscReview}), falling back to the stored value when they have no PRs, and left
- * out for a person with no stored value (live data). {@code jira: {unexcused}} feeds rule i (change jira-hygiene-and-slippage, design.md decision 7)
- * from {@code work.jiraHygiene}; null for a person with no Jira data.
+ * out for a person with no stored value (live data). {@code jira: {unexcused, unexcusedOther}} feeds rule i (change
+ * jira-hygiene-and-slippage, design.md decision 7) from {@code work.jiraHygiene}; null for a person with no Jira data.
+ *
+ * <p>Rules c and d without a {@code discipline_inputs} row (change culture-data-coverage, design.md decision 4), for
+ * a person with Jira data, over the hygiene window:
+ * <ul>
+ *   <li>{@code replan} = {@code [pushes − late, late]}: the End Time (Dev) pushes on the issues assigned to them
+ *       ({@code work.jiraHygiene} slippage);</li>
+ *   <li>{@code status} = {@code [wrong, checked]}: the To Do → Done violations neither ignored nor legit, against the
+ *       issues they moved to Done (never fewer than the wrong ones).</li>
+ * </ul>
+ * Either is null, left out, when there is nothing to measure (no push; no move to Done and no skipped move). A
+ * stored row still wins.
  */
 public final class DisciplineFormulas implements FormulaModule
 {
@@ -77,6 +88,18 @@ public final class DisciplineFormulas implements FormulaModule
               AND (e.kind <> 'transition' OR e.field = 'status')
               AND e.occurred_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Kolkata'""";
 
+    /**
+     * The distinct Jira issues the person moved to Done (company time zone days {@code $2..$3}), never a bot's move;
+     * the checked side of rule d.
+     */
+    private static final String DONE_MOVES = """
+            SELECT count(DISTINCT e.issue_id)::int AS moved
+            FROM issue_events_with_actor e
+            JOIN issues i ON i.id = e.issue_id AND i.source = 'jira'
+            WHERE e.actor_id = $1 AND NOT e.is_bot AND e.kind = 'transition' AND coalesce(e.field, 'status') = 'status'
+              AND lower(trim(e.to_value)) = 'done' AND lower(trim(coalesce(e.from_value, ''))) <> 'done'
+              AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""";
+
     private static Future<Object> inputs(CalcContext ctx, JsonObject params)
     {
         UUID person = WorkloadFormulas.uuid(params, "person");
@@ -116,7 +139,9 @@ public final class DisciplineFormulas implements FormulaModule
 
                 Future<Object> hygiene = ctx.optional(HygieneFormulas.HYGIENE, new JsonObject().put("person", person.toString()));
 
-                return Future.all(live, prs, hygiene).map(all ->
+                Future<JsonObject> jiraRules = hygiene.compose(h -> in == null ? fromJira(ctx, person, h) : Future.succeededFuture(null));
+
+                return Future.all(live, prs, hygiene, jiraRules).map(all ->
                 {
                     int stale = live.result() instanceof JsonObject m ? (int) m.getJsonArray("items", new JsonArray()).stream()
                             .filter(i -> Workload.hasFlag((JsonObject) i, "Stale")).count() : 0;
@@ -126,7 +151,11 @@ public final class DisciplineFormulas implements FormulaModule
                     // rule i (change jira-hygiene-and-slippage): the person's unexcused Jira violations, when they have Jira data
                     JsonObject jira = hygiene.result() instanceof JsonObject h && !ResultGuard.isNotApplicable(h)
                             ? new JsonObject().put("unexcused", h.getInteger("unexcused", 0))
+                                    .put("unexcusedOther", h.getInteger("unexcusedOther", 0))
                             : null;
+
+                    // rules c and d from Jira (change culture-data-coverage) when no discipline_inputs row is stored
+                    JsonObject fromJira = jiraRules.result() == null ? new JsonObject() : jiraRules.result();
 
                     // rules c-g whose source is not connected (no discipline_inputs row) are null: Discipline.metrics
                     // leaves them out, a neutral 0; the PR review part of rule g still comes from the PR data
@@ -135,8 +164,10 @@ public final class DisciplineFormulas implements FormulaModule
                     JsonObject out = new JsonObject()
                             .put("days", updates)
                             .put("stale", stale)
-                            .put("replan", in == null ? null : new JsonArray().add(p.getInteger("replanProactive")).add(p.getInteger("replanLate")))
-                            .put("status", in == null ? null : new JsonArray().add(p.getInteger("statusWrong")).add(p.getInteger("statusChecked")))
+                            .put("replan", in == null ? fromJira.getJsonArray("replan")
+                                    : new JsonArray().add(p.getInteger("replanProactive")).add(p.getInteger("replanLate")))
+                            .put("status", in == null ? fromJira.getJsonArray("status")
+                                    : new JsonArray().add(p.getInteger("statusWrong")).add(p.getInteger("statusChecked")))
                             .put("block", in == null ? null : new JsonArray().add(p.getInteger("blockEarly")).add(p.getInteger("blockRaised")))
                             .put("logSame", p.getInteger("logSame"))
                             .put("bulk", p.getInteger("bulk"))
@@ -153,6 +184,51 @@ public final class DisciplineFormulas implements FormulaModule
                 });
             });
         });
+    }
+
+    /**
+     * Rules c and d from the person's hygiene pass ({@code work.jiraHygiene}): {@code {replan, status}}, each null when
+     * there is nothing to measure; null for a person with no Jira data.
+     */
+    private static Future<JsonObject> fromJira(CalcContext ctx, UUID person, Object hygiene)
+    {
+        if (!(hygiene instanceof JsonObject h) || ResultGuard.isNotApplicable(h))
+        {
+            return Future.succeededFuture(null);
+        }
+
+        JsonObject window = h.getJsonObject("window", new JsonObject());
+
+        LocalDate from = LocalDate.parse(window.getString("from"));
+
+        LocalDate to = LocalDate.parse(window.getString("to"));
+
+        return WorkSql.row(ctx, DONE_MOVES, Tuple.of(person, from, to)).map(moves ->
+        {
+            int moved = moves == null ? 0 : moves.getInteger("moved", 0);
+
+            return jiraRules(h, moved);
+        });
+    }
+
+    /** {@link #fromJira} from the hygiene value and the issues moved to Done (pure, for tests). */
+    static JsonObject jiraRules(JsonObject hygiene, int movedToDone)
+    {
+        JsonObject slippage = hygiene.getJsonObject("slippage", new JsonObject());
+
+        int pushes = slippage.getInteger("pushes", 0);
+
+        int late = Math.min(pushes, slippage.getInteger("late", 0));
+
+        JsonObject todoDone = hygiene.getJsonObject("counts", new JsonObject()).getJsonObject(JiraHygiene.TODO_DONE, new JsonObject());
+
+        int wrong = todoDone.getInteger("open", 0) + todoDone.getInteger("flagged", 0);
+
+        int checked = Math.max(movedToDone, wrong);
+
+        return new JsonObject()
+                .put("replan", pushes == 0 ? null : new JsonArray().add(pushes - late).add(late))
+                .put("status", checked == 0 ? null : new JsonArray().add(wrong).add(checked));
     }
 
     private static JsonArray storedDays(JsonArray rows)

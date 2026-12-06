@@ -8,6 +8,7 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Tuple;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -58,6 +59,47 @@ public class ExtraItemRepository extends ScopedRepository
     public Future<JsonObject> lockVisible(Scope scope, UUID id)
     {
         return scopedOne(scope, "x.person_id", ITEM + " WHERE x.id = $1 AND {scope} FOR UPDATE OF x", Tuple.of(id));
+    }
+
+    /**
+     * The ids of the people with a linked tool account (any tool, bots left out), for the detection job.
+     */
+    public Future<JsonArray> linkedPeople()
+    {
+        return queryList("""
+                SELECT p.id::text AS id
+                FROM people p
+                WHERE EXISTS (SELECT 1 FROM external_accounts a WHERE a.person_id = p.id AND NOT a.is_bot)
+                ORDER BY p.id""", Tuple.tuple());
+    }
+
+    /**
+     * Saves one detected item ({@code work.extraDetected} with its {@code personId}) as a pending item awaiting a
+     * manager (change culture-data-coverage, design decision 3). A detection key already saved keeps its row: only
+     * a pending item gets its done flag refreshed, and a confirmed or rejected item is never touched. Resolves to
+     * {@code "inserted"}, {@code "updated"} or {@code "unchanged"}.
+     */
+    public Future<String> saveDetected(JsonObject item)
+    {
+        JsonArray credited = item.getJsonArray("valuesCredited", new JsonArray());
+
+        return queryOne("""
+                INSERT INTO extra_items (detection_key, person_id, kind, ref, title, requested_by, detection_note,
+                                         evidence_source, occurred_on, hours, is_done, values_credited)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                ON CONFLICT (detection_key) DO UPDATE
+                    SET is_done = EXCLUDED.is_done, updated_at = now(), version = extra_items.version + 1
+                    WHERE extra_items.state = 'pending' AND extra_items.is_done IS DISTINCT FROM EXCLUDED.is_done
+                RETURNING (xmax = 0) AS inserted""",
+                Tuple.of(item.getString("detectionKey"), UUID.fromString(item.getString("personId")), item.getString("kind"),
+                                item.getString("ref"), item.getString("title"), item.getString("requestedBy"))
+                        .addValue(item.getString("detectionNote"))
+                        .addValue(item.getString("evidenceSource"))
+                        .addValue(LocalDate.parse(item.getString("occurredOn")))
+                        .addValue(new BigDecimal(String.valueOf(item.getValue("hours", 0))))
+                        .addValue(item.getBoolean("isDone", false))
+                        .addValue(credited.stream().map(String::valueOf).toArray(String[]::new)))
+                .map(row -> row == null ? "unchanged" : row.getBoolean("inserted") ? "inserted" : "updated");
     }
 
     /**

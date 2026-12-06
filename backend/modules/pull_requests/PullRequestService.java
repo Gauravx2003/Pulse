@@ -165,6 +165,8 @@ public final class PullRequestService
                                 .put("comments", s.getJsonArray("cm").size())
                                 .put("stdPct", s.getValue("stdPct"))
                                 .put("stamps", s.getValue("stamps"))
+                                .put("commentSample", s.getValue("commentSample"))
+                                .put("stampSample", s.getValue("stampSample"))
                                 .put("firstReview", s.getValue("firstRev")));
                     }
 
@@ -319,7 +321,8 @@ public final class PullRequestService
                         .put("size", s.getValue("size"))
                         .put("reviews", s.getJsonArray("rv", new JsonArray()).size())
                         .put("stdPct", s.getValue("stdPct"))
-                        .put("stamps", s.getValue("stamps")));
+                        .put("stamps", s.getValue("stamps"))
+                        .put("stampSample", s.getValue("stampSample")));
             }
 
             return out;

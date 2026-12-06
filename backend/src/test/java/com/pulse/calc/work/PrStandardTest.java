@@ -61,14 +61,34 @@ class PrStandardTest
         assertFalse(PrStandard.titleOk("PLAT-2231 feat(ingestion): add per-tenant rate limit.", rules), "no full stop");
     }
 
+    /**
+     * Change culture-data-coverage, task 2.2: the PR keyword classes match whole words of the title, branch, repository
+     * or linked labels, ignoring case, with plurals as their singular.
+     */
     @Test
-    void titleTypeAndTheTfsCultureFields()
+    void keywordClassesMatchWholeWords()
     {
-        assertEquals("refactor", PrStandard.titleType("PROJ-1 refactor(alarms): split the rule loader"));
-        assertEquals("perf", PrStandard.titleType("perf: cache the tenant map"));
-        assertEquals("ci", PrStandard.titleType("PROJ-2 CI(build): run tests on merge"));
-        assertNull(PrStandard.titleType("fixed stuff."));
+        assertFalse(PrStandard.automation(pr("Support decimal values in the grid", null, "core")), "decimal is not ci");
+        assertTrue(PrStandard.automation(pr("Bump the agent", null, "QA Pipeline")), "repository");
+        assertTrue(PrStandard.automation(pr("Bump the agent", "feature/ci-fix", "core")), "branch");
+        assertTrue(PrStandard.automation(pr("Add deploy scripts", null, "core")), "plural");
+        assertFalse(PrStandard.automation(pr("PROJ-1 Add the alarm grid", null, "core")));
 
+        assertEquals("refactor", PrStandard.refactorPerf(pr("PROJ-1 refactor(alarms): split the rule loader", null, "core")));
+        assertEquals("perf", PrStandard.refactorPerf(pr("ObserveOps 10.0.3 | PROJ-1 | Performance of the topology", null, "core")));
+        assertEquals("perf", PrStandard.refactorPerf(pr("Cache the tenant map", null, "core")
+                .put("workItemLabels", new JsonArray().add("Perf"))), "label");
+        assertNull(PrStandard.refactorPerf(pr("Refactored nothing", null, "core")), "whole words only");
+
+        assertTrue(PrStandard.tests(pr("Cache the tenant map", null, "core")
+                .put("workItemLabels", new JsonArray().add("Automation-Testing"))), "label");
+        assertTrue(PrStandard.tests(pr("PROJ-2 test: cover the loader", null, "core")));
+        assertFalse(PrStandard.tests(pr("Fix the latest build", null, "core")), "latest is not test");
+    }
+
+    @Test
+    void theTfsCultureFields()
+    {
         JsonObject reviewer = new JsonObject().put("reviewerId", "b").put("vote", "Approved")
                 .put("reviewedEpoch", 1_000L + 3 * 3600).put("comments", new JsonArray());
 
@@ -81,21 +101,35 @@ class PrStandardTest
                 .put("title", "chore: add a deploy script").put("buildPassed", true)
                 .put("openedAt", "2026-09-02").put("linesChanged", 40).put("reviews", new JsonArray());
 
+        JsonObject feature = new JsonObject().put("id", "3").put("authorId", "a").put("status", "Completed").put("repo", "core")
+                .put("title", "Add the alarm grid").put("openedAt", "2026-09-03").put("linesChanged", 40)
+                .put("reviews", new JsonArray());
+
+        JsonObject tested = new JsonObject().put("id", "4").put("authorId", "a").put("status", "Completed").put("repo", "core")
+                .put("title", "Cache the tenant map").put("workItemKey", "PROJ-3")
+                .put("workItemLabels", new JsonArray().add("Automation-Testing")).put("openedAt", "2026-09-04")
+                .put("linesChanged", 40).put("reviews", new JsonArray());
+
         LocalDate from = LocalDate.parse("2026-09-01");
 
         LocalDate to = LocalDate.parse("2026-09-30");
 
-        JsonObject author = PrStandard.person("a", List.of(merged, tool), from, to, new JsonObject());
+        JsonObject author = PrStandard.person("a", List.of(merged, tool, feature, tested), from, to, new JsonObject());
 
         assertEquals(new JsonObject().put("judged", 2).put("clean", 1), author.getJsonObject("builds"));
-        assertEquals(new JsonObject().put("refactor", 1).put("chore", 1), author.getJsonObject("kinds"));
+        assertEquals(new JsonObject().put("refactor", 1), author.getJsonObject("kinds"));
         assertEquals(new JsonArray().add("core").add("scripts"), author.getJsonArray("repos"));
-        assertEquals(1, author.getInteger("noWorkItem"));
-        assertEquals(1, author.getInteger("automation"), "the chore with no work item, once");
-        assertEquals(0, author.getInteger("tests"));
+        assertEquals(2, author.getInteger("noWorkItem"));
+        assertEquals(1, author.getInteger("automation"), "the deploy script; the feature with no work item is not automation");
+        assertEquals(1, author.getInteger("tests"), "the linked issue's Automation-Testing label");
         assertNull(author.getValue("turnaround"), "the author reviewed nothing");
 
         assertEquals(3.0, PrStandard.person("b", List.of(merged, tool), from, to, new JsonObject()).getDouble("turnaround"));
+    }
+
+    private static JsonObject pr(String title, String branch, String repo)
+    {
+        return new JsonObject().put("title", title).put("sourceBranch", branch).put("repo", repo);
     }
 
     @Test

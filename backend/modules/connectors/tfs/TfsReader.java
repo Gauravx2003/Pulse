@@ -34,11 +34,14 @@ import java.util.function.Function;
  *       window: created or closed since its start, or still active. Paging stops at an empty page, or at a page
  *       holding no active PR whose every PR was created before the window.</li>
  *   <li>All kept PRs, every repository together, oldest first by creation: detail, threads, iterations, the last
- *       iteration's changes, the {@code Build} policy evaluations and the size ({@link PrSizer}, skipped when the
- *       stored size was measured at the same head). One page per PR, carrying its creation date as the page cursor,
+ *       iteration's changes, the {@code Build} policy evaluations, the builds they name with a failed build's
+ *       timeline and failed tests ({@link TfsBuildReader}, read once per build) and the size ({@link PrSizer}, skipped
+ *       when the stored size was measured at the same head). One page per PR, carrying its creation date as the page cursor,
  *       so an interrupted full read resumes from it (V195). A pause of {@code pauseMs} between PRs.</li>
  *   <li>Commits and pushes of every repository from the day before the window starts (whole company days, so a
  *       day's commit count is never cut), as one {@code commit_days} page.</li>
+ *   <li>The completed scheduled and CI builds on the shared branches since a day before the window starts, with the
+ *       detail of the failed ones ({@link TfsBuildReader#nightly}), pages without a cursor.</li>
  *   <li>The identities of every PR author, reviewer and commenter seen, {@value #IDENTITY_BATCH} at a time, then
  *       every account through {@code external_accounts} ({@link TfsConnector#resolveAccounts}).</li>
  * </ol>
@@ -78,6 +81,8 @@ final class TfsReader
 
     private final JsonArray pushes = new JsonArray();
 
+    private final TfsBuildReader builds;
+
     private Instant latest;
 
     TfsReader(LiveContext ctx, Vertx vertx, long pauseMs, Clock clock, int fullReadDays)
@@ -87,6 +92,7 @@ final class TfsReader
         this.pauseMs = pauseMs;
         this.clock = clock;
         this.fullReadDays = fullReadDays;
+        this.builds = new TfsBuildReader(ctx, this::keep);
     }
 
     Future<JsonObject> read(String since, Function<JsonObject, Future<Void>> sink)
@@ -121,11 +127,14 @@ final class TfsReader
 
                 return history;
             }).compose(v -> commitDaysPage(sink))
+                    .compose(v -> builds.nightly(from, sink))
                     .compose(v -> identities())
                     .compose(found -> TfsConnector.resolveAccounts(ctx.accounts(), found, commits))
                     .map(accounts -> new JsonObject()
                             .put("cursor", latest == null ? since : latest.toString())
                             .put("pullRequests", kept.size())
+                            .put("builds", builds.builds())
+                            .put("buildsTestsUnreadable", builds.testsUnreadable())
                             .put("accounts", accounts.size()));
         });
     }
@@ -344,13 +353,13 @@ final class TfsReader
 
             Future<JsonArray> threads = ok(TfsConnector.get(ctx, prPath + "/threads", null)).map(b -> b.getJsonArray("value", new JsonArray()));
 
-            return threads.compose(t -> evaluations(full).compose(evaluations -> size(full, prPath, storedSize).map(size ->
+            return threads.compose(t -> evaluations(full).compose(evaluations -> size(full, prPath, storedSize).compose(size ->
             {
                 JsonObject row = TfsMapper.pullRequest(full, evaluations, t, TfsConnector.collection(ctx));
 
                 if (row == null)
                 {
-                    return null;
+                    return Future.<JsonObject>succeededFuture(null);
                 }
 
                 row.mergeIn(size);
@@ -360,13 +369,21 @@ final class TfsReader
                 seen(parse(full.getString("creationDate")));
                 seen(parse(full.getString("closedDate")));
 
-                return new JsonObject()
-                        .put("source", TfsConnector.TOOL)
-                        .put("cursor", String.valueOf(parse(full.getString("creationDate"))))
-                        .put("entities", new JsonArray()
-                                .add(entity("pull_requests", new JsonArray().add(row)))
-                                .add(entity("pr_reviews", TfsMapper.reviews(full, t)))
-                                .add(entity("pr_comments", TfsMapper.comments(full, t))));
+                return builds.withDetail(TfsMapper.buildRuns(full, evaluations, TfsConnector.collection(ctx)), Map.of())
+                        .map(buildEntities ->
+                        {
+                            JsonArray entities = new JsonArray().add(entity("pull_requests", new JsonArray().add(row)));
+
+                            // the build rows after their PR, their steps and tests after them
+                            buildEntities.forEach(entities::add);
+
+                            return new JsonObject()
+                                    .put("source", TfsConnector.TOOL)
+                                    .put("cursor", String.valueOf(parse(full.getString("creationDate"))))
+                                    .put("entities", entities
+                                            .add(entity("pr_reviews", TfsMapper.reviews(full, t)))
+                                            .add(entity("pr_comments", TfsMapper.comments(full, t))));
+                        });
             })));
         });
     }

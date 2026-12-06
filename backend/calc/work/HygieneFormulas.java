@@ -26,7 +26,7 @@ import java.util.UUID;
  * <pre>{@code
  * {window: {days, from, to},
  *  counts: {rule: {open, flagged, legit, ignored}},
- *  unexcused,
+ *  unexcused, unexcusedOther,
  *  items: [{id, rule, state, issueId, issueKey, issueSummary, occurredAt, day, detail, ignoredReason,
  *           reviewStatus, reviewNote, reviewedBy, reviewer, reviewedAt, version}],
  *  slippage: {issues, pushes, late, silent}}
@@ -36,7 +36,9 @@ import java.util.UUID;
  *       today. A WIP run counts while its last day is in the window. Reviewed rows that are no longer detected stay
  *       hidden.</li>
  *   <li><b>State.</b> {@code ignored} for a row with an ignore reason (typo, burst), whatever its review; else its
- *       review status. {@code unexcused} = open + flagged.</li>
+ *       review status. {@code unexcused} = open + flagged. {@code unexcusedOther} leaves out End Time pushes and
+ *       To Do → Done moves, which Discipline rules c and d score: it is what rule i counts (change
+ *       culture-data-coverage, design.md decision 4).</li>
  *   <li><b>Items.</b> Newest first. A field with no value is left out, in the item and in its {@code detail}:
  *       {@code issueId}, {@code issueKey} and {@code issueSummary} for a WIP run, the review fields while a row is
  *       open, a push's {@code comment} when there was none.</li>
@@ -67,6 +69,9 @@ public final class HygieneFormulas implements FormulaModule
             JiraHygiene.QA_SEND_BACK, "QA send-back",
             JiraHygiene.BLOCKED_NO_COMMENT, "Blocked/Waiting without a comment",
             JiraHygiene.WIP_EXCESS, "WIP over the limit");
+
+    /** The rules Discipline scores through rules c and d, so rule i leaves them out of {@code unexcusedOther}. */
+    public static final Set<String> SCORED_ELSEWHERE = Set.of(JiraHygiene.END_PUSH, JiraHygiene.TODO_DONE);
 
     private static final int DEFAULT_WINDOW_DAYS = 30;
 
@@ -154,6 +159,8 @@ public final class HygieneFormulas implements FormulaModule
 
         int unexcused = 0;
 
+        int unexcusedOther = 0;
+
         JsonArray items = new JsonArray();
 
         for (Object o : rows)
@@ -184,6 +191,11 @@ public final class HygieneFormulas implements FormulaModule
             if ("open".equals(state) || "flagged".equals(state))
             {
                 unexcused++;
+
+                if (!SCORED_ELSEWHERE.contains(item.getString("rule")))
+                {
+                    unexcusedOther++;
+                }
             }
 
             items.add(item);
@@ -195,6 +207,7 @@ public final class HygieneFormulas implements FormulaModule
                 .put("window", new JsonObject().put("days", days).put("from", from.toString()).put("to", to.toString()))
                 .put("counts", counts)
                 .put("unexcused", unexcused)
+                .put("unexcusedOther", unexcusedOther)
                 .put("items", items)
                 .put("slippage", new JsonObject()
                         .put("issues", slip.getInteger("issues", 0))

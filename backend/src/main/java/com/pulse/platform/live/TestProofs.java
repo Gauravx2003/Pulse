@@ -1,6 +1,7 @@
 package com.pulse.platform.live;
 
 import io.vertx.core.Vertx;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.core.shareddata.LocalMap;
 
@@ -64,6 +65,13 @@ public final class TestProofs
      */
     public JsonObject issue(String tool, JsonObject config, String secret, String expiresAt, String testedExpiresAt)
     {
+        return issue(tool, config, secret, expiresAt, testedExpiresAt, new JsonArray());
+    }
+
+    /** As above, keeping the test's connector {@code warnings} for Save to record on the connection. */
+    public JsonObject issue(String tool, JsonObject config, String secret, String expiresAt, String testedExpiresAt,
+                            JsonArray warnings)
+    {
         sweep();
 
         String proof = Base64.getUrlEncoder().withoutPadding().encodeToString(random(32));
@@ -74,13 +82,14 @@ public final class TestProofs
                 .put("tool", tool)
                 .put("hash", hash(tool, config, secret, expiresAt))
                 .put("until", until)
-                .put("testedExpiresAt", testedExpiresAt));
+                .put("testedExpiresAt", testedExpiresAt)
+                .put("warnings", warnings == null ? new JsonArray() : warnings.copy()));
 
         return new JsonObject().put("proof", proof).put("expiresAt", until);
     }
 
     /**
-     * Uses up {@code proof}. Returns the proof's details ({@code {testedExpiresAt}}) when it
+     * Uses up {@code proof}. Returns the proof's details ({@code {testedExpiresAt, warnings}}) when it
      * matches the tool and values and has not expired, else null. The proof is removed either way.
      */
     public JsonObject consume(String proof, String tool, JsonObject config, String secret, String expiresAt)
@@ -102,7 +111,8 @@ public final class TestProofs
         boolean same = tool.equals(entry.getString("tool"))
                 && entry.getString("hash").equals(hash(tool, config, secret, expiresAt));
 
-        return fresh && same ? new JsonObject().put("testedExpiresAt", entry.getString("testedExpiresAt")) : null;
+        return fresh && same ? new JsonObject().put("testedExpiresAt", entry.getString("testedExpiresAt"))
+                .put("warnings", entry.getJsonArray("warnings", new JsonArray()).copy()) : null;
     }
 
     /** Drops expired proofs; the map stays small (one or two per Admin test). */

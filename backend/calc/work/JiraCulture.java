@@ -217,4 +217,61 @@ public final class JiraCulture
 
         return estimate == 0 ? null : (int) Math.round(logged / estimate * 100);
     }
+
+    /**
+     * Done issues finished on or before their first End Time (Dev) ("Effort predictability" on End Time, change
+     * culture-data-coverage, design.md decision 5): {@code {onTime, of}}. An issue finishes at its first move into QA
+     * ({@code qaOn}: issue id to day), or at resolution when that comes first or it never went to QA;
+     * {@code firstEnd} maps an issue id to the day of its first End Time (Dev) ({@code issue_slippage.original_dev_end}).
+     * Issues with no End Time (Dev) or no finish day are left out of both counts.
+     */
+    public static JsonObject endTimeShare(List<JsonObject> issues, JsonObject qaOn, JsonObject firstEnd)
+    {
+        int onTime = 0;
+
+        int of = 0;
+
+        for (JsonObject issue : issues)
+        {
+            String id = issue.getString("id");
+
+            String promised = id == null ? null : firstEnd.getString(id);
+
+            if (!"Done".equals(issue.getString("status")) || promised == null)
+            {
+                continue;
+            }
+
+            LocalDate finished = earliest(day(issue.getString("resolvedOn")), day(qaOn.getString(id)));
+
+            if (finished == null)
+            {
+                continue;
+            }
+
+            of++;
+
+            if (!finished.isAfter(LocalDate.parse(promised.substring(0, 10))))
+            {
+                onTime++;
+            }
+        }
+
+        return new JsonObject().put("onTime", onTime).put("of", of);
+    }
+
+    private static LocalDate day(String value)
+    {
+        return value == null ? null : LocalDate.parse(value.substring(0, 10));
+    }
+
+    private static LocalDate earliest(LocalDate a, LocalDate b)
+    {
+        if (a == null || b == null)
+        {
+            return a == null ? b : a;
+        }
+
+        return a.isBefore(b) ? a : b;
+    }
 }

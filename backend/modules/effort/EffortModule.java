@@ -1,6 +1,7 @@
 package com.pulse.modules.effort;
 
 import com.pulse.platform.module.ActionProvider;
+import com.pulse.platform.module.JobSpec;
 import com.pulse.platform.module.ModuleContext;
 import com.pulse.platform.module.PulseModule;
 import io.vertx.ext.web.Router;
@@ -26,6 +27,19 @@ public class EffortModule implements PulseModule
     public void routes(Router router, ModuleContext ctx)
     {
         new EffortRoutes(ctx).mount(router);
+    }
+
+    /**
+     * Saves detected mid-sprint additions, takeovers and help as pending items (change culture-data-coverage,
+     * task 3.2): hourly at :35, after the :20 hygiene pass, and after each successful Jira and TFS sync.
+     */
+    @Override
+    public List<JobSpec> jobs()
+    {
+        return List.of(JobSpec.of(ExtraDetection.JOB, "35 * * * *",
+                        "Saves detected mid-sprint work, takeovers and help as extra-mile items awaiting a manager",
+                        ctx -> new ExtraDetection(ctx).run())
+                .alsoAfterSync("jira", "tfs"));
     }
 
     @Override

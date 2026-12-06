@@ -675,7 +675,8 @@ public final class TeamViews
      * @param effort   issue id -> {@code {date: hours}} from {@link WorkIntervals#effortByIssue}
      * @param info     issue id -> {@code {key, summary, status, statusName, issueType}}
      * @param worklogs {@code [{day, issueId, key, summary, status, statusName, hours}]}, one row per issue and day
-     * @return {@code {date: [{key, summary, status, statusName, hoursCounted, source, subTask}]}}
+     * @return {@code {date: [{key, summary, status, statusName, hoursCounted, source, issueId, subTask}]}}, without
+     *         issueId for hours on no issue
      */
     public static JsonObject dayIssues(Map<String, JsonObject> effort, Map<String, JsonObject> info, JsonArray worklogs)
     {
@@ -691,8 +692,15 @@ public final class TeamViews
 
                 if (hours > 0)
                 {
-                    byDay.computeIfAbsent(day, d -> new ArrayList<>()).add(issueLine(issue, hours, SOURCE_IN_PROGRESS)
-                            .put("subTask", WorkIntervals.subTask(issue.getString("issueType"))));
+                    JsonObject line = issueLine(issue, hours, SOURCE_IN_PROGRESS)
+                            .put("subTask", WorkIntervals.subTask(issue.getString("issueType")));
+
+                    if (!id.startsWith("row:"))
+                    {
+                        line.put("issueId", id);
+                    }
+
+                    byDay.computeIfAbsent(day, d -> new ArrayList<>()).add(line);
                 }
             }
         });
@@ -705,8 +713,14 @@ public final class TeamViews
 
             if (hours > 0 && row.getString("day") != null)
             {
-                byDay.computeIfAbsent(row.getString("day"), d -> new ArrayList<>()).add(issueLine(row, hours, SOURCE_WORKLOG)
-                        .put("subTask", false));
+                JsonObject line = issueLine(row, hours, SOURCE_WORKLOG).put("subTask", false);
+
+                if (row.getValue("issueId") instanceof String issueId)
+                {
+                    line.put("issueId", issueId);
+                }
+
+                byDay.computeIfAbsent(row.getString("day"), d -> new ArrayList<>()).add(line);
             }
         }
 
@@ -1039,6 +1053,111 @@ public final class TeamViews
 
     /** The gap between a day's listed and counted hours that is only the rounding of its lines. */
     private static final double ROUNDING_GAP = 0.05;
+
+    /**
+     * The End date pushed summary of one issue, for the workload breakdowns (the heatmap's day breakdown, Daily
+     * load): its detected {@code end_push} violations, those ignored as a typo or a bulk update left out. Null when
+     * none is left. {@code pushCount} counts the pushes, {@code late} and {@code silent} say whether any was;
+     * {@code state} is {@code open} while one is unreviewed, else {@code flagged} when one was flagged, else
+     * {@code legit}; {@code violationId} is the newest push; {@code violations} lists each push's {@code id},
+     * {@code version} and {@code reviewStatus}, so a review can answer every one of them.
+     *
+     * @param rows {@code [{id, occurredAt, detail: {late, silent}, ignoredReason, reviewStatus, version}]}, one issue's
+     */
+    public static JsonObject pushSummary(JsonArray rows)
+    {
+        List<JsonObject> pushes = new ArrayList<>();
+
+        for (Object item : rows == null ? new JsonArray() : rows)
+        {
+            JsonObject row = (JsonObject) item;
+
+            if (row.getString("ignoredReason") == null)
+            {
+                pushes.add(row);
+            }
+        }
+
+        if (pushes.isEmpty())
+        {
+            return null;
+        }
+
+        pushes.sort(Comparator.comparing((JsonObject r) -> String.valueOf(r.getString("occurredAt"))).reversed()
+                .thenComparing(r -> String.valueOf(r.getString("id"))));
+
+        boolean late = false;
+
+        boolean silent = false;
+
+        JsonObject counts = new JsonObject().put("open", 0).put("flagged", 0).put("legit", 0);
+
+        JsonArray violations = new JsonArray();
+
+        for (JsonObject row : pushes)
+        {
+            JsonObject detail = row.getValue("detail") instanceof JsonObject d ? d : new JsonObject();
+
+            late |= detail.getBoolean("late", false);
+
+            silent |= detail.getBoolean("silent", false);
+
+            String status = row.getString("reviewStatus", "open");
+
+            counts.put(status, counts.getInteger(status, 0) + 1);
+
+            violations.add(new JsonObject()
+                    .put("id", row.getString("id"))
+                    .put("version", row.getValue("version"))
+                    .put("reviewStatus", status));
+        }
+
+        String state = counts.getInteger("open") > 0 ? "open" : counts.getInteger("flagged") > 0 ? "flagged" : "legit";
+
+        return new JsonObject()
+                .put("violationId", pushes.get(0).getString("id"))
+                .put("pushCount", pushes.size())
+                .put("late", late)
+                .put("silent", silent)
+                .put("state", state)
+                .put("counts", counts)
+                .put("violations", violations);
+    }
+
+    /**
+     * Marks the issues behind one day with their End date pushed summary ({@code push}, from {@code pushes} by issue
+     * id; issues without one are left as they are) and returns the hours of the marked issues, sub-tasks left out as
+     * the day's load leaves them out. Every hour still counts toward the day's utilization: this only says how much
+     * of it sits on pushed issues.
+     *
+     * @param issues one day's {@link #dayIssues} lines
+     * @param pushes issue id -> {@link #pushSummary}
+     */
+    public static double markPushed(JsonArray issues, Map<String, JsonObject> pushes)
+    {
+        double pushed = 0;
+
+        for (Object item : issues == null ? new JsonArray() : issues)
+        {
+            JsonObject issue = (JsonObject) item;
+
+            JsonObject push = issue.getValue("issueId") instanceof String id ? pushes.get(id) : null;
+
+            if (push == null)
+            {
+                continue;
+            }
+
+            issue.put("push", push);
+
+            if (!issue.getBoolean("subTask", false))
+            {
+                pushed += number(issue, "hoursCounted");
+            }
+        }
+
+        return round2(pushed);
+    }
 
     private static double round2(double value)
     {

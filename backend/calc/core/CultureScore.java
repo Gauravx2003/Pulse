@@ -36,6 +36,15 @@ public final class CultureScore
     /** The input note of a parameter whose source holds no data at all (calc/work {@code WorkCultureFormulas.SOURCE}). */
     public static final String SOURCE_NOT_CONNECTED = "source";
 
+    /** The input note of a parameter under its own minimum sample (calc/work {@code WorkCultureFormulas.SAMPLE}). */
+    public static final String TOO_FEW_SAMPLES = "sample";
+
+    /** The input note of a parameter whose project-wide pool is too small (calc/work {@code WorkCultureFormulas.POOL}). */
+    public static final String POOL_TOO_SMALL = "pool";
+
+    /** The display of a parameter with note {@value #TOO_FEW_SAMPLES} or {@value #POOL_TOO_SMALL}. */
+    public static final String NOT_ENOUGH_DATA = "Not enough data";
+
     private CultureScore()
     {
     }
@@ -64,15 +73,19 @@ public final class CultureScore
     /**
      * {@code PRM}: one scored parameter for the detail payload.
      *
-     * @param def   a definition from {@link CultureParameters}
-     * @param input {@code {raw, of?, note?}} ({@code of}: the "of N" count; {@code note}: {@code "source"} when the
-     *              parameter's source holds no data at all, "Source not connected"); null means no data
+     * @param base  a definition from {@link CultureParameters}
+     * @param input {@code {raw, of?, note?, basis?}} ({@code of}: the "of N" count; {@code note}: {@code "source"} when
+     *              the parameter's source holds no data at all, "Source not connected"; {@code "sample"} or
+     *              {@code "pool"} with no raw value, "Not enough data"; {@code basis}: picks an
+     *              alternate definition, {@link CultureParameters#forBasis}); null means no data
      * @param rules {@code staleDays} and {@code officeDays} fill the {@code how} text
      * @return {@code {key, name, source, how, raw, display, bands, higherIsBetter, weight, unit, score,
      *         notApplicable, sourceMissing, note}}; {@code score} is null when not applicable
      */
-    public static JsonObject parameter(JsonObject def, JsonObject input, JsonObject rules)
+    public static JsonObject parameter(JsonObject base, JsonObject input, JsonObject rules)
     {
+        JsonObject def = CultureParameters.forBasis(base, input == null ? null : input.getString("basis"));
+
         Double raw = input == null || input.getValue("raw") == null ? null : input.getDouble("raw");
 
         boolean zeroNoOpportunity = def.getBoolean("zeroIsNoOpportunity", false);
@@ -88,6 +101,10 @@ public final class CultureScore
         if (sourceMissing)
         {
             display = "Source not connected";
+        }
+        else if (raw == null && (TOO_FEW_SAMPLES.equals(note) || POOL_TOO_SMALL.equals(note)))
+        {
+            display = NOT_ENOUGH_DATA;
         }
         else if (na)
         {

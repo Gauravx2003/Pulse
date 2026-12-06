@@ -169,6 +169,8 @@ class HygieneFormulasTest
         assertEquals(3, count(a, JiraHygiene.END_PUSH, "open"));
         assertEquals(1, count(a, JiraHygiene.BLOCKED_NO_COMMENT, "open"));
         assertEquals(4, a.getInteger("unexcused"));
+        // rule i's count leaves out the three pushes, which rule c scores
+        assertEquals(1, a.getInteger("unexcusedOther"));
         assertEquals(List.of("end_push:PROJ-101:open", "end_push:PROJ-121:open", "end_push:PROJ-102:open",
                 "blocked_no_comment:PROJ-114:open"), items(a));
 
@@ -222,6 +224,10 @@ class HygieneFormulasTest
 
         // never 3 stories In Progress on one day
         assertEquals(0, count(d, JiraHygiene.WIP_EXCESS, "open"));
+
+        // rule i's count leaves out the To Do → Done move, which rule d scores
+        assertEquals(5, d.getInteger("unexcused"));
+        assertEquals(4, d.getInteger("unexcusedOther"));
     }
 
     /** Person C: the 3-day WIP run of PROJ-115..117; the two sub-tasks never count. */
@@ -364,6 +370,89 @@ class HygieneFormulasTest
         assertTrue(ResultGuard.isNotApplicable(unconnected.getValue("replan")), unconnected.encode());
         assertTrue(ResultGuard.isNotApplicable(unconnected.getValue("logSame")), unconnected.encode());
         assertTrue(unconnected.containsKey("jira"), unconnected.encode());
+    }
+
+    /**
+     * Rules c and d from Jira (change culture-data-coverage, task 4.2): a fifth person with no {@code discipline_inputs}
+     * row, 4 End Time pushes (1 late) and 20 issues moved to Done, 3 of them straight from To Do. Re-planning shows 75%
+     * and rule c −0.25, status accuracy 85% and rule d −0.25; the skipped moves cost nothing under rule i. A stored row
+     * still wins.
+     */
+    @Test
+    @Order(9)
+    void rulesCAndDAreReadFromJiraWithoutAStoredRow() throws Exception
+    {
+        String e = unlinked;
+
+        api.exec("DELETE FROM discipline_inputs WHERE person_id = '" + e + "'");
+        api.exec("INSERT INTO external_accounts (person_id, tool, tool_account_id, login) VALUES ('" + e
+                + "', 'jira', 'person.e', 'person.e')");
+
+        // 20 weekdays, all updated: base 5, and 4 weeks of data
+        api.exec("INSERT INTO daily_updates (person_id, day, updated) SELECT '" + e + "', d::date, true"
+                + " FROM generate_series('2026-02-23'::date, '2026-03-20'::date, interval '1 day') d"
+                + " WHERE extract(isodow FROM d) < 6 ON CONFLICT (person_id, day) DO UPDATE SET updated = true");
+
+        // PROJ-901..920, assigned to Person E and moved to Done by them on 10 Mar
+        api.exec("INSERT INTO issues (key, summary, status, source, external_id, assignee_account_id, resolved_on)"
+                + " SELECT 'PROJ-' || (900 + n), 'Story ' || n, 'Done', 'jira', 'e-' || n, 'person.e', '2026-03-10'"
+                + " FROM generate_series(1, 20) n");
+        api.exec("INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_name, summary,"
+                + " source, external_id, actor_account_id)"
+                + " SELECT i.id, '2026-03-10T10:00:00+05:30', 'transition', 'status',"
+                + " CASE WHEN i.key IN ('PROJ-901', 'PROJ-902', 'PROJ-903') THEN 'To Do' ELSE 'In QA' END, 'Done',"
+                + " 'Person E', 'Status → Done', 'jira', 'done-' || i.key, 'person.e'"
+                + " FROM issues i WHERE i.source = 'jira' AND i.external_id LIKE 'e-%'");
+        api.exec("INSERT INTO jira_violations (rule, occurrence_key, issue_id, person_id, actor_account_id, occurred_at, day)"
+                + " SELECT 'todo_done', 'todo_done:done-' || i.key, i.id, '" + e + "', 'person.e',"
+                + " '2026-03-10T10:00:00+05:30', '2026-03-10'"
+                + " FROM issues i WHERE i.source = 'jira' AND i.key IN ('PROJ-901', 'PROJ-902', 'PROJ-903')");
+
+        // 4 pushes on PROJ-904..907, the one on PROJ-907 late
+        api.exec("INSERT INTO issue_slippage (issue_id, push_count, late_push_count, last_push_at)"
+                + " SELECT i.id, 1, CASE WHEN i.key = 'PROJ-907' THEN 1 ELSE 0 END, '2026-03-09T12:00:00+05:30'"
+                + " FROM issues i WHERE i.source = 'jira' AND i.key IN ('PROJ-904', 'PROJ-905', 'PROJ-906', 'PROJ-907')");
+
+        calc.invalidate(JiraHygiene.TOPIC);
+        calc.invalidate(DisciplineFormulas.DISCIPLINE);
+
+        JsonObject inputs = (JsonObject) TestApi.await(calc.get(DisciplineFormulas.INPUTS, new JsonObject().put("person", e)));
+
+        assertEquals(new JsonArray().add(3).add(1), inputs.getJsonArray("replan"), inputs.encode());
+        assertEquals(new JsonArray().add(3).add(20), inputs.getJsonArray("status"), inputs.encode());
+
+        JsonObject metrics = discipline(e);
+
+        assertEquals(75, metrics.getInteger("replan"));
+        assertEquals(85, metrics.getInteger("status"));
+        assertEquals(List.of("c:-0.25", "d:-0.25"), adjustments(metrics));
+
+        // a stored row wins: 9 proactive and 1 late, 0 wrong of 10
+        api.exec("INSERT INTO discipline_inputs (person_id, replan_proactive, replan_late, status_wrong, status_checked,"
+                + " log_same_pct, dod_pct, review_pct, standup_pct) VALUES ('" + e + "', 9, 1, 0, 10, 100, 100, 100, 100)");
+
+        calc.invalidate(DisciplineFormulas.DISCIPLINE);
+
+        JsonObject stored = discipline(e);
+
+        assertEquals(90, stored.getInteger("replan"));
+        assertEquals(100, stored.getInteger("status"));
+        assertEquals(List.of(), adjustments(stored));
+    }
+
+    private static JsonObject discipline(String person) throws Exception
+    {
+        JsonObject disc = (JsonObject) TestApi.await(calc.get("core.discipline", new JsonObject().put("person", person)));
+
+        return disc.getJsonObject("metrics");
+    }
+
+    /** The adjustments of Discipline metrics as {@code "rule:points"}, rule h (attendance) left out. */
+    private static List<String> adjustments(JsonObject metrics)
+    {
+        return metrics.getJsonArray("adjustments").stream().map(JsonObject.class::cast)
+                .filter(a -> !"h".equals(a.getString("rule")))
+                .map(a -> a.getString("rule") + ":" + a.getDouble("points")).toList();
     }
 
     /** The rule i adjustments of {@code core.discipline} as {@code "i:points"}. */

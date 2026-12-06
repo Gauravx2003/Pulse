@@ -124,10 +124,10 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
 
 ## 5. Action center
 
-- [ ] 5.1 Add `BuildHealthActionProvider` (work module, design decision 8) with the four triggers and their keys: dispute awaiting decision (Medium, direct manager and all.view), repeated own PR breaks (3 in 14 days, Low, manager), nightly regression (red streak of 3 or more with a new failing test, Medium, all.view only, no person) and test results unreadable (Low, Admins). Register it in the work module.
+- [x] 5.1 Add `BuildHealthActionProvider` (work module, design decision 8) with the four triggers and their keys: dispute awaiting decision (Medium, direct manager and all.view), repeated own PR breaks (3 in 14 days, Low, manager), nightly regression (red streak of 3 or more with a new failing test, Medium, all.view only, no person) and test results unreadable (Low, Admins). Register it in the work module.
 
   Verify: provider unit tests for each trigger and threshold edge (2 breaks and 3 breaks; 2 red runs and 3), timeouts raising nothing, a removed break not counting, a nightly item hidden from a Manager without all.view, and an item clearing once its condition ends.
-- [ ] 5.2 Gate `RubberStampActionProvider` on review signals per repo.
+- [x] 5.2 Gate `RubberStampActionProvider` on review signals per repo.
 
   Verify: unit test: with signals off for the repo, no item; with them on, the item as today.
 

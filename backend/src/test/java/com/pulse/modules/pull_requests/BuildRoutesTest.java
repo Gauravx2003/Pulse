@@ -61,7 +61,8 @@ class BuildRoutesTest
     @BeforeAll
     static void start() throws Exception
     {
-        api = TestApi.start(PORT, new JsonObject().put("today", "2026-09-28"), "work", "pull_requests", "bugs", "effort", "progress");
+        api = TestApi.start(PORT, new JsonObject().put("today", "2026-09-28"), "work", "pull_requests", "bugs", "effort", "progress",
+                "action_center");
 
         priya = api.queryOne("SELECT id FROM people WHERE source = 'seed' AND external_id = 'ps'").getString("id");
 
@@ -220,6 +221,10 @@ class BuildRoutesTest
         assertEquals("open", raised.bodyAsJsonObject().getJsonObject("decision").getString("state"));
         assertEquals(409, post(dispute, RoleMatrix.MANAGER, reason).statusCode(), "already disputed");
 
+        // task 5.1: the open dispute is a Medium item for the direct manager and all.view, never for the author
+        assertTrue(actionKeys(RoleMatrix.MANAGER).contains("work.build-dispute:tfs|9001"));
+        assertTrue(actionKeys(RoleMatrix.ADMIN).contains("work.build-dispute:tfs|9001"));
+
         JsonObject audit = api.queryOne("SELECT summary FROM audit_log WHERE action = 'build.disputed' AND target_id = '" + prA + "'");
 
         assertEquals("own_break", new JsonObject(audit.getValue("summary").toString()).getJsonObject("before").getString("attribution"));
@@ -242,6 +247,7 @@ class BuildRoutesTest
         assertEquals(200, removed.statusCode(), removed.bodyAsString());
         assertEquals("removed", removed.bodyAsJsonObject().getJsonObject("check").getString("attribution"));
         assertEquals("Removed by a manager as Flaky", removed.bodyAsJsonObject().getJsonObject("check").getString("why"));
+        assertFalse(actionKeys(RoleMatrix.MANAGER).contains("work.build-dispute:tfs|9001"), "the decision clears the item");
 
         HttpResponse<Buffer> kept = post(decide, RoleMatrix.ADMIN, new JsonObject().put("decision", "keep")
                 .put("reason", "the test caught a real regression"));
@@ -370,7 +376,31 @@ class BuildRoutesTest
         assertEquals(404, api.get(API + "/build-health/def-r/master/runs/" + runNew, RoleMatrix.session(api, RoleMatrix.EMPLOYEE)).statusCode());
     }
 
+    /** Task 5.1: the test-results scope item is for Admins while the TFS connection's last test warned. */
+    @Test
+    @Order(9)
+    void anUnreadableTestScopeIsAnAdminItemUntilASyncReadsTests() throws Exception
+    {
+        api.exec("""
+                INSERT INTO integration_connections (tool, state, test_warnings, updated_at)
+                VALUES ('tfs', 'connected', '[{"code": "tfs_test_results_unreadable", "message": "Test results can''t be read"}]'::jsonb,
+                        '2026-09-27T00:00:00Z')""");
+
+        assertTrue(actionKeys(RoleMatrix.ADMIN).contains("work.build-tests-scope:tfs"));
+        assertFalse(actionKeys(RoleMatrix.MANAGER).contains("work.build-tests-scope:tfs"), "Admins only");
+
+        api.exec("UPDATE build_test_failures SET synced_at = '2026-09-28T00:00:00Z' WHERE external_id = 'tfs|9001|1|1'");
+
+        assertFalse(actionKeys(RoleMatrix.ADMIN).contains("work.build-tests-scope:tfs"), "a sync that read a failed test clears it");
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private static java.util.List<String> actionKeys(String email) throws Exception
+    {
+        return get("/api/v1/action_center/items", email).getJsonArray("items").stream()
+                .map(i -> ((JsonObject) i).getString("key")).toList();
+    }
 
     private static JsonObject row(JsonArray nightly, String definition)
     {

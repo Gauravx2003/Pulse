@@ -503,9 +503,9 @@ public final class WorkloadFormulas implements FormulaModule
     }
 
     /**
-     * {@code work.sprintCultureFacts {person, period}}: {@code {cycles, doneBugs, period}} of the person's
-     * issues of a sprint, the inputs {@code work.cultureInputs} reads for "Median cycle time" and "Bugs
-     * fixed without reopening". Not a periodic formula: it is computed from the issues for closed sprints
+     * {@code work.sprintCultureFacts {person, period}}: {@code {cycles, doneBugs, est, endTime, period}} of the
+     * person's issues of a sprint, the inputs {@code work.cultureInputs} reads for "Median cycle time", "Bugs
+     * fixed without reopening" and "Effort predictability" ({@code endTime}: {@link JiraCulture#endTimeShare}). Not a periodic formula: it is computed from the issues for closed sprints
      * too, so it never depends on the shape of a snapshot frozen earlier.
      */
     private static Future<Object> sprintCultureFacts(CalcContext ctx, JsonObject params)
@@ -514,11 +514,13 @@ public final class WorkloadFormulas implements FormulaModule
 
         return period(ctx, params).compose(period -> sprintIssues(ctx, params, period)
                 .compose(issues -> withIntervalHours(ctx, person, issues))
-                .compose(issues -> Future.all(firstQaDays(ctx, issues), days(ctx, null)).map(all ->
+                .compose(issues -> Future.all(firstQaDays(ctx, issues), days(ctx, null), firstDevEnds(ctx, issues)).map(all ->
                 {
                     JsonObject qaOn = all.resultAt(0);
 
                     Days days = all.resultAt(1);
+
+                    JsonObject firstEnd = all.resultAt(2);
 
                     // change culture-values-real-stack: a cycle ends at the first move into QA (or at resolution),
                     // and an issue with no time in the tool counts its work-interval hours against its estimate
@@ -526,8 +528,37 @@ public final class WorkloadFormulas implements FormulaModule
                             .put("cycles", JiraCulture.cycles(issues, qaOn, days.company()))
                             .put("doneBugs", SprintMetrics.doneBugs(issues))
                             .put("est", JiraCulture.effortAccuracy(issues))
+                            .put("endTime", JiraCulture.endTimeShare(issues, qaOn, firstEnd))
                             .put("period", period.getString("key"));
                 })));
+    }
+
+    /**
+     * Each done issue's first End Time (Dev) day, Asia/Kolkata, from the stored slippage summary
+     * ({@code issue_slippage.original_dev_end}): {@code {issueId: date}}; issues without one are absent.
+     */
+    private static Future<JsonObject> firstDevEnds(CalcContext ctx, List<JsonObject> issues)
+    {
+        UUID[] ids = issues.stream().filter(i -> "Done".equals(i.getString("status")))
+                .map(i -> UUID.fromString(i.getString("id"))).toArray(UUID[]::new);
+
+        if (ids.length == 0)
+        {
+            return Future.succeededFuture(new JsonObject());
+        }
+
+        return WorkSql.rows(ctx, """
+                SELECT issue_id::text AS "issueId",
+                       to_char(original_dev_end AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "firstEnd"
+                FROM issue_slippage
+                WHERE original_dev_end IS NOT NULL AND issue_id = ANY($1::uuid[])""", Tuple.of((Object) ids)).map(rows ->
+        {
+            JsonObject out = new JsonObject();
+
+            rows.forEach(r -> out.put(((JsonObject) r).getString("issueId"), ((JsonObject) r).getString("firstEnd")));
+
+            return out;
+        });
     }
 
     /** Each done issue's first day in a QA status ({@link PhaseDwell#QA_STATUSES}), Asia/Kolkata: {@code {issueId: date}}. */
@@ -971,7 +1002,7 @@ public final class WorkloadFormulas implements FormulaModule
                 WHERE person_id = $1 AND work_date BETWEEN $2 AND $3 GROUP BY work_date""", Tuple.of(person, from, to));
 
         Future<JsonArray> commits = WorkSql.rows(ctx, """
-                SELECT commit_date AS day FROM commit_days
+                SELECT commit_date AS day FROM commit_days_with_people
                 WHERE person_id = $1 AND commit_date BETWEEN $2 AND $3 AND commit_count > 0""", Tuple.of(person, from, to));
 
         Future<IntervalDays> intervals = days.compose(d -> intervalHours(ctx, person, from, to, d));

@@ -137,6 +137,93 @@ class CultureScoreTest
         assertEquals(1.0, value.getDouble("score"), 0.0);
     }
 
+    /**
+     * Change culture-data-coverage: mid-sprint work and help are positive signals. None is no opportunity and left
+     * out, 1 scores 4 and 2 or more score 5.
+     */
+    @Test
+    void extraWorkIsAPositiveSignal()
+    {
+        for (String[] vk : new String[][] {{"Adaptability", "mid_sprint_work_absorbed"}, {"Collaboration", "helped_others"}})
+        {
+            JsonObject none = parameter(CultureScore.valData(vk[0], new JsonObject().put(vk[1], new JsonObject().put("raw", 0)), rules), vk[1]);
+
+            assertTrue(none.getBoolean("notApplicable"), vk[1]);
+            assertEquals("0 — no opportunity", none.getString("display"));
+
+            assertEquals(4, score(vk[0], vk[1], 1), vk[1] + " at 1");
+            assertEquals(5, score(vk[0], vk[1], 2), vk[1] + " at 2");
+            assertEquals(5, score(vk[0], vk[1], 8), vk[1] + " at 8");
+        }
+    }
+
+    private int score(String value, String key, int raw)
+    {
+        return parameter(CultureScore.valData(value, new JsonObject().put(key, new JsonObject().put("raw", raw)), rules), key)
+                .getInteger("score");
+    }
+
+    /**
+     * Change culture-data-coverage task 6.1: notes "sample" and "pool" with no value read "Not enough data", score
+     * nothing, and the value re-normalizes over the parameters that remain.
+     */
+    @Test
+    void tooLittleDataReadsNotEnoughDataAndReNormalizesTheWeights()
+    {
+        JsonObject collaboration = CultureScore.valData("Collaboration", new JsonObject()
+                .put("pr_reviews_given", new JsonObject().put("raw", 15))
+                .put("review_comments_standard", new JsonObject().putNull("raw").put("note", CultureScore.TOO_FEW_SAMPLES)), rules);
+
+        JsonObject comments = parameter(collaboration, "review_comments_standard");
+
+        assertEquals(CultureScore.NOT_ENOUGH_DATA, comments.getString("display"));
+        assertTrue(comments.getBoolean("notApplicable"));
+        assertFalse(comments.getBoolean("sourceMissing"));
+        assertNull(comments.getValue("score"));
+        assertEquals("sample", comments.getString("note"));
+        assertEquals(25, collaboration.getInteger("weight"), "only PR reviews given (25) is weighed");
+        assertEquals(5.0, collaboration.getDouble("score"), 0.0, "15 reviews scores 5 on its own");
+
+        JsonObject picked = parameter(CultureScore.valData("Problem Solving", new JsonObject()
+                .put("others_bugs_fixed_proactively", new JsonObject().putNull("raw").put("note", CultureScore.POOL_TOO_SMALL)), rules),
+                "others_bugs_fixed_proactively");
+
+        assertEquals(CultureScore.NOT_ENOUGH_DATA, picked.getString("display"));
+        assertNull(picked.getValue("score"), "never scores 1 on a tiny pool");
+    }
+
+    /** Change culture-data-coverage task 5.1: Effort predictability on End Time when no done issue has an estimate. */
+    @Test
+    void effortPredictabilityOnEndTimeIsHigherIsBetterAndTheEstimateBasisKeepsItsBands()
+    {
+        JsonObject endTime = parameter(CultureScore.valData("Agility in Execution", new JsonObject()
+                .put("logged_vs_estimate", new JsonObject().put("raw", 80).put("basis", CultureParameters.BASIS_END_TIME)), rules),
+                "logged_vs_estimate");
+
+        assertEquals(4, endTime.getInteger("score"), "80% on time is within ≥ 80");
+        assertTrue(endTime.getBoolean("higherIsBetter"));
+        assertEquals(new JsonArray().add(90).add(80).add(65).add(50), endTime.getJsonArray("bands"));
+        assertTrue(endTime.getString("how").startsWith("On End Time"), endTime.getString("how"));
+        assertEquals(20, endTime.getInteger("weight"), "same weight as the estimate basis");
+        assertEquals("80%", endTime.getString("display"));
+
+        JsonObject estimate = parameter(CultureScore.valData("Agility in Execution", new JsonObject()
+                .put("logged_vs_estimate", new JsonObject().put("raw", 80)), rules), "logged_vs_estimate");
+
+        assertEquals(5, estimate.getInteger("score"), "80% of the estimate is within ≤ 110");
+        assertFalse(estimate.getBoolean("higherIsBetter"));
+        assertEquals(new JsonArray().add(110).add(125).add(140).add(160), estimate.getJsonArray("bands"));
+        assertTrue(estimate.getString("how").startsWith("Hours logged"), estimate.getString("how"));
+
+        JsonObject none = parameter(CultureScore.valData("Agility in Execution", new JsonObject()
+                .put("logged_vs_estimate", new JsonObject().putNull("raw").put("basis", CultureParameters.BASIS_END_TIME))
+                .put("median_cycle_time", new JsonObject().put("raw", 2)), rules), "logged_vs_estimate");
+
+        assertTrue(none.getBoolean("notApplicable"), "no estimate and no End Time: not applicable");
+        assertEquals(new JsonArray().add(110).add(125).add(140).add(160),
+                CultureParameters.of("Agility in Execution").getJsonObject(3).getJsonArray("bands"), "the table is unchanged");
+    }
+
     @Test
     void aZeroCountWithNoOpportunityIsLeftOut()
     {

@@ -29,6 +29,28 @@ class WorkViewsTest
     private static final JsonObject RULES = new JsonObject().put("focus", 6.0).put("dayHours", 8.0);
 
     @Test
+    void pastDaysCarryTheIssuesBehindThemAndTheHeatmapReadsThemBack()
+    {
+        JsonArray days = new JsonArray()
+                .add(new JsonObject().put("date", "2026-12-01").put("kind", "logged").put("hours", 6.0))
+                .add(new JsonObject().put("date", "2026-12-02").put("kind", "logged").put("hours", 0.0))
+                .add(new JsonObject().put("date", "2026-12-03").put("kind", "planned").put("hours", 4.0));
+
+        JsonArray lines = new JsonArray().add(new JsonObject().put("key", "A-1").put("issueId", "i1").put("hoursCounted", 6.0));
+
+        WorkViews.withIssues(days, new JsonObject().put("2026-12-01", lines));
+
+        assertEquals(lines, days.getJsonObject(0).getJsonArray("issues"));
+        assertEquals(new JsonArray(), days.getJsonObject(1).getJsonArray("issues"), "a past day with no issue hours lists none");
+        assertNull(days.getJsonObject(2).getValue("issues"), "a forecast day has no issues behind it");
+
+        JsonObject back = WorkViews.issuesByDay(days);
+
+        assertEquals(Set.of("2026-12-01", "2026-12-02"), back.fieldNames());
+        assertEquals(lines, back.getJsonArray("2026-12-01"));
+    }
+
+    @Test
     void pastDaysCarryTheirIntervalLoadAndUtilization()
     {
         // 23rd: two issues in progress all day; 24th: 3 h worklogs + one issue half a day; 25th: worklogs only

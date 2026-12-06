@@ -158,7 +158,220 @@ class WorkCultureInputsTest
         assertEquals(1, none.getJsonObject("tests_templates_ci").getInteger("raw"), "labelled Jira issues still count");
     }
 
+    /**
+     * Change culture-data-coverage task 6.1: review comment quality is not applicable with note "sample" under 5
+     * comments written in the month, and at 5 it is the share to the standard, whatever {@code prMinSample} (10) says.
+     */
+    @Test
+    void reviewCommentQualityNeedsFiveCommentsWritten()
+    {
+        JsonObject quarter = new JsonObject().put("builds", new JsonObject()).put("kinds", new JsonObject());
+
+        JsonObject four = new JsonObject();
+
+        WorkCultureFormulas.prInputs(four, month(4, 3), quarter, 0, 0);
+
+        assertNull(four.getJsonObject("review_comments_standard").getValue("raw"));
+        assertEquals(WorkCultureFormulas.SAMPLE, four.getJsonObject("review_comments_standard").getString("note"));
+
+        JsonObject five = new JsonObject();
+
+        WorkCultureFormulas.prInputs(five, month(5, 4), quarter, 0, 0);
+
+        assertEquals(80, five.getJsonObject("review_comments_standard").getInteger("raw"), "4 of 5 to the standard");
+        assertNull(five.getJsonObject("review_comments_standard").getString("note"));
+    }
+
+    /**
+     * Change culture-data-coverage task 6.1: self-picked bug fixes are not applicable with note "pool" while fewer than
+     * 5 Bug or Defect issues were moved from unassigned in the quarter, across the project.
+     */
+    @Test
+    void selfPickedBugFixesNeedFiveBugsUnassignedInTheQuarter() throws Exception
+    {
+        int seeded = api.queryOne("""
+                SELECT count(DISTINCT e.issue_id)::int AS n FROM issue_events e JOIN issues i ON i.id = e.issue_id
+                WHERE e.kind = 'assignee_change' AND coalesce(e.from_value, '') = ''
+                  AND lower(i.issue_type) IN ('bug', 'defect')
+                  AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN '2026-07-01' AND '2026-09-30'""")
+                .getInteger("n");
+
+        assertTrue(seeded < 4, "the seed leaves room for the fixture: " + seeded);
+
+        try
+        {
+            for (int n = seeded + 1; n <= 4; n++)
+            {
+                unassignedBug("PROJ-5" + n, n % 2 == 0 ? "Defect" : "Bug");
+            }
+
+            // a story moved from unassigned and a bug moved between two people are not in the pool
+            issue("PROJ-60", "Story", "To Do", "{}", "{}", null, null);
+            event("PROJ-60", "2026-08-10 10:00", "assignee_change", null, "person.a");
+            issue("PROJ-61", "Bug", "To Do", "{}", "{}", null, null);
+            event("PROJ-61", "2026-08-10 10:00", "assignee_change", "person.b", "person.a");
+
+            JsonObject atFour = inputs();
+
+            JsonObject four = atFour.getJsonObject("others_bugs_fixed_proactively");
+
+            assertTrue(missing(atFour, "others_bugs_fixed_proactively"), four.encode());
+            assertEquals(WorkCultureFormulas.POOL, four.getString("note"));
+
+            unassignedBug("PROJ-55", "Bug");
+
+            JsonObject five = inputs().getJsonObject("others_bugs_fixed_proactively");
+
+            assertTrue(five.getValue("raw") instanceof Number, five.encode());
+            assertNull(five.getString("note"));
+        }
+        finally
+        {
+            api.exec("DELETE FROM issue_events WHERE issue_id IN (SELECT id FROM issues WHERE key LIKE 'PROJ-5_' OR key LIKE 'PROJ-6_')");
+            api.exec("DELETE FROM issues WHERE key LIKE 'PROJ-5_' OR key LIKE 'PROJ-6_'");
+        }
+    }
+
+    @Test
+    void breadthCountsTheRepositoryOfALivePullRequestLinkedThroughItsTfsAccount() throws Exception
+    {
+        int before = inputs().getJsonObject("areas_worked_in").getInteger("raw");
+
+        // as the TFS connector stores it: no author_id, only the TFS account, which is linked to Priya
+        api.exec("INSERT INTO external_accounts (person_id, tool, tool_account_id, login)"
+                + " VALUES ('" + priya + "', 'tfs', 'tfs-acct-ps', 'person.a')");
+
+        api.exec("INSERT INTO pull_requests (number, tool, repo, title, status, opened_at, merged_at, lines_changed,"
+                + " author_account_id, source, external_id) VALUES ('9001', 'TFS', 'Fixture-Repo', 'PROJ-30 feat: fixture',"
+                + " 'Completed', '2026-09-01 10:00+05:30', '2026-09-02 10:00+05:30', 10, 'tfs-acct-ps', 'tfs', 'pr-9001')");
+
+        assertEquals(before + 1, inputs().getJsonObject("areas_worked_in").getInteger("raw"), "Fixture-Repo, via the account");
+    }
+
     /** A parameter with no data: {@code raw} is null, which {@code CalcService} answers as "not applicable". */
+    /**
+     * Change culture-data-coverage task 3.3: mid-sprint work and help count pending and confirmed items, never rejected.
+     */
+    @Test
+    void extraWorkCountsPendingAndConfirmedItemsButNotRejectedOnes() throws Exception
+    {
+        JsonObject before = inputs();
+
+        extraItem("midsprint:PROJ-31", "midsprint", "pending");
+        extraItem("midsprint:PROJ-32", "midsprint", "confirmed");
+        extraItem("midsprint:PROJ-33", "midsprint", "rejected");
+        extraItem("help:PROJ-34", "help", "pending");
+        extraItem("help:PROJ-35", "help", "rejected");
+
+        JsonObject after = inputs();
+
+        assertEquals(raw(before, "mid_sprint_work_absorbed") + 2, raw(after, "mid_sprint_work_absorbed"), "pending + confirmed");
+        assertEquals(raw(before, "helped_others") + 1, raw(after, "helped_others"), "the rejected help is left out");
+    }
+
+    /**
+     * Change culture-data-coverage task 5.2: Effort predictability is hours ÷ estimate while a done issue has an
+     * estimate, else the share of done issues finished by their first End Time (Dev), with {@code basis: "endTime"}.
+     */
+    @Test
+    void effortPredictabilityFallsBackToEndTimeWithoutEstimates() throws Exception
+    {
+        JsonObject withEstimates = inputs().getJsonObject("logged_vs_estimate");
+
+        assertTrue(withEstimates.getValue("raw") instanceof Number, "the seed has estimates: " + withEstimates.encode());
+        assertNull(withEstimates.getString("basis"), "the estimate ratio, as before");
+
+        String last3 = "SELECT id FROM sprints WHERE ends_on < '" + TODAY + "' ORDER BY ends_on DESC LIMIT 3";
+
+        JsonObject sprint = api.queryOne("SELECT id::text AS id, ends_on AS ends FROM sprints WHERE ends_on < '" + TODAY
+                + "' ORDER BY ends_on DESC LIMIT 1");
+
+        java.time.LocalDate end = java.time.LocalDate.parse(sprint.getString("ends").substring(0, 10));
+
+        api.exec("CREATE TABLE fixture_estimates AS SELECT id, estimate_hours FROM issues WHERE assignee_id = '" + priya
+                + "' AND estimate_hours IS NOT NULL AND sprint_id IN (" + last3 + ")");
+
+        try
+        {
+            api.exec("UPDATE issues SET estimate_hours = NULL WHERE id IN (SELECT id FROM fixture_estimates)");
+
+            // PROJ-41 and PROJ-42 finish on or before their first End Time, PROJ-43 a day after; PROJ-44 has none
+            doneInSprint("PROJ-41", sprint.getString("id"), end.minusDays(2), end.minusDays(2));
+            doneInSprint("PROJ-42", sprint.getString("id"), end.minusDays(3), end.minusDays(2));
+            doneInSprint("PROJ-43", sprint.getString("id"), end.minusDays(1), end.minusDays(2));
+            doneInSprint("PROJ-44", sprint.getString("id"), end.minusDays(1), null);
+
+            JsonObject endTime = inputs().getJsonObject("logged_vs_estimate");
+
+            assertEquals("endTime", endTime.getString("basis"), endTime.encode());
+            assertEquals(67, endTime.getInteger("raw"), "2 of the 3 done issues with an End Time");
+
+            api.exec("DELETE FROM issue_slippage WHERE issue_id IN (SELECT id FROM issues WHERE key LIKE 'PROJ-4_')");
+
+            JsonObject nothing = inputs();
+
+            assertTrue(missing(nothing, "logged_vs_estimate"), "neither estimates nor End Time: "
+                    + nothing.getJsonObject("logged_vs_estimate").encode());
+        }
+        finally
+        {
+            api.exec("DELETE FROM issues WHERE key IN ('PROJ-41', 'PROJ-42', 'PROJ-43', 'PROJ-44')");
+            api.exec("UPDATE issues i SET estimate_hours = f.estimate_hours FROM fixture_estimates f WHERE i.id = f.id");
+            api.exec("DROP TABLE fixture_estimates");
+        }
+    }
+
+    private static void doneInSprint(String key, String sprintId, java.time.LocalDate resolved, java.time.LocalDate firstEnd)
+            throws Exception
+    {
+        api.exec("INSERT INTO issues (key, summary, issue_type, status, assignee_id, sprint_id, resolved_on, source, external_id)"
+                + " VALUES ('" + key + "', 'Fixture', 'Story', 'Done', '" + priya + "', '" + sprintId + "', '" + resolved
+                + "', 'jira', '" + key + "')");
+
+        if (firstEnd != null)
+        {
+            api.exec("INSERT INTO issue_slippage (issue_id, original_dev_end, current_dev_end) SELECT id, '" + firstEnd
+                    + " 18:00+05:30', '" + firstEnd + " 18:00+05:30' FROM issues WHERE key = '" + key + "'");
+        }
+    }
+
+    /** A {@code work.prStats} month with {@code written} comments, {@code standard} of them to the standard. */
+    private static JsonObject month(int written, int standard)
+    {
+        io.vertx.core.json.JsonArray cm = new io.vertx.core.json.JsonArray();
+
+        for (int i = 0; i < written; i++)
+        {
+            cm.add("comment " + i);
+        }
+
+        return new JsonObject().put("mine", new io.vertx.core.json.JsonArray()).put("rv", new io.vertx.core.json.JsonArray())
+                .put("cm", cm).put("std", standard).put("stdPct", null);
+    }
+
+    /** A Bug or Defect moved from unassigned to Person A in the quarter. */
+    private static void unassignedBug(String key, String type) throws Exception
+    {
+        issue(key, type, "To Do", "{}", "{}", null, null);
+
+        event(key, "2026-08-05 10:00", "assignee_change", null, "person.a");
+    }
+
+    private static void extraItem(String key, String kind, String state) throws Exception
+    {
+        boolean decided = !"pending".equals(state);
+
+        api.exec("INSERT INTO extra_items (detection_key, person_id, kind, ref, title, requested_by, detection_note,"
+                + " evidence_source, occurred_on, is_done, state, decided_at) VALUES ('" + key + ":" + priya + "', '" + priya
+                + "', '" + kind + "', '" + key.substring(key.indexOf(':') + 1) + "', 'Fixture', 'Person B', 'Fixture',"
+                + " 'Jira', '2026-09-15', true, '" + state + "', " + (decided ? "now()" : "NULL") + ")");
+    }
+
+    private static double raw(JsonObject inputs, String key)
+    {
+        return ((Number) inputs.getJsonObject(key).getValue("raw")).doubleValue();
+    }
+
     private static boolean missing(JsonObject inputs, String key)
     {
         return ResultGuard.isNotApplicable(inputs.getJsonObject(key).getValue("raw"));

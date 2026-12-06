@@ -417,7 +417,7 @@ public final class HygieneService
     }
 
     /** True when the violation is the user's own: their person, or a person of their user account. */
-    private static boolean own(JsonObject user, JsonObject violation)
+    static boolean own(JsonObject user, JsonObject violation)
     {
         String personId = violation.getString("personId");
 

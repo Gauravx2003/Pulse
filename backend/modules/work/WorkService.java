@@ -218,7 +218,7 @@ public class WorkService
             Future<Object> onboarding = calc.get(WorkViewFormulas.ONBOARDING, person);
 
             Future<JsonObject> body = live
-                    ? liveWorkItems(person, withPeriod, chosen, from, query, order)
+                    ? liveWorkItems(user, scope, person, withPeriod, chosen, from, query, order)
                     : closedWorkItems(withPeriod, chosen, from, query, order);
 
             boolean planned = PeriodCalendar.isPlanned(period);
@@ -507,8 +507,8 @@ public class WorkService
         });
     }
 
-    private Future<JsonObject> liveWorkItems(JsonObject person, JsonObject withPeriod, String filter, String source, String query,
-                                             String sort)
+    private Future<JsonObject> liveWorkItems(JsonObject user, Scope scope, JsonObject person, JsonObject withPeriod, String filter,
+                                             String source, String query, String sort)
     {
         Future<Object> live = calc.get(WorkloadFormulas.LIVE_SPRINT, person);
 
@@ -516,7 +516,22 @@ public class WorkService
 
         Future<Object> metrics = calc.get(WorkloadFormulas.SPRINT_METRICS, withPeriod);
 
-        Future<Object> daily = calc.get(WorkViewFormulas.DAILY_LOAD, person);
+        // Daily load with the End date pushed violations of the issues behind each past day (read fresh, on a copy)
+        Future<Object> daily = calc.get(WorkViewFormulas.DAILY_LOAD, person).compose(load ->
+        {
+            if (!(load instanceof JsonObject value) || !(value.getValue("days") instanceof JsonArray))
+            {
+                return Future.succeededFuture(load);
+            }
+
+            JsonObject copy = value.copy();
+
+            List<JsonObject> days = new ArrayList<>();
+
+            copy.getJsonArray("days").forEach(day -> days.add((JsonObject) day));
+
+            return PushLinks.attach(ctx.sql(), user, scope, days).map(v -> (Object) copy);
+        });
 
         return Future.all(live, issues, metrics, daily).map(all ->
         {

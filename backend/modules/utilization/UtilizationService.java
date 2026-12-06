@@ -4,6 +4,7 @@ import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.ResultGuard;
 import com.pulse.calc.work.PhaseFormulas;
 import com.pulse.calc.work.TeamFormulas;
+import com.pulse.modules.work.PushLinks;
 import com.pulse.platform.http.ApiException;
 import com.pulse.platform.module.ModuleContext;
 import com.pulse.platform.policy.PolicyService;
@@ -20,7 +21,8 @@ import java.util.UUID;
  * Team utilization (task 9.1, spec work/team-utilization): the visible team for a period. The people
  * come from the policy scope; every number comes from the {@code work.teamLive} and
  * {@code work.teamPeriod} formulas, which are given only those people, and the Phase bottlenecks card
- * from {@code work.phaseBottlenecks} (change phase-dwell-time-tracker).
+ * from {@code work.phaseBottlenecks} (change phase-dwell-time-tracker). The issues behind each heatmap day carry their
+ * End date pushed violations ({@link PushLinks}).
  */
 public final class UtilizationService
 {
@@ -90,14 +92,22 @@ public final class UtilizationService
 
                 boolean everyone = PolicyService.permissions(user).contains("all.view");
 
-                return Future.all(body, phases).map(done -> unassigned((ResultGuard.isNotApplicable(body.result()) ? new JsonObject()
-                                : ((JsonObject) body.result()).copy()), everyone)
-                        .put("phaseBottlenecks", ResultGuard.isNotApplicable(phases.result()) ? null : phases.result())
-                        .put("period", p)
-                        .put("live", live)
-                        .put("team", new JsonObject()
-                                .put("name", String.join(", ", teams))
-                                .put("people", members.result().size())));
+                return Future.all(body, phases).compose(done ->
+                {
+                    JsonObject out = unassigned((ResultGuard.isNotApplicable(body.result()) ? new JsonObject()
+                            : ((JsonObject) body.result()).copy()), everyone);
+
+                    // the End date pushed violations of the issues behind each day, read fresh (a copy of the cache)
+                    JsonArray rows = out.getValue("heatmap") instanceof JsonObject heatmap ? heatmap.getJsonArray("rows") : null;
+
+                    return PushLinks.attach(ctx.sql(), user, scope, PushLinks.heatmapDays(rows)).map(v -> out
+                            .put("phaseBottlenecks", ResultGuard.isNotApplicable(phases.result()) ? null : phases.result())
+                            .put("period", p)
+                            .put("live", live)
+                            .put("team", new JsonObject()
+                                    .put("name", String.join(", ", teams))
+                                    .put("people", members.result().size())));
+                });
             });
         });
     }

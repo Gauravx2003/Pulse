@@ -77,6 +77,211 @@ class TfsMapperPrTest
         assertEquals("na", TfsMapper.buildState(new JsonArray().add(disabled)));
     }
 
+    // Change tfs-build-attribution-and-pr-cleanup task 2.2: blocking policies decide; optional ones only when the
+    // PR has no blocking Build policy. No expectation above moved: their evaluations are all blocking (the fixtures
+    // set isBlocking true, and the inline helper leaves it out, which counts as blocking).
+
+    @Test
+    void blockingApprovedWithOptionalQueuedIsPassed()
+    {
+        assertEquals("passed", TfsMapper.buildState(new JsonArray()
+                .add(build("approved"))
+                .add(optional("queued"))));
+    }
+
+    @Test
+    void blockingApprovedWithOptionalRejectedIsPassed()
+    {
+        assertEquals("passed", TfsMapper.buildState(new JsonArray()
+                .add(optional("rejected"))
+                .add(build("approved"))));
+    }
+
+    @Test
+    void blockingQueuedOnCompletedPrStaysPending()
+    {
+        // Judged not_run ("Not run before merge") by PrStandard (task 3.2), not here.
+        JsonArray evaluations = new JsonArray().add(build("queued")).add(optional("approved"));
+
+        JsonObject row = TfsMapper.pullRequest(fixture("pr-102.json"), evaluations, COLLECTION);
+
+        assertEquals("Completed", row.getString("status"));
+
+        assertEquals("pending", row.getString("build_state"));
+
+        assertNull(row.getValue("build_passed"));
+    }
+
+    @Test
+    void optionalOnlyIsJudgedAsBefore()
+    {
+        assertEquals("failed", TfsMapper.buildState(new JsonArray().add(optional("approved")).add(optional("rejected"))));
+
+        assertEquals("passed", TfsMapper.buildState(new JsonArray().add(optional("approved")).add(optional("approved"))));
+
+        assertEquals("pending", TfsMapper.buildState(new JsonArray().add(optional("approved")).add(optional("queued"))));
+    }
+
+    @Test
+    void notApplicableBlockingLeavesOptionalToDecide()
+    {
+        assertEquals("failed", TfsMapper.buildState(new JsonArray()
+                .add(build("notApplicable"))
+                .add(optional("rejected"))));
+    }
+
+    // ------------------------------------------------------------------ build_runs (task 2.2)
+
+    @Test
+    void rejectedEvaluationGivesBuildRun()
+    {
+        JsonObject preview = new JsonObject()
+                .put("jobName", "Build job")
+                .put("taskName", "Publish Test Results")
+                .put("errors", new JsonArray().add(new JsonObject()
+                        .put("message", "There are one or more test failures detected in result files.")
+                        .put("lineNumber", 1)));
+
+        JsonArray evaluations = evaluations("policy-103.json").copy();
+
+        JsonObject context = evaluations.getJsonObject(0).getJsonObject("context");
+
+        context.put("buildStartedUtc", "2026-11-25T04:06:00Z").put("buildOutputPreview", preview);
+
+        JsonArray runs = TfsMapper.buildRuns(fixture("pr-103.json"), evaluations, COLLECTION);
+
+        assertEquals(1, runs.size());
+
+        JsonObject run = runs.getJsonObject(0);
+
+        assertEquals("tfs|9103", run.getString("external_id"));
+
+        assertEquals("7", run.getString("definition_id"));
+
+        assertEquals("core-service-ci", run.getString("definition_name"));
+
+        assertEquals("pullRequest", run.getString("reason"));
+
+        assertEquals(CORE_REPO, run.getString("repository_id"));
+
+        assertEquals(TfsMapper.ref("pull_requests", "tfs|" + CORE_REPO + "|103"), run.getJsonObject("pull_request_id"));
+
+        assertTrue(run.getBoolean("policy_blocking"));
+
+        assertEquals("rejected", run.getString("evaluation_status"));
+
+        assertFalse(run.getBoolean("evaluation_stale"));
+
+        assertEquals("2026-11-25T04:06Z", run.getString("started_at"));
+
+        assertEquals(preview, run.getJsonObject("preview"));
+
+        assertTrue(run.getString("url").startsWith(COLLECTION + "/"));
+
+        assertTrue(run.getString("url").endsWith("/_build/results?buildId=9103"));
+
+        // Read from the build itself (task 2.3), so never written from the evaluation.
+        for (String column : new String[] {"result", "category", "branch", "commit_id", "detail_captured",
+                "requested_for_account_id", "tests_truncated"})
+        {
+            assertFalse(run.containsKey(column), column);
+        }
+    }
+
+    @Test
+    void evaluationWithoutPreviewOrStartLeavesThemUnwritten()
+    {
+        JsonObject run = TfsMapper.buildRuns(fixture("pr-101.json"), evaluations("policy-101.json"), COLLECTION)
+                .getJsonObject(0);
+
+        assertEquals("queued", run.getString("evaluation_status"));
+
+        assertFalse(run.containsKey("preview"));
+
+        assertFalse(run.containsKey("started_at"));
+    }
+
+    @Test
+    void staleWhenExpiredOrNotCurrent()
+    {
+        JsonObject expired = withBuild(optional("approved"), 501);
+
+        expired.getJsonObject("context").put("isExpired", true);
+
+        JsonObject notCurrent = withBuild(build("rejected"), 502);
+
+        notCurrent.getJsonObject("context").put("buildIsNotCurrent", true);
+
+        JsonArray runs = TfsMapper.buildRuns(fixture("pr-101.json"),
+                new JsonArray().add(expired).add(notCurrent).add(withBuild(build("running"), 503)), COLLECTION);
+
+        assertEquals(3, runs.size());
+
+        assertTrue(runs.getJsonObject(0).getBoolean("evaluation_stale"));
+
+        assertFalse(runs.getJsonObject(0).getBoolean("policy_blocking"));
+
+        assertTrue(runs.getJsonObject(1).getBoolean("evaluation_stale"));
+
+        assertFalse(runs.getJsonObject(2).getBoolean("evaluation_stale"));
+
+        assertEquals("running", runs.getJsonObject(2).getString("evaluation_status"));
+    }
+
+    @Test
+    void onlyBuildEvaluationsWithABuildGiveRuns()
+    {
+        // PR 201: only the reviewer policy. A disabled build policy and one with no build yet give nothing either.
+        assertTrue(TfsMapper.buildRuns(fixture("pr-201.json"), evaluations("policy-201.json"), COLLECTION).isEmpty());
+
+        JsonObject disabled = withBuild(build("rejected"), 601);
+
+        disabled.getJsonObject("configuration").put("isEnabled", false);
+
+        JsonArray runs = TfsMapper.buildRuns(fixture("pr-101.json"),
+                new JsonArray().add(disabled).add(build("queued")), COLLECTION);
+
+        assertTrue(runs.isEmpty());
+
+        assertTrue(TfsMapper.buildRuns(fixture("pr-101.json"), null, COLLECTION).isEmpty());
+    }
+
+    @Test
+    void notApplicableEvaluationStatusIsKept()
+    {
+        JsonObject run = TfsMapper.buildRuns(fixture("pr-101.json"),
+                new JsonArray().add(withBuild(build("notApplicable"), 701)), COLLECTION).getJsonObject(0);
+
+        assertEquals("notApplicable", run.getString("evaluation_status"));
+    }
+
+    @Test
+    void buildNamedTwiceIsOneRunBlockingWhenEitherBlocks()
+    {
+        JsonArray runs = TfsMapper.buildRuns(fixture("pr-101.json"),
+                new JsonArray().add(withBuild(optional("approved"), 801)).add(withBuild(build("approved"), 801)),
+                COLLECTION);
+
+        assertEquals(1, runs.size());
+
+        assertTrue(runs.getJsonObject(0).getBoolean("policy_blocking"));
+    }
+
+    @Test
+    void definitionIdFallsBackToPolicySettings()
+    {
+        JsonObject evaluation = build("rejected").put("context", new JsonObject().put("buildId", 901));
+
+        evaluation.getJsonObject("configuration").put("settings", new JsonObject().put("buildDefinitionId", 12));
+
+        JsonObject run = TfsMapper.buildRuns(fixture("pr-101.json"), new JsonArray().add(evaluation), COLLECTION)
+                .getJsonObject(0);
+
+        assertEquals("12", run.getString("definition_id"));
+
+        assertNull(TfsMapper.buildUrl(null, "Project", 901));
+    }
+
     @Test
     void buildPassedFollowsBuildState()
     {
@@ -300,6 +505,23 @@ class TfsMapperPrTest
                                 .put("id", TfsMapper.BUILD_POLICY_TYPE_ID)
                                 .put("displayName", "Build")))
                 .put("status", status);
+    }
+
+    private static JsonObject optional(String status)
+    {
+        JsonObject evaluation = build(status);
+
+        evaluation.getJsonObject("configuration").put("isBlocking", false);
+
+        return evaluation;
+    }
+
+    private static JsonObject withBuild(JsonObject evaluation, int buildId)
+    {
+        return evaluation.put("context", new JsonObject()
+                .put("buildId", buildId)
+                .put("buildDefinitionId", 7)
+                .put("buildDefinitionName", "core-service-ci"));
     }
 
     private static JsonArray evaluations(String file)

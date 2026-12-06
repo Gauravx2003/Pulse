@@ -1,0 +1,18 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "id": 7402,
+      "name": "Nightly regression",
+      "build": {
+        "id": "9402"
+      },
+      "state": "Completed",
+      "totalTests": 8,
+      "passedTests": 7,
+      "incompleteTests": 0,
+      "notApplicableTests": 0,
+      "unanalyzedTests": 1
+    }
+  ]
+}

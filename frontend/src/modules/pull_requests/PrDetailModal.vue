@@ -2,14 +2,15 @@
 // PR detail (reference 7.3 "PR detail modal"): source, number, repo, status, title; author, dates, size,
 // first review, work item; "PR standard · n%" with Pass / Fail / Pending and the reason of each failure;
 // each reviewer with their vote and every comment with its class, status and a "Try: …" rewrite; the
-// rubber-stamp flag; the link to TFS or GitHub.
-import { ref, watch } from 'vue';
+// rubber-stamp flag; the link to TFS or GitHub. A draft is listed and never scored; an approximate size is the
+// file count, with the reason; a check that does not apply (a build with no build policy) shows N/A and why.
+import { computed, ref, watch } from 'vue';
 import { api } from '@/api/client.js';
 import { Badge } from '@/kit/index.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlLoading, PlModal } from '@/ui/index.js';
 import { num, val } from '../work/presentation.js';
-import { classTone, STATE_LABELS, STATE_TONES } from './presentation.js';
+import { APPROXIMATE_REASON, classTone, NA_REASONS, sizeText, STATE_LABELS, STATE_TONES, toolTone } from './presentation.js';
 
 const props = defineProps({
   prId: { type: String, default: null },
@@ -19,6 +20,22 @@ const emit = defineEmits(['close']);
 
 const data = ref(null);
 const error = ref('');
+
+const draft = computed(() => Boolean(data.value?.pr?.isDraft));
+const size = computed(() => sizeText(data.value?.pr));
+
+/** "120 lines changed in 4 files"; TFS lines are Pulse's own count, so they are labelled as such. */
+const sizeLine = computed(() => {
+  const pr = data.value?.pr ?? {};
+
+  if (size.value.approximate) {
+    return `${size.value.text} changed`;
+  }
+
+  const counted = pr.tool === 'TFS' ? ' (Pulse count)' : '';
+
+  return `${size.value.text} changed${counted} in ${num(pr.filesChanged, 0)} files`;
+});
 
 watch(
   () => props.prId,
@@ -46,27 +63,33 @@ watch(
     <PlLoading v-else-if="!data" />
     <div v-else class="detail">
       <div class="line">
-        <Badge :text="data.pr.tool" :tone="data.pr.tool === 'GitHub' ? 'info' : 'brand'" />
+        <Badge :text="data.pr.tool" :tone="toolTone(data.pr.tool)" />
         <span class="pl-mono">{{ data.pr.number }}</span>
         <span class="pl-caption">{{ data.pr.repo }}</span>
         <Badge :text="data.pr.status" :tone="data.pr.status === 'Completed' ? 'ok' : data.pr.status === 'Active' ? 'info' : ''" />
+        <Badge v-if="draft" text="Draft" />
         <Badge v-if="data.rubberStamp" text="Rubber-stamp" tone="accent" />
       </div>
       <div class="pl-caption">
         {{ data.pr.authorName ?? '—' }} · created {{ formatDate(val(data.pr.openedAt)) }}
         <template v-if="val(data.pr.mergedAt)"> · merged {{ formatDate(val(data.pr.mergedAt)) }}</template>
-        · {{ num(data.pr.linesChanged, 0) }} lines in {{ num(data.pr.filesChanged, 0) }} files
+        · {{ sizeLine }}<template v-if="size.approximate"> <Badge text="Approximate" tone="accent" /></template>
         · first review after {{ num(data.pr.firstReviewHours) }} h · work item {{ val(data.pr.workItemKey) ?? 'none' }}
       </div>
+      <div v-if="size.approximate" class="pl-caption" data-test="size-approximate-reason">Size approximate: {{ APPROXIMATE_REASON }}</div>
       <div v-if="val(data.suggestedTitle)" class="pl-caption">Try: <span class="pl-mono">{{ data.suggestedTitle }}</span></div>
 
       <section aria-labelledby="pr-standard">
-        <h3 id="pr-standard" class="pl-h3">PR standard · {{ Math.round((val(data.score) ?? 0) * 100) }}%</h3>
+        <h3 id="pr-standard" class="pl-h3">
+          PR standard · {{ draft || val(data.score) === null ? 'not scored' : `${Math.round(val(data.score) * 100)}%` }}
+        </h3>
+        <p v-if="draft" class="pl-caption">A draft is not scored, and counts in no PR standard, comment or rubber-stamp figure until it is published.</p>
         <ul class="list">
           <li v-for="c in data.checks" :key="c.k" class="line">
             <Badge :text="STATE_LABELS[c.state]" :tone="STATE_TONES[c.state]" />
             <span>{{ c.l }}</span>
             <span v-if="c.state === 'fail' && val(c.why)" class="pl-caption">— {{ c.why }}</span>
+            <span v-else-if="c.state === 'na'" class="pl-caption">— {{ NA_REASONS[c.k] ?? 'Does not apply to this pull request.' }}</span>
           </li>
         </ul>
       </section>

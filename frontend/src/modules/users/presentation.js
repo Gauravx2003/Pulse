@@ -22,3 +22,19 @@ export function initials(name) {
     .slice(0, 2)
     .toUpperCase();
 }
+
+/** E-mail alias states (change tfs-live-connector 8.3): a proposal waits for HR; only an approved alias counts. */
+export const ALIAS_STATUS = {
+  proposed: { text: 'Pending', tone: 'accent' },
+  approved: { text: 'Approved', tone: 'ok' },
+  rejected: { text: 'Rejected', tone: 'danger' },
+};
+
+export function aliasStatus(status) {
+  return ALIAS_STATUS[status] ?? { text: String(status ?? '—'), tone: '' };
+}
+
+/** A loose client check before sending; the server decides (it also refuses the person's work e-mail). */
+export function looksLikeEmail(text) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(text ?? '').trim());
+}

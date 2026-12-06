@@ -8,6 +8,8 @@
 // The Open issues view (change jira-open-issue-flags, ?view=open) lists every issue of the person that is not
 // Done, in any sprint or none, with Overdue, Stale and Dormant; it does not follow the period picker.
 // An Action center row about several issues opens it with ?keys=A,B: only those issues are listed, until Show all.
+// Each past day of Daily load lists the issues behind its hours; an issue whose End date was pushed shows the End date
+// pushed pill, with Mark legit and Flag for a manager of the person, and the day names the hours on pushed issues.
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
@@ -18,6 +20,8 @@ import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, PlTabs, releaseRange, releaseSprints, releaseState, releaseTitle, showToast } from '@/ui/index.js';
 import IssueDrawer from './IssueDrawer.vue';
+import PushPill from './PushPill.vue';
+import { patchPushes, pushedSplit } from './push.js';
 import {
   HISTORY_FILTERS,
   HISTORY_SORTS,
@@ -341,9 +345,24 @@ const daily = computed(() => {
       hours: h,
       // a past day's util is the heatmap's (worklogs ÷ focus + work intervals ÷ day hours); planned hours ÷ focus
       width: barWidth(val(day.util), focus && h !== null ? (h / focus) * 100 : null),
+      issues: (val(day.issues) ?? []).map((i, n) => ({
+        id: `${val(i.key) ?? 'none'}-${i.source ?? ''}-${n}`,
+        key: val(i.key),
+        issueId: val(i.issueId),
+        summary: val(i.key) ? val(i.summary) ?? '' : 'Worklogs on no issue',
+        hours: val(i.hoursCounted),
+        subTask: !!i.subTask,
+        push: val(i.push),
+      })),
+      split: pushedSplit(h ?? 0, val(day.pushedHours) ?? 0),
     };
   });
 });
+
+/** A review from Daily load: the issue's pill on every day reads the new state. */
+function pushReviewed(issueId, push) {
+  patchPushes((val(data.value?.dailyLoad?.days) ?? []).map((d) => d.issues), issueId, push);
+}
 
 /** The bar's share of the track: 100% sits on the focus mark, the track ends at 140%. */
 function barWidth(util, fallback) {
@@ -550,6 +569,22 @@ function closeDrawer() {
                 <span class="pl-meter-mark" :style="{ left: focusMark }" />
               </span>
               <span class="pl-mono right">{{ d.note ? '—' : hours(d.hours) }}</span>
+              <details v-if="!d.note && d.issues.length" class="day-issues">
+                <summary class="pl-caption">
+                  {{ d.issues.length }} {{ d.issues.length === 1 ? 'issue' : 'issues' }} behind the day<template v-if="d.split"> · {{ d.split }}</template>
+                </summary>
+                <ul :aria-label="`Issues behind ${d.label}`">
+                  <li v-for="i in d.issues" :key="i.id" class="day-issue">
+                    <button v-if="i.key" type="button" class="pl-key link" @click="drawerKey = i.key">{{ i.key }}</button>
+                    <span v-else class="pl-key">—</span>
+                    <span class="day-summary">
+                      {{ i.summary }}<span v-if="i.subTask" class="pl-caption"> · sub-task, not added</span>
+                      <PushPill v-if="i.push" :push="i.push" :issue-key="i.key ?? ''" @reviewed="pushReviewed(i.issueId, $event)" />
+                    </span>
+                    <span class="pl-mono right">{{ hours(i.hours) }}</span>
+                  </li>
+                </ul>
+              </details>
             </li>
           </ul>
         </PlCard>
@@ -730,6 +765,39 @@ function closeDrawer() {
 
 .daily .pl-meter-row {
   grid-template-columns: minmax(70px, 120px) minmax(0, 1fr) 56px;
+}
+
+.day-issues {
+  grid-column: 1 / -1;
+}
+
+.day-issues ul {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+}
+
+.day-issue {
+  display: grid;
+  grid-template-columns: minmax(70px, 120px) minmax(0, 1fr) 56px;
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-1) 0;
+}
+
+.day-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
 }
 
 .right {

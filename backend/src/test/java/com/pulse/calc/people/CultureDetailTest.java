@@ -13,8 +13,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -99,6 +101,41 @@ class CultureDetailTest
         }
 
         assertTrue(checked >= 11 * 5, "checked " + checked);
+    }
+
+    /**
+     * Change culture-data-coverage, task 2.3: the detail explains the PR parameters by their keywords, not by title type
+     * or a missing work item.
+     */
+    @Test
+    void theDetailExplainsThePrParametersByKeyword() throws Exception
+    {
+        JsonObject how = new JsonObject();
+
+        for (Object o : TestApi.await(api.sql().queryList("SELECT id::text AS id FROM people WHERE source = 'seed' ORDER BY name")))
+        {
+            JsonObject pp = new JsonObject().put("person", ((JsonObject) o).getString("id")).put("period", "q:2026-Q3");
+
+            for (String value : List.of("Risk Appetite", "Resourcefulness"))
+            {
+                JsonObject d = (JsonObject) ResultGuard.unguard(TestApi.await(calc.get("people.cultureDetail", pp.copy().put("value", value))));
+
+                d.getJsonArray("parameters", new JsonArray()).forEach(p -> how.put(((JsonObject) p).getString("key"),
+                        ((JsonObject) p).getString("how")));
+            }
+
+            if (how.containsKey("refactor_perf_prs") && how.containsKey("automation_prs"))
+            {
+                break;
+            }
+        }
+
+        assertTrue(how.getString("refactor_perf_prs").contains("refactor, perf or performance in the title or the linked Jira issue's labels"),
+                how.encode());
+        assertTrue(how.getString("automation_prs").contains("pipeline, ci, script, automation or infra in the title, source branch or repository"),
+                how.encode());
+        assertTrue(how.getString("tests_templates_ci").contains("test, testing, junit, pytest or template"), how.encode());
+        assertFalse(how.encode().contains("no work item"), how.encode());
     }
 
     @Test

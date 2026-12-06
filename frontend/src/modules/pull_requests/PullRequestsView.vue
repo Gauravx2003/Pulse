@@ -19,8 +19,9 @@ import { identityCaption, num, pct, val } from '../work/presentation.js';
 import { useViewedPerson } from '../work/useViewedPerson.js';
 import CheckDots from './CheckDots.vue';
 import PrDetailModal from './PrDetailModal.vue';
+import PrSource from './PrSource.vue';
 import PrStandardModal from './PrStandardModal.vue';
-import { approvals, classTone, COMMENT_CLASSES } from './presentation.js';
+import { APPROXIMATE_REASON, approvals, classTone, COMMENT_CLASSES, notEnoughText, sizeText } from './presentation.js';
 
 const TEAM_COLUMNS = [
   { key: 'name', label: 'Person' },
@@ -60,7 +61,7 @@ const PR_COLUMNS = [
   { key: 'pr', label: 'PR' },
   { key: 'title', label: 'Title' },
   { key: 'created', label: 'Created' },
-  { key: 'lines', label: 'Lines', num: true },
+  { key: 'lines', label: 'Size', num: true },
   { key: 'approvals', label: 'Approvals', num: true },
   { key: 'status', label: 'Status' },
   { key: 'checks', label: 'Standard checks' },
@@ -176,8 +177,8 @@ const teamRows = computed(() =>
     merged: num(p.merged, 0),
     firstReview: val(p.firstReview) !== null ? `${num(p.firstReview)} h` : '—',
     reviews: num(p.reviews, 0),
-    stdPct: pct(p.stdPct),
-    stamps: num(p.stamps, 0),
+    stdPct: notEnoughText(p.commentSample) || pct(p.stdPct),
+    stamps: notEnoughText(p.stampSample) || num(p.stamps, 0),
   })),
 );
 
@@ -210,11 +211,10 @@ const teamMix = computed(() => mix(teamStats.value.commentClasses));
 
 const belowRows = computed(() =>
   (team.value?.belowStandard ?? []).map((d) => ({
+    ...source(d.pr),
     id: d.id,
-    pr: `${d.pr.number} · ${d.pr.tool}`,
     title: d.pr.title,
     created: formatDate(val(d.pr.openedAt)),
-    lines: num(d.pr.linesChanged, 0),
     approvals: approvals(d),
     status: d.pr.status,
     checks: d.checks,
@@ -233,14 +233,30 @@ const view = computed(() => val(person.value?.view) ?? {});
 const personMix = computed(() => mix(view.value.comments?.classes));
 const rewrites = computed(() => (view.value.comments?.items ?? []).filter((c) => val(c.rewrite)).slice(0, 6));
 
+/**
+ * The PR, source and size cells of a PR row: number, tool badge and deep link, Draft, and the size ("approximate"
+ * when it is the file count).
+ */
+function source(p) {
+  const size = sizeText(p);
+
+  return {
+    pr: p.number,
+    tool: p.tool,
+    url: val(p.url),
+    draft: Boolean(p.isDraft),
+    lines: size.text,
+    approximate: size.approximate,
+  };
+}
+
 function prRow(p) {
   return {
+    ...source(p),
     id: p.id,
-    pr: `${p.number} · ${p.tool}`,
     title: p.title,
     suggested: val(p.suggestedTitle),
     created: formatDate(val(p.openedAt)),
-    lines: num(p.linesChanged, 0),
     approvals: num(p.approvals, 0),
     status: p.status,
     checks: p.checks,
@@ -266,7 +282,7 @@ const personHistory = computed(() =>
     size: num(h.size, 0),
     reviews: num(h.reviews, 0),
     stdPct: pct(h.stdPct),
-    stamps: num(h.stamps, 0),
+    stamps: notEnoughText(h.stampSample) || num(h.stamps, 0),
   })),
 );
 
@@ -275,6 +291,10 @@ const reviewRows = computed(() =>
 );
 
 const prCount = computed(() => (view.value.prs ?? []).length);
+
+/** "Not enough data (3 of 10 comments)" in place of the comment mix, "… reviews" in place of the rubber-stamps. */
+const commentShort = computed(() => notEnoughText(stats.value.commentSample));
+const stampShort = computed(() => notEnoughText(stats.value.stampSample));
 </script>
 
 <template>
@@ -345,7 +365,15 @@ const prCount = computed(() => (view.value.prs ?? []).length);
 
       <PlCard title="Merged without meeting the standard" subtitle="Lowest first · click a PR for its checks" :empty="!belowRows.length" empty-text="Every merged PR met the standard.">
         <PlTable :columns="PR_COLUMNS" :rows="belowRows" row-key="id" label="PRs merged below the standard" clickable @row-click="detailId = $event.id">
-          <template #cell-checks="{ row }"><CheckDots :checks="row.checks" /></template>
+          <template #cell-pr="{ row }"><PrSource :row="row" /></template>
+          <template #cell-lines="{ row }">
+            <span class="pl-mono">{{ row.lines }}</span>
+            <Badge v-if="row.approximate" text="Approximate" tone="accent" :title="APPROXIMATE_REASON" />
+          </template>
+          <template #cell-checks="{ row }">
+            <span v-if="row.draft" class="pl-caption">Not scored · draft</span>
+            <CheckDots v-else :checks="row.checks" />
+          </template>
         </PlTable>
       </PlCard>
     </template>
@@ -367,7 +395,7 @@ const prCount = computed(() => (view.value.prs ?? []).length);
         <StatTile
           eyebrow="Review comments"
           :value="num((val(stats.cm) ?? []).length, 0)"
-          :foot="`on ${num((val(stats.rv) ?? []).length, 0)} PRs · ${num(stats.stamps, 0)} rubber-stamps`"
+          :foot="`on ${num((val(stats.rv) ?? []).length, 0)} PRs · ${stampShort ? `rubber-stamps: ${stampShort}` : `${num(stats.stamps, 0)} rubber-stamps`}`"
         />
       </PlKpiRow>
 
@@ -386,7 +414,8 @@ const prCount = computed(() => (view.value.prs ?? []).length);
           <template #actions>
             <button type="button" class="pl-btn pl-btn-sm" @click="standardOpen = true">Comment standard</button>
           </template>
-          <ul class="legend">
+          <p v-if="commentShort" class="pl-caption" data-test="comment-mix-short">{{ commentShort }}</p>
+          <ul v-else class="legend">
             <li v-for="c in personMix" :key="c.key"><Badge :text="c.key" :tone="c.tone" /><span class="pl-mono">{{ c.count }}</span></li>
           </ul>
           <div v-if="rewrites.length" class="rewrites">
@@ -411,7 +440,15 @@ const prCount = computed(() => (view.value.prs ?? []).length);
               <div>{{ row.title }}</div>
               <div v-if="row.suggested" class="pl-caption">Try: <span class="pl-mono">{{ row.suggested }}</span></div>
             </template>
-            <template #cell-checks="{ row }"><CheckDots :checks="row.checks" /></template>
+            <template #cell-pr="{ row }"><PrSource :row="row" /></template>
+            <template #cell-lines="{ row }">
+              <span class="pl-mono">{{ row.lines }}</span>
+              <Badge v-if="row.approximate" text="Approximate" tone="accent" :title="APPROXIMATE_REASON" />
+            </template>
+            <template #cell-checks="{ row }">
+              <span v-if="row.draft" class="pl-caption">Not scored · draft</span>
+              <CheckDots v-else :checks="row.checks" />
+            </template>
           </PlTable>
         </div>
       </PlCard>

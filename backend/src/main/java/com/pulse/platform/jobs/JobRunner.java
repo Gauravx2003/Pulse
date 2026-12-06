@@ -115,7 +115,7 @@ public final class JobRunner
     /** Jobs that also run after each successful live sync of {@code tool} ({@link JobSpec#afterSync}). */
     public List<Job> afterSync(String tool)
     {
-        return jobs.values().stream().filter(j -> tool != null && tool.equals(j.spec().afterSync())).toList();
+        return jobs.values().stream().filter(j -> tool != null && j.spec().afterSync().contains(tool)).toList();
     }
 
     /** Jobs due in the minute of {@code time} (company time zone). */

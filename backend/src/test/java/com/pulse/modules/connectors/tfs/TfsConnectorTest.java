@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -201,8 +202,86 @@ class TfsConnectorTest
         assertEquals(new JsonArray().add("core-service").add("web-ui"), result.getJsonArray("repositories"));
         assertEquals(new JsonArray().add("core-service").add("web-ui"),
                 result.getJsonObject("fields").getJsonArray("repositories"), "proposed for the Repositories field");
-        assertEquals(List.of("/DefaultCollection/_apis/connectionData", "/DefaultCollection/PRJ/_apis/git/repositories"),
-                mock.requests().stream().map(r -> r.getString("path")).toList());
+        assertEquals(List.of("/DefaultCollection/_apis/connectionData", "/DefaultCollection/PRJ/_apis/git/repositories",
+                        "/DefaultCollection/PRJ/_apis/test/runs"),
+                mock.requests().stream().map(r -> r.getString("path")).toList(),
+                "the test-results probe last (change tfs-build-attribution-and-pr-cleanup, task 2.5)");
+        assertTrue(result.getJsonArray("warnings").isEmpty(), "test results readable: no warning");
+    }
+
+    /** Change tfs-build-attribution-and-pr-cleanup, task 2.5: a token without Test Management (Read). */
+    @Test
+    void testConnectionPassesWithAWarningWhenTestResultsAreUnreadable() throws Exception
+    {
+        for (int status : new int[] {401, 403})
+        {
+            mock.reset();
+
+            mock.faultOn("/DefaultCollection/PRJ/_apis/test/runs", LiveMockServer.status(status));
+
+            JsonObject result;
+
+            try (LiveContext ctx = context(config(mock.baseUrl())))
+            {
+                result = await(new TfsConnector().testConnection(ctx));
+            }
+
+            assertTrue(result.getBoolean("ok"), status + ": a warning, not a failure");
+            assertEquals(200, result.getInteger("status"));
+            assertNull(result.getString("hint"));
+            assertEquals(new JsonArray().add(new JsonObject()
+                            .put("code", "tfs_test_results_unreadable")
+                            .put("message", "Test results can't be read: add Test Management (Read) to the token")),
+                    result.getJsonArray("warnings"), String.valueOf(status));
+        }
+    }
+
+    @Test
+    void testConnectionIgnoresOtherTestResultAnswers() throws Exception
+    {
+        mock.faultOn("/DefaultCollection/PRJ/_apis/test/runs", LiveMockServer.status(500));
+
+        JsonObject result;
+
+        try (LiveContext ctx = context(config(mock.baseUrl())))
+        {
+            result = await(new TfsConnector().testConnection(ctx));
+        }
+
+        assertTrue(result.getBoolean("ok"));
+        assertTrue(result.getJsonArray("warnings").isEmpty(), "the probe is about the scope only");
+    }
+
+    /** Change tfs-build-attribution-and-pr-cleanup, task 2.5: the PAT checklist names the five Read scopes. */
+    @Test
+    void theTokenHelpAndRequiredScopesListTheFiveReadScopes()
+    {
+        TfsConnector connector = new TfsConnector();
+
+        assertEquals(new JsonArray().add("Code (Read)").add("Build (Read)").add("Identity (Read)")
+                .add("Project and Team (Read)").add("Test Management (Read)"), connector.requiredScopes());
+
+        String help = connector.secretSpec().getString("help");
+
+        for (String scope : new String[] {"Code", "Build", "Identity", "Project and Team", "Test Management"})
+        {
+            assertTrue(help.contains(scope), scope + " in: " + help);
+        }
+
+        assertTrue(help.contains("Read scopes only"));
+    }
+
+    @Test
+    void aFailedTestAsksNothingAboutTestResults() throws Exception
+    {
+        mock.faultOn("/DefaultCollection/PRJ/_apis/git/repositories", LiveMockServer.status(404));
+
+        try (LiveContext ctx = context(config(mock.baseUrl())))
+        {
+            await(new TfsConnector().testConnection(ctx));
+        }
+
+        assertTrue(mock.requests().stream().noneMatch(r -> r.getString("path").endsWith("/_apis/test/runs")));
     }
 
     @Test
@@ -262,7 +341,7 @@ class TfsConnectorTest
     }
 
     @Test
-    void everyRequestCarriesApiVersion60() throws Exception
+    void everyRequestCarriesApiVersion60OrItsPreviewForPreviewOnlyResources() throws Exception
     {
         try (LiveContext ctx = context(config(mock.baseUrl())))
         {
@@ -271,8 +350,57 @@ class TfsConnectorTest
 
         assertFalse(mock.requests().isEmpty());
 
-        mock.requests().forEach(r -> assertEquals("6.0", r.getJsonObject("query").getString("api-version"),
+        mock.requests().forEach(r -> assertEquals(r.getString("path").endsWith("/_apis/connectionData")
+                        ? "6.0-preview" : "6.0", r.getJsonObject("query").getString("api-version"),
                 "api-version on " + r.getString("path")));
+    }
+
+    /**
+     * Azure DevOps Server 2020 serves {@code connectionData} and {@code policy/evaluations} only as previews: a
+     * released {@code 6.0} (or 5.x, 4.1) is refused with a 400 {@code VssInvalidPreviewVersionException}, seen
+     * against the real server in task 10.1. Every other resource keeps the released {@code 6.0}.
+     */
+    @Test
+    void previewOnlyResourcesCarryTheVersionWithItsPreviewFlag()
+    {
+        try (LiveContext ctx = context(config("https://tfs.example.local:8443")))
+        {
+            String project = TfsConnector.project(ctx);
+
+            assertTrue(TfsConnector.url(ctx, "/_apis/connectionData", null).endsWith("?api-version=6.0-preview"));
+            assertTrue(TfsConnector.url(ctx, project + "/_apis/policy/evaluations", Map.of("artifactId", "a"))
+                    .endsWith("&api-version=6.0-preview"));
+
+            assertTrue(TfsConnector.url(ctx, project + "/_apis/git/repositories", null).endsWith("?api-version=6.0"));
+            assertTrue(TfsConnector.url(ctx, "/_apis/identities", null).endsWith("?api-version=6.0"));
+        }
+    }
+
+    /**
+     * TFS sends some absent values as an explicit null (a human thread's {@code "properties": null} on the real server,
+     * task 10.1), and a Vert.x default applies only to a missing key: the mapper then threw a NullPointerException and
+     * the whole sync failed as {@code bad_payload}. Every answer drops its null members first, at any depth, including
+     * nested values a decoded body holds as plain maps and lists.
+     */
+    @Test
+    void answersDropNullMembersAtAnyDepth()
+    {
+        JsonObject thread = new JsonObject("{\"id\": 7, \"status\": \"fixed\", \"properties\": null,"
+                + " \"comments\": [{\"id\": 1, \"commentType\": \"text\", \"content\": null, \"author\": {\"id\": \"x\", \"imageUrl\": null}}]}");
+
+        JsonObject raw = new JsonObject().put("value", new JsonArray().add(thread.getMap()));
+
+        TfsConnector.withoutNulls(raw);
+
+        JsonObject cleaned = raw.getJsonArray("value").getJsonObject(0);
+
+        assertFalse(cleaned.containsKey("properties"));
+        assertFalse(cleaned.getJsonArray("comments").getJsonObject(0).containsKey("content"));
+        assertEquals(new JsonObject().put("id", "x"), cleaned.getJsonArray("comments").getJsonObject(0).getJsonObject("author"));
+        assertEquals(7, cleaned.getInteger("id"));
+
+        // with the null gone, the mapper's defaults apply: a thread with no properties is a human thread
+        assertEquals(null, TfsMapper.threadType(cleaned));
     }
 
     @Test

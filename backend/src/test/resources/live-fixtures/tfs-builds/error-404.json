@@ -1,0 +1,9 @@
+{
+  "$id": "1",
+  "innerException": null,
+  "message": "TF200016: The following project does not exist: PRJ.",
+  "typeName": "Microsoft.TeamFoundation.Core.WebApi.ProjectDoesNotExistWithNameException, Microsoft.TeamFoundation.Core.WebApi",
+  "typeKey": "ProjectDoesNotExistWithNameException",
+  "errorCode": 0,
+  "eventId": 3000
+}

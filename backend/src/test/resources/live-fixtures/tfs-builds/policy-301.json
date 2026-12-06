@@ -1,0 +1,36 @@
+{
+  "value": [
+    {
+      "configuration": {
+        "isEnabled": true,
+        "isBlocking": true,
+        "isDeleted": false,
+        "settings": {
+          "buildDefinitionId": 7,
+          "queueOnSourceUpdateOnly": true,
+          "validDuration": 720
+        },
+        "id": 11,
+        "type": {
+          "id": "0609b952-1397-4640-95ec-e00a01b2c241",
+          "displayName": "Build"
+        }
+      },
+      "artifactId": "vstfs:///CodeReview/CodeReviewId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21/301",
+      "evaluationId": "e0000301-0000-4000-8000-000000000001",
+      "startedDate": "2026-11-26T04:00:00Z",
+      "status": "rejected",
+      "context": {
+        "lastMergeCommitId": "1a935560d359b44bfc714d90b02f064b6167c8be",
+        "buildId": 9301,
+        "buildDefinitionId": 7,
+        "buildDefinitionName": "core-service-ci",
+        "isExpired": false,
+        "buildIsNotCurrent": false,
+        "buildStartedUtc": "2026-11-26T04:00:00Z"
+      },
+      "completedDate": "2026-11-25T04:20:00Z"
+    }
+  ],
+  "count": 1
+}

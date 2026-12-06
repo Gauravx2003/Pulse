@@ -18,7 +18,7 @@
 
       <div v-if="result" class="test-result" role="status" data-test="live-test-result">
         <div class="result-head">
-          <Badge :text="result.ok ? 'Passed' : `Failed${failCode ? ` · ${failCode}` : ''}`" :tone="result.ok ? 'ok' : 'danger'" />
+          <Badge :text="result.ok ? 'Passed' : `Failed${failCode ? ` · ${failureLabel(failCode)}` : ''}`" :tone="result.ok ? 'ok' : 'danger'" />
           <span v-if="stale" class="pl-caption">Values changed since this test. Run Test connection again to save.</span>
         </div>
 
@@ -39,9 +39,16 @@
             <dt>Expiry</dt>
             <dd>{{ result.expiresAt ? `Expires on ${formatDateWithYear(result.expiresAt)}` : 'No expiry reported' }}</dd>
           </template>
-          <template v-if="!result.ok && result.hint">
+          <template v-if="!result.ok && result.hint && result.hint !== failureLabel(failCode)">
             <dt>Check</dt>
             <dd>{{ result.hint }}</dd>
+          </template>
+          <template v-if="runbook">
+            <dt>Fix</dt>
+            <dd data-test="live-test-runbook">
+              Pulse does not trust this server's certificate and never retries without checking it. Install the
+              certificate as the runbook says: <span class="pl-mono">{{ runbook }}</span>
+            </dd>
           </template>
         </dl>
 
@@ -97,6 +104,7 @@ import { formatDateWithYear } from '@/ui/format.js';
 import { PlFormError, PlModal, showToast } from '@/ui/index.js';
 import LiveFields from './LiveFields.vue';
 import { accountText, configBody, initialValues, proposals, validate, warningText } from './liveForm.js';
+import { failureLabel, failureRunbook } from './presentation.js';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -124,6 +132,7 @@ const canSave = computed(() => Boolean(result.value?.ok && result.value?.proof) 
 const account = computed(() => accountText(result.value?.account));
 const warnings = computed(() => (result.value?.warnings ?? []).map(warningText).filter(Boolean));
 const failCode = computed(() => (result.value?.ok ? '' : (result.value?.status ?? result.value?.code ?? '')));
+const runbook = computed(() => (result.value?.ok ? '' : failureRunbook(result.value?.code)));
 
 function clear(obj) {
   Object.keys(obj).forEach((k) => delete obj[k]);

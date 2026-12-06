@@ -1,7 +1,7 @@
 <script setup>
-// One dot per PR standard check: pass, fail or pending (left out of the score). Label and state are
-// in each dot's accessible name.
-import { STATE_LABELS } from './presentation.js';
+// One dot per PR standard check: pass, fail, pending or N/A (both left out of the score; N/A is a dashed
+// ring, e.g. a build with no build policy). Label, state and an N/A's reason are in each dot's accessible name.
+import { checkTitle } from './presentation.js';
 
 defineProps({
   checks: { type: Array, required: true },
@@ -16,8 +16,8 @@ defineProps({
       role="listitem"
       class="dot"
       :class="`is-${c.state}`"
-      :title="`${c.l}: ${STATE_LABELS[c.state] ?? c.state}`"
-      :aria-label="`${c.l}: ${STATE_LABELS[c.state] ?? c.state}`"
+      :title="checkTitle(c)"
+      :aria-label="checkTitle(c)"
     />
   </span>
 </template>
@@ -44,5 +44,10 @@ defineProps({
 .dot.is-fail {
   background: var(--danger);
   border-color: var(--danger);
+}
+
+.dot.is-na {
+  background: transparent;
+  border-style: dashed;
 }
 </style>

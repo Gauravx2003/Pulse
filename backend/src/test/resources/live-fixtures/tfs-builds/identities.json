@@ -1,0 +1,48 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+      "descriptor": "System.Security.Principal.WindowsIdentity;S-1-5-21-1000-1000-1000-A",
+      "subjectDescriptor": "win.UzEtNS0yMS0xMDAwLTEwMDAtMTAwMC0A",
+      "providerDisplayName": "Person A",
+      "isActive": true,
+      "isContainer": false,
+      "members": [],
+      "memberOf": [],
+      "memberIds": [],
+      "properties": {
+        "SchemaClassName": {
+          "$type": "System.String",
+          "$value": "User"
+        },
+        "Description": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Domain": {
+          "$type": "System.String",
+          "$value": "Windows Identity"
+        },
+        "Account": {
+          "$type": "System.String",
+          "$value": "EXAMPLE\\person.a"
+        },
+        "DN": {
+          "$type": "System.String",
+          "$value": ""
+        },
+        "Mail": {
+          "$type": "System.String",
+          "$value": "person.a@example.com"
+        },
+        "SpecialType": {
+          "$type": "System.String",
+          "$value": "Generic"
+        }
+      },
+      "resourceVersion": 2,
+      "metaTypeId": 0
+    }
+  ]
+}

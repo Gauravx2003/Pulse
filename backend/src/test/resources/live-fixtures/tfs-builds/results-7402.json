@@ -1,0 +1,15 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "id": 100000,
+      "outcome": "Failed",
+      "automatedTestName": "Core.Service.Tests.SchedulerTests.Test000",
+      "testCaseTitle": "Test000",
+      "errorMessage": "Assert.AreEqual failed. Expected:<0>. Actual:<1>.",
+      "testRun": {
+        "id": "7402"
+      }
+    }
+  ]
+}

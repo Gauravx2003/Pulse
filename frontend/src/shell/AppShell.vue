@@ -16,6 +16,7 @@
       </template>
       <div class="pl-nav-foot">
         <span class="pl-caption">{{ me.user.name }} · {{ me.role }}</span>
+        <RouterLink to="/profile" class="pl-btn pl-btn-sm">My profile</RouterLink>
         <button type="button" class="pl-btn pl-btn-sm" @click="emit('sign-out')">Sign out</button>
       </div>
     </nav>
@@ -35,6 +36,7 @@
             <li><b>{{ me.user.name }}</b> · {{ me.role }}</li>
             <li v-if="item">{{ item.group }}</li>
             <li v-if="item" aria-current="page">{{ item.label }}</li>
+            <li v-else-if="route.meta.crumb" aria-current="page">{{ route.meta.crumb }}</li>
           </ol>
         </nav>
         <PersonSelector v-if="showPersonSelector" />

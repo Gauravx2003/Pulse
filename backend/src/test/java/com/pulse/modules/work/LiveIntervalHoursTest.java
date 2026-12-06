@@ -288,16 +288,28 @@ class LiveIntervalHoursTest
                 + key + "'");
     }
 
-    /** The assignee changed to Priya's Jira account on {@code day} at 09:00, after the sprint started. */
+    private static int takeovers;
+
+    /** The assignee changed to Priya's Jira account on {@code day} from 09:00, after the sprint started. */
     private static void takeover(String key, LocalDate day) throws Exception
     {
         takeover(key, day, "priya.iv");
     }
 
+    /**
+     * Started first (a takeover is a reassignment while In Progress), and 5 minutes after the previous one, so the
+     * fixture's takeovers are not a bulk edit (change culture-data-coverage).
+     */
     private static void takeover(String key, LocalDate day, String account) throws Exception
     {
+        String at = java.time.LocalTime.of(9, 0).plusMinutes(5L * takeovers++).toString();
+
         api.exec("INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_name, summary, source,"
-                + " external_id, synced_at, actor_account_id) SELECT id, '" + day + " 09:00+05:30', 'assignee_change', 'assignee',"
+                + " external_id, synced_at) SELECT id, '" + day + " 08:00+05:30', 'transition', 'status', 'To Do', 'In Progress',"
+                + " 'Arjun M', 'Status → In Progress', 'jira', '" + key + ":started', now() FROM issues WHERE key = '" + key + "'");
+
+        api.exec("INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_name, summary, source,"
+                + " external_id, synced_at, actor_account_id) SELECT id, '" + day + " " + at + "+05:30', 'assignee_change', 'assignee',"
                 + " 'arjun.m', '" + account + "', 'Rahul Verma', 'Assignee → Priya', 'jira', '" + key + ":takeover', now(), 'rahul.v'"
                 + " FROM issues WHERE key = '" + key + "'");
     }

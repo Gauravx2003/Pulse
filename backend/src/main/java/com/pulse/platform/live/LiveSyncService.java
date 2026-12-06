@@ -237,8 +237,13 @@ public final class LiveSyncService
 
             // the client also trusts the PEM configured for the tool (live.tls.trust.<tool>), read off the event loop
             return GuardedHttp.create(ctx.vertx(), tool, origins, ctx.config())
-                    .compose(http -> fetch(connector, LiveContext.of(tool, config, secret, http, ctx.accounts(),
-                            new LiveLookupRepository(ctx.sql())::rows), since, state, entities, full));
+                    .compose(http ->
+                    {
+                        LiveLookupRepository stored = new LiveLookupRepository(ctx.sql());
+
+                        return fetch(connector, LiveContext.of(tool, config, secret, http, ctx.accounts(), stored::rows,
+                                stored::ruleSet), since, state, entities, full);
+                    });
         });
     }
 

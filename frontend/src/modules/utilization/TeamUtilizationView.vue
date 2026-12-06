@@ -15,6 +15,9 @@
 // drawer (the full formula and every issue; an issue opens the Issue drawer). A past day reads the hours of the issues
 // in progress and the worklogs of that day; a day from today on, and Work in the live People table, the forecast:
 // remaining hours of the open issues ÷ the capacity hours left. A person's name still opens their Overview.
+// An issue behind a past day whose End date was pushed shows the End date pushed pill (pushes ignored as a typo or bulk
+// update left out), with Mark legit and Flag for a manager of the person; the day's header splits out the hours on
+// pushed issues, which still count toward the day.
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
@@ -27,6 +30,8 @@ import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlDrawer, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints, releaseState, releaseTitle, showToast } from '@/ui/index.js';
 import ActiveSprintDialog from '../work/ActiveSprintDialog.vue';
 import IssueDrawer from '../work/IssueDrawer.vue';
+import PushPill from '../work/PushPill.vue';
+import { patchPushes, pushedSplit, pushText } from '../work/push.js';
 import { band, delivered, deliveryUnit, hours, initials, num, pct, statusLabel, statusTitle, toolUrl, val } from '../work/presentation.js';
 import PhaseBottlenecksCard from './PhaseBottlenecksCard.vue';
 
@@ -337,7 +342,15 @@ function dayTip(cell) {
   const issues = b.issues ?? [];
   const lines = [`${formatDate(cell.date)} · ${num(cell.value, 0)}% (${dayParts(b)})${b.capped ? ` · ${num(b.uncappedPct, 0)}% capped` : ''}`];
 
-  issues.slice(0, TIP_ISSUES).forEach((i) => lines.push(`${i.key ?? '—'} — ${num(i.hoursCounted)} h · ${statusLabel(i)}`));
+  const split = pushedSplit(b.inProgressHours + b.worklogHours, b.pushedHours);
+
+  if (split) {
+    lines.push(split);
+  }
+
+  issues
+    .slice(0, TIP_ISSUES)
+    .forEach((i) => lines.push(`${i.key ?? '—'} — ${num(i.hoursCounted)} h · ${statusLabel(i)}${i.push ? ` · ${pushText(i.push)}` : ''}`));
 
   if (!issues.length) {
     lines.push('No issue hours on this day');
@@ -547,8 +560,24 @@ const breakdownRows = computed(() => {
     source: `${SOURCE_LABELS[i.source] ?? ''}${i.subTask ? ' · sub-task, not added' : ''}`,
     due: i.dueDate ? formatDate(i.dueDate) : '—',
     hours: hours(b.kind === 'day' ? i.hoursCounted : i.remainingHours),
+    issueId: i.issueId ?? null,
+    push: b.kind === 'day' ? i.push ?? null : null,
   }));
 });
+
+// the day's hours split: all of them count, this names the part on End date pushed issues
+const breakdownSplit = computed(() => {
+  const b = breakdown.value;
+
+  return b?.kind === 'day' ? pushedSplit(b.day.inProgressHours + b.day.worklogHours, b.day.pushedHours) : null;
+});
+
+/** A review from the breakdown: the issue's pill on every day of every row reads the new state. */
+function pushReviewed(issueId, push) {
+  const lists = (data.value?.heatmap?.rows ?? []).flatMap((r) => (r.cells ?? []).map((c) => c.breakdown?.issues));
+
+  patchPushes(lists, issueId, push);
+}
 
 function openBreakdownIssue(key) {
   if (!key) {
@@ -1044,6 +1073,7 @@ function reassign() {
       @close="breakdown = null"
     >
       <template v-if="breakdown">
+        <p v-if="breakdownSplit" class="pushed-split pl-mono">{{ breakdownSplit }}</p>
         <div class="formula" aria-label="Calculation">
           <p v-for="line in breakdownFormula" :key="line" class="pl-mono">{{ line }}</p>
         </div>
@@ -1090,6 +1120,12 @@ function reassign() {
           @row-click="openBreakdownIssue($event.key)"
         >
           <template #cell-key="{ row }"><span class="pl-key nowrap">{{ row.key ?? '—' }}</span></template>
+          <template #cell-summary="{ row }">
+            <span class="summary">
+              {{ row.summary }}
+              <PushPill v-if="row.push" :push="row.push" :issue-key="row.key ?? ''" @reviewed="pushReviewed(row.issueId, $event)" />
+            </span>
+          </template>
           <template #cell-status="{ row }">
             <Badge v-if="row.status" :text="row.statusLabel" :tone="statusTone(row.status)" :title="row.statusTitle || undefined" />
           </template>
@@ -1135,6 +1171,18 @@ function reassign() {
 .flags {
   display: inline-flex;
   flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.pushed-split {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-1);
 }
 

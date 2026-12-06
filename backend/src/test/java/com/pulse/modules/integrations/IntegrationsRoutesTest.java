@@ -365,6 +365,20 @@ class IntegrationsRoutesTest
     // ------------------------------------------------------------------ settings
 
     @Test
+    void tfsSyncsEveryFifteenMinutesByDefault() throws Exception
+    {
+        // change tfs-live-connector 8.1: the demo TFS row (S140) took the column default webhooks_hourly before
+        // quarter_hourly existed; S141 (and V142 for databases seeded earlier) moves it to TFS's own default
+        JsonObject tfs = api.get(BASE + "/tools/tfs", admin).bodyAsJsonObject();
+
+        assertEquals("quarter_hourly", tfs.getString("syncMode"));
+        assertTrue(tfs.getJsonArray("syncModes").contains("quarter_hourly"));
+
+        // a tool that does send webhooks keeps the column default
+        assertEquals("webhooks_hourly", api.get(BASE + "/tools/jira", admin).bodyAsJsonObject().getString("syncMode"));
+    }
+
+    @Test
     void settingsFormShowsScopesAndWarnsOnWriteScope() throws Exception
     {
         JsonObject jira = api.get(BASE + "/tools/jira", admin).bodyAsJsonObject();

@@ -20,7 +20,8 @@ See proposal.md (Why) for the motivation and the measured fill rates. The pieces
   - from Rules: `prTitle`, `prMinAppr`, `prMaxLines`, `prDesc`, `prItem`, `prThreads` and `prCmtMin`
   - Rubber-stamp is hard-coded at more than 200 lines.
 - **The target server:** Azure DevOps Server 2020, on-prem.
-  - API versions 5.0–6.0 answer and 7.0 is refused.
+  - API versions 5.0–6.1 answer and 7.0 is refused. The connector pins 6.0.
+  - `_apis/connectionData` and `_apis/policy/evaluations` are preview-only: a released version gets a 400 (`VssInvalidPreviewVersionException`), so those two carry `6.0-preview`. Found in the task 10.1 check against the real server.
   - HTTPS uses a self-signed certificate whose SANs list the short host name and the FQDN.
   - PR identities are domain accounts with no e-mail. `_apis/identities` returns `Mail`.
   - Build results appear only as `Build` policy evaluations, and only on PRs into `master`. `/pullrequests/{id}/statuses` is empty.

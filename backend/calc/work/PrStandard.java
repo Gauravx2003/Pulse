@@ -72,10 +72,8 @@ public final class PrStandard
             "^(praise|suggestion|issue|question|nitpick|todo|thought|chore)(\\s*\\((blocking|non-blocking|if-minor)\\))?:\\s*(.+)$",
             Pattern.CASE_INSENSITIVE);
 
-    /** The conventional type of a PR title ("PROJ-1 refactor(alarms): ..." → refactor), with or without a work item. */
-    private static final Pattern TITLE_TYPE = Pattern.compile(
-            "^(?:[A-Za-z][A-Za-z0-9]*-\\d+\\s+)?(feat|fix|refactor|perf|test|docs|chore|build|ci)(?:\\([^)]*\\))?!?:",
-            Pattern.CASE_INSENSITIVE);
+    /** Splits text into the words of the PR keyword classes: runs of letters and digits. */
+    private static final Pattern NON_WORD = Pattern.compile("[^a-z0-9]+");
 
     private static final Pattern NEEDS_LENGTH = Pattern.compile("^(issue|suggestion|todo)$", Pattern.CASE_INSENSITIVE);
 
@@ -362,30 +360,115 @@ public final class PrStandard
                         .count())
                 .put("automation", (int) mine.stream()
                         .filter(pr -> "Completed".equals(pr.getString("status")))
-                        .filter(pr -> pr.getString("workItemKey") == null || pr.getString("workItemKey").isBlank()
-                                || AUTOMATION_TYPES.contains(String.valueOf(titleType(pr.getString("title")))))
+                        .filter(PrStandard::automation)
                         .count())
                 .put("tests", (int) mine.stream()
                         .filter(pr -> "Completed".equals(pr.getString("status")))
-                        .filter(pr -> "test".equals(titleType(pr.getString("title"))))
+                        .filter(PrStandard::tests)
                         .count());
     }
 
     /**
-     * Title types of tooling work ("Internal tools, scripts & automation PRs"): a merged PR of one of these types, or
-     * with no work item, counts.
+     * Words of the automation class ("Internal tools, scripts & automation PRs"), looked for in the title, source branch
+     * and repository (change culture-data-coverage, design decision 2).
      */
-    public static final java.util.Set<String> AUTOMATION_TYPES = java.util.Set.of("chore", "build", "ci");
+    public static final Set<String> AUTOMATION_WORDS = Set.of("pipeline", "ci", "script", "automation", "infra");
+
+    /** Words of the refactor/perf class ("Core refactoring / perf PRs"), looked for in the title and linked labels. */
+    public static final Set<String> REFACTOR_PERF_WORDS = Set.of("refactor", "perf", "performance");
 
     /**
-     * The conventional type of a PR title in lower case ({@code refactor}, {@code perf}, {@code test}, {@code chore},
-     * {@code build}, {@code ci}, ...), or null when the title has none (change culture-values-real-stack).
+     * Words of the tests class ("Reusable templates & test coverage"), looked for in the title and linked labels;
+     * {@code testing} so that a label such as "Automation-Testing" counts.
      */
-    public static String titleType(String title)
-    {
-        Matcher m = TITLE_TYPE.matcher(title == null ? "" : title.strip());
+    public static final Set<String> TEST_WORDS = Set.of("test", "testing", "junit", "pytest", "template");
 
-        return m.find() ? m.group(1).toLowerCase(java.util.Locale.ROOT) : null;
+    /**
+     * The words of the texts in lower case, split on anything but letters and digits ("QA Pipeline" → qa, pipeline;
+     * "feature/ci-fix" → feature, ci, fix). A word ending in s is also kept without it, so a plural matches its
+     * singular ("scripts" → script).
+     */
+    static Set<String> words(Collection<String> texts)
+    {
+        Set<String> out = new HashSet<>();
+
+        for (String text : texts)
+        {
+            if (text == null)
+            {
+                continue;
+            }
+
+            for (String word : NON_WORD.split(text.toLowerCase(Locale.ROOT)))
+            {
+                if (word.isEmpty())
+                {
+                    continue;
+                }
+
+                out.add(word);
+
+                if (word.length() > 2 && word.endsWith("s"))
+                {
+                    out.add(word.substring(0, word.length() - 1));
+                }
+            }
+        }
+
+        return out;
+    }
+
+    /** Whether the PR's title, source branch or repository holds a word of {@link #AUTOMATION_WORDS}. */
+    public static boolean automation(JsonObject pr)
+    {
+        return hasAny(words(Arrays.asList(pr.getString("title"), pr.getString("sourceBranch"), pr.getString("repo"))),
+                AUTOMATION_WORDS);
+    }
+
+    /** Whether the PR's title or linked Jira labels hold a word of {@link #TEST_WORDS}. */
+    public static boolean tests(JsonObject pr)
+    {
+        return hasAny(titleAndLabels(pr), TEST_WORDS);
+    }
+
+    /**
+     * {@code refactor} or {@code perf} when the PR's title or linked Jira labels hold a word of
+     * {@link #REFACTOR_PERF_WORDS} (refactor first, so a PR counts once), else null.
+     */
+    public static String refactorPerf(JsonObject pr)
+    {
+        Set<String> words = titleAndLabels(pr);
+
+        if (words.contains("refactor"))
+        {
+            return "refactor";
+        }
+
+        return words.contains("perf") || words.contains("performance") ? "perf" : null;
+    }
+
+    private static Set<String> titleAndLabels(JsonObject pr)
+    {
+        List<String> texts = new ArrayList<>();
+
+        texts.add(pr.getString("title"));
+
+        pr.getJsonArray("workItemLabels", new JsonArray()).forEach(label -> texts.add(String.valueOf(label)));
+
+        return words(texts);
+    }
+
+    private static boolean hasAny(Set<String> words, Set<String> keywords)
+    {
+        for (String keyword : keywords)
+        {
+            if (words.contains(keyword))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** {@code {judged, clean}}: own PRs with a build result, and those whose build passed ("Clean PR builds"). */
@@ -410,14 +493,14 @@ public final class PrStandard
         return new JsonObject().put("judged", judged).put("clean", clean);
     }
 
-    /** Merged own PRs by title type ({@link #titleType}); a title with no type is not counted. */
+    /** Merged own PRs as {@code {refactor, perf}} by {@link #refactorPerf}; a PR of neither class is not counted. */
     private static JsonObject kinds(List<JsonObject> mine)
     {
         JsonObject out = new JsonObject();
 
         for (JsonObject pr : mine)
         {
-            String type = "Completed".equals(pr.getString("status")) ? titleType(pr.getString("title")) : null;
+            String type = "Completed".equals(pr.getString("status")) ? refactorPerf(pr) : null;
 
             if (type != null)
             {

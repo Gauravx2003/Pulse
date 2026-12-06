@@ -52,6 +52,7 @@
       </p>
       <PlFormError :message="formError" />
     </form>
+    <AliasesPanel v-if="showAliases" :person-id="user.personId" :name="user.name" />
     <template #actions>
       <button type="button" class="pl-btn" @click="emit('close')">Cancel</button>
       <button type="button" class="pl-btn pl-btn-primary" :disabled="busy" @click="save">
@@ -66,9 +67,13 @@
 // Add form has no password field and the user is invited by a set-password link (this overrides the
 // reference's "Temporary password"). Managers can only add Employees who report to them, in their own department
 // (the department field is locked to it); Admin chooses any department of the list kept under Departments.
+// Editing a person with a performance profile, a users.all holder (HR) also gets their e-mail aliases
+// (change tfs-live-connector 8.3), which save on their own, apart from Save.
 import { computed, reactive, ref, watch } from 'vue';
 import { ApiError, api } from '@/api/client.js';
+import { can } from '@/shell/session.js';
 import { PlField, PlFormError, PlModal, showToast } from '@/ui/index.js';
+import AliasesPanel from './AliasesPanel.vue';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -83,6 +88,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved']);
 
 const isNew = computed(() => !props.user);
+const showAliases = computed(() => !isNew.value && Boolean(props.user?.personId) && can('users.all'));
 
 const form = reactive({ name: '', email: '', roleId: '', managerId: '', title: '', department: '', level: '', status: '' });
 const errors = reactive({});

@@ -1,0 +1,32 @@
+{
+  "id": 9301,
+  "buildNumber": "2026.9301",
+  "status": "completed",
+  "result": "failed",
+  "queueTime": "2026-11-26T04:01:00Z",
+  "startTime": "2026-11-26T04:01:00Z",
+  "finishTime": "2026-11-26T04:31:00Z",
+  "url": "{{baseUrl}}/DefaultCollection/PRJ/_apis/build/Builds/9301",
+  "uri": "vstfs:///Build/Build/9301",
+  "definition": {
+    "id": 7,
+    "name": "core-service-ci"
+  },
+  "project": {
+    "id": "c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21",
+    "name": "PRJ"
+  },
+  "sourceBranch": "refs/pull/301/merge",
+  "sourceVersion": "3333333333333333333333333333333333333333",
+  "reason": "pullRequest",
+  "requestedFor": {
+    "displayName": "Person A",
+    "id": "a1a1a1a1-0000-4000-8000-00000000000a",
+    "uniqueName": "EXAMPLE\\person.a"
+  },
+  "repository": {
+    "id": "5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11",
+    "type": "TfsGit",
+    "name": "core-service"
+  }
+}

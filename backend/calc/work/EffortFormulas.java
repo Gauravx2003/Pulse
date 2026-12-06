@@ -35,6 +35,12 @@ import java.util.UUID;
  * {@code to_value} are the people ids when matched, otherwise the names, and a live event's are Jira
  * usernames, read as people through {@code from_person} and {@code to_person} of
  * {@code issue_events_with_actor} (V294). Bot events never count.
+ *
+ * <p>A takeover is a reassignment to the person while the issue was In Progress or In Review (its last status move
+ * before the reassignment), not back to someone who held it before, and not part of a bulk edit: the same actor
+ * reassigning another issue within {@value #BULK_EDIT_SECONDS} seconds. A mid-sprint addition is a sprint change
+ * after the sprint started that is not part of a bulk edit (the same actor moving another issue's sprint within that
+ * window). Each counts once per issue in the period (change culture-data-coverage).
  */
 public final class EffortFormulas implements FormulaModule
 {
@@ -57,6 +63,12 @@ public final class EffortFormulas implements FormulaModule
     public static final String CULTURE_ITEMS = "work.extraMileItems";
 
     public static final String DETECTED = "work.extraDetected";
+
+    /**
+     * Changes of the same kind by the same actor on other issues within this many seconds are a bulk edit (triage or
+     * sprint planning): never a takeover or a mid-sprint addition (change culture-data-coverage).
+     */
+    static final int BULK_EDIT_SECONDS = 60;
 
     /**
      * The Daily log calendar of a person's period (task 11.3).
@@ -93,7 +105,7 @@ public final class EffortFormulas implements FormulaModule
                 Formula.of(TEAM, Set.of("team", "period"), topics, safe(EffortFormulas::team)),
                 Formula.of(TOTALS, Set.of("people", "period"), topics, safe(EffortFormulas::totals)),
                 Formula.of(CULTURE_ITEMS, Set.of("person", "period"), topics, safe(EffortFormulas::cultureItems)),
-                Formula.of(DETECTED, Set.of("person", "period"), topics, safe(EffortFormulas::detected)),
+                Formula.of(DETECTED, Set.of("person", "period", "includeSaved"), topics, safe(EffortFormulas::detected)),
                 Formula.of(DAILY_LOG, Set.of("person", "period"), topics, safe(EffortFormulas::dailyLog)),
                 Formula.of(CULTURE_UPDATES, Set.of("person"), Set.of(EXTRA_ITEMS, CalcService.PERFORMANCE), safe(EffortFormulas::cultureUpdates)));
     }
@@ -344,13 +356,17 @@ public final class EffortFormulas implements FormulaModule
     }
 
     /**
-     * {@code work.extraDetected {person, period}}: unplanned and extra work found in the period's data
-     * that is not an extra-mile item yet, each with its {@code detectionKey}, points and evidence.
-     * Visits are Track 3's and are not detected here.
+     * {@code work.extraDetected {person, period, includeSaved?}}: unplanned and extra work found in the period's
+     * data that is not an extra-mile item yet, each with its {@code detectionKey}, points and evidence. With
+     * {@code includeSaved: true} the items already saved are listed too, so the detection job
+     * ({@code effort.detect-extra}) can refresh a pending item's done flag. Visits are Track 3's and are not
+     * detected here.
      */
     private static Future<Object> detected(CalcContext ctx, JsonObject params)
     {
         UUID person = uuid(params, "person");
+
+        boolean includeSaved = Boolean.TRUE.equals(params.getValue("includeSaved"));
 
         return period(ctx, params).compose(period ->
         {
@@ -366,8 +382,11 @@ public final class EffortFormulas implements FormulaModule
                             WHERE l.user_id = p.user_id AND l.valid_to IS NULL) AS manager
                     FROM people p WHERE p.id = $1""", Tuple.of(person));
 
+            // once per issue, and never a bulk edit (change culture-data-coverage): the same actor moving another issue's
+            // sprint within the burst window is sprint planning, not work absorbed mid-sprint
             Future<JsonArray> midSprint = WorkSql.rows(ctx, """
-                    SELECT i.key, i.summary, i.status, s.key AS "sprintKey", s.number, s.starts_on AS "sprintStart",
+                    SELECT DISTINCT ON (i.id)
+                           i.key, i.summary, i.status, s.key AS "sprintKey", s.number, s.starts_on AS "sprintStart",
                            e.occurred_at AS "at",
                            e.actor_name AS "actorName",
                            coalesce((SELECT sum(w.hours) FROM worklogs_with_person w WHERE w.issue_id = i.id AND w.person_id = $1), 0) AS hours,
@@ -377,10 +396,19 @@ public final class EffortFormulas implements FormulaModule
                     WHERE i.assignee_id = $1 AND e.kind = 'sprint_change' AND NOT e.is_bot
                       AND i.issue_type IS DISTINCT FROM 'Support'
                       AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date > s.starts_on
-                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
+                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                      AND NOT EXISTS (SELECT 1 FROM issue_events y
+                                      WHERE y.kind = 'sprint_change' AND y.issue_id <> e.issue_id
+                                        AND y.actor_name = e.actor_name
+                                        AND y.occurred_at BETWEEN e.occurred_at - make_interval(secs => $4)
+                                                              AND e.occurred_at + make_interval(secs => $4))
+                    ORDER BY i.id, e.occurred_at""", Tuple.of(person, from, to, BULK_EDIT_SECONDS));
 
+            // genuine mid-work takeovers only (change culture-data-coverage): reassigned while In Progress or In Review,
+            // never back to someone who held the issue before, never inside a bulk-edit burst, and once per issue
             Future<JsonArray> takeovers = WorkSql.rows(ctx, """
-                    SELECT i.key, i.summary, i.status, e.occurred_at AS "at", e.actor_name AS "actorName",
+                    SELECT DISTINCT ON (i.id)
+                           i.key, i.summary, i.status, e.occurred_at AS "at", e.actor_name AS "actorName",
                            coalesce((SELECT name FROM people WHERE id::text = e.from_person), e.from_value) AS "fromName",
                            coalesce((SELECT sum(w.hours) FROM worklogs_with_person w WHERE w.issue_id = i.id AND w.person_id = $1), 0) AS hours,
                            i.id::text AS "issueId", EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = i.id) AS tracked
@@ -390,27 +418,40 @@ public final class EffortFormulas implements FormulaModule
                       AND i.issue_type IS DISTINCT FROM 'Support'
                       AND NOT (i.issue_type = 'Bug' AND coalesce(e.from_value, '') = '' AND e.actor_id = $1)
                       AND (s.starts_on IS NULL OR (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date > s.starts_on)
-                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
+                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+                      AND lower((SELECT t.to_value FROM issue_events t
+                                 WHERE t.issue_id = e.issue_id AND t.kind = 'transition' AND t.occurred_at <= e.occurred_at
+                                 ORDER BY t.occurred_at DESC LIMIT 1)) = ANY($4::text[])
+                      AND NOT EXISTS (SELECT 1 FROM issue_events_with_actor b
+                                      WHERE b.issue_id = e.issue_id AND b.kind = 'assignee_change'
+                                        AND b.occurred_at < e.occurred_at AND b.from_person = $1::text)
+                      AND NOT EXISTS (SELECT 1 FROM issue_events y
+                                      WHERE y.kind = 'assignee_change' AND y.issue_id <> e.issue_id
+                                        AND y.actor_name = e.actor_name
+                                        AND y.occurred_at BETWEEN e.occurred_at - make_interval(secs => $5)
+                                                              AND e.occurred_at + make_interval(secs => $5))
+                    ORDER BY i.id, e.occurred_at""", Tuple.of(person, from, to,
+                    Effort.STARTED_STATUSES.toArray(String[]::new), BULK_EDIT_SECONDS));
 
             Future<JsonArray> help = WorkSql.rows(ctx, """
                     SELECT i.key, i.summary, a.name AS assignee, sum(c.commit_count) AS commits, max(c.commit_date) AS day,
                            coalesce((SELECT sum(w.hours) FROM worklogs_with_person w WHERE w.issue_id = i.id AND w.person_id = $1), 0) AS hours,
                            i.id::text AS "issueId", EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = i.id) AS tracked
-                    FROM commit_days c CROSS JOIN LATERAL unnest(c.issue_keys) AS k(key)
+                    FROM commit_days_with_people c CROSS JOIN LATERAL unnest(c.issue_keys) AS k(key)
                     JOIN issues_with_assignee i ON i.key = k.key JOIN people a ON a.id = i.assignee_id
                     WHERE c.person_id = $1 AND c.commit_date BETWEEN $2 AND $3 AND i.assignee_id <> $1
                     GROUP BY i.id, i.key, i.summary, a.name""", range);
 
             Future<JsonArray> untracked = WorkSql.rows(ctx, """
                     SELECT p.number, p.title, p.tool, (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date AS merged
-                    FROM pull_requests p
+                    FROM pull_requests_with_people p
                     WHERE p.author_id = $1 AND p.status = 'Completed' AND coalesce(p.work_item_key, '') = ''
                       AND p.merged_at IS NOT NULL
                       AND (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
 
             Future<JsonArray> reviews = WorkSql.rows(ctx, """
                     SELECT p.first_review_hours AS hours
-                    FROM pr_reviews r JOIN pull_requests p ON p.id = r.pull_request_id
+                    FROM pr_reviews_with_people r JOIN pull_requests_with_people p ON p.id = r.pull_request_id
                     WHERE r.reviewer_id = $1 AND p.author_id IS DISTINCT FROM $1
                       AND (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
 
@@ -521,7 +562,7 @@ public final class EffortFormulas implements FormulaModule
 
                             String key = item.getString("kind") + ":" + ref + ":" + person;
 
-                            if (!existing.contains(key))
+                            if (includeSaved || !existing.contains(key))
                             {
                                 out.add(item.put("detectionKey", key).put("points", Effort.points(item, ctx.rules(), null)));
                             }

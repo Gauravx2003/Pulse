@@ -4,6 +4,7 @@ import com.pulse.platform.db.BaseRepository;
 import com.pulse.platform.db.SqlExecutor;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Tuple;
 
@@ -18,19 +19,21 @@ public final class ConnectionRepository extends BaseRepository
 {
     private static final String VIEW = "SELECT tool, config, secret_last4 AS last4, "
             + "(secret_ciphertext IS NOT NULL) AS \"hasSecret\", expires_at AS \"expiresAt\", state, "
-            + "rotated_at AS \"rotatedAt\", updated_at AS \"updatedAt\", version "
+            + "rotated_at AS \"rotatedAt\", updated_at AS \"updatedAt\", version, "
+            + "test_warnings AS \"testWarnings\" "
             + "FROM integration_connections WHERE tool = $1";
 
     /** Insert or replace config and secret; the row is connected afterwards. */
     private static final String SAVE = "INSERT INTO integration_connections AS ic "
-            + "(tool, config, secret_ciphertext, secret_iv, secret_last4, expires_at, state, rotated_at) "
-            + "VALUES ($1, $2, $3, $4, $5, $6::text::timestamptz, 'connected', now()) "
+            + "(tool, config, secret_ciphertext, secret_iv, secret_last4, expires_at, state, rotated_at, test_warnings) "
+            + "VALUES ($1, $2, $3, $4, $5, $6::text::timestamptz, 'connected', now(), $7) "
             + "ON CONFLICT (tool) DO UPDATE SET "
             + "config = EXCLUDED.config, "
             + "secret_ciphertext = EXCLUDED.secret_ciphertext, "
             + "secret_iv = EXCLUDED.secret_iv, "
             + "secret_last4 = EXCLUDED.secret_last4, "
             + "expires_at = EXCLUDED.expires_at, "
+            + "test_warnings = EXCLUDED.test_warnings, "
             + "state = 'connected', "
             + "rotated_at = now(), "
             + "updated_at = now(), "
@@ -41,7 +44,10 @@ public final class ConnectionRepository extends BaseRepository
         super(sql);
     }
 
-    /** {@code {tool, config, last4, hasSecret, expiresAt, state, rotatedAt, updatedAt, version}}, or null. */
+    /**
+     * {@code {tool, config, last4, hasSecret, expiresAt, state, rotatedAt, updatedAt, version, testWarnings}}, or null.
+     * {@code testWarnings} are the warnings of the passing test the connection was saved with (V198).
+     */
     public Future<JsonObject> view(String tool)
     {
         return queryOne(VIEW, Tuple.of(tool));
@@ -56,16 +62,18 @@ public final class ConnectionRepository extends BaseRepository
 
     /**
      * Stores {@code config} and a {@link com.pulse.platform.secrets.SecretBox#seal sealed} secret
-     * ({@code {ciphertext, iv, last4}}, base64). {@code expiresAt} is an ISO date or timestamp, or null.
+     * ({@code {ciphertext, iv, last4}}, base64). {@code expiresAt} is an ISO date or timestamp, or null;
+     * {@code testWarnings} the passing test's connector warnings ({@code [{code, message}]}), replacing the stored ones.
      */
-    public Future<Void> save(String tool, JsonObject config, JsonObject sealed, String expiresAt)
+    public Future<Void> save(String tool, JsonObject config, JsonObject sealed, String expiresAt, JsonArray testWarnings)
     {
         return execute(SAVE, Tuple.of(tool,
                         config,
                         bytes(sealed.getString("ciphertext")),
                         bytes(sealed.getString("iv")),
                         sealed.getString("last4"),
-                        expiresAt))
+                        expiresAt,
+                        testWarnings == null ? new JsonArray() : testWarnings))
                 .mapEmpty();
     }
 

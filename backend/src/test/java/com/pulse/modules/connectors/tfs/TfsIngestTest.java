@@ -82,6 +82,8 @@ class TfsIngestTest
                        (SELECT count(*) FROM commit_days WHERE source = 'tfs') AS days,
                        (SELECT lines_changed FROM pull_requests WHERE number = '!102') AS lines,
                        (SELECT build_state FROM pull_requests WHERE number = '!102') AS build,
+                       (SELECT count(*) FROM build_runs b JOIN pull_requests p ON p.id = b.pull_request_id
+                         WHERE b.source = 'tfs' AND b.reason = 'pullRequest' AND b.policy_blocking) AS builds,
                        (SELECT max(version) FROM pull_requests WHERE source = 'tfs') AS version""", io.vertx.sqlclient.Tuple.tuple()));
 
         assertEquals(5L, counts.getLong("prs"));
@@ -89,6 +91,10 @@ class TfsIngestTest
         assertTrue(counts.getLong("reviews") > 0 && counts.getLong("comments") > 0 && counts.getLong("days") > 0, counts.encode());
 
         assertEquals(14, counts.getInteger("lines"));
+
+        // Task 2.2 of tfs-build-attribution-and-pr-cleanup: one build_runs row per evaluated build (9101-9103),
+        // linked to its PR.
+        assertEquals(3L, counts.getLong("builds"));
 
         mock.reset();
 

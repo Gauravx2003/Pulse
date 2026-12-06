@@ -14,6 +14,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.function.Function;
@@ -28,8 +29,10 @@ import java.util.function.Function;
  *       path), the project, the repositories to read (empty: all) and a one-time backfill in days.</li>
  *   <li><b>Auth.</b> A personal access token, sent as Basic {@code base64(":" + pat)}: an empty user name.</li>
  *   <li><b>Origin.</b> Exactly the collection URL's scheme, host and port, with its path as the prefix.</li>
- *   <li><b>API version.</b> Every URL carries {@code api-version=6.0}: Server 2020 answers 5.0 to 6.0 and
- *       refuses 7.0.</li>
+ *   <li><b>API version.</b> Every URL carries {@code api-version=6.0}: Server 2020 answers 5.0 to 6.1 and
+ *       refuses 7.0. The two preview-only resources, {@code _apis/connectionData} and
+ *       {@code _apis/policy/evaluations}, carry {@code 6.0-preview}: the server refuses them a released version
+ *       with a 400 ({@code VssInvalidPreviewVersionException}).</li>
  * </ul>
  */
 public class TfsConnector implements LiveConnector
@@ -39,13 +42,36 @@ public class TfsConnector implements LiveConnector
     /** The REST API version every call is pinned to. */
     static final String API_VERSION = "6.0";
 
+    /** The version of the preview-only resources ({@link #PREVIEW_RESOURCES}). */
+    static final String PREVIEW_API_VERSION = API_VERSION + "-preview";
+
+    /** The path endings of the resources the server serves only as a preview, at {@link #PREVIEW_API_VERSION}. */
+    static final List<String> PREVIEW_RESOURCES = List.of("/_apis/connectionData", "/_apis/policy/evaluations");
+
     static final String PAT = "pat";
+
+    /**
+     * The PAT scopes the connector needs, all Read (change tfs-build-attribution-and-pr-cleanup, task 2.5): Test
+     * Management for the failed tests of a failed build.
+     */
+    static final List<String> SCOPES = List.of("Code (Read)", "Build (Read)", "Identity (Read)",
+            "Project and Team (Read)", "Test Management (Read)");
+
+    /** The connection test's warning code when test results can't be read. */
+    static final String TESTS_UNREADABLE = "tfs_test_results_unreadable";
+
+    /** The connection test's warning when test results can't be read: the token lacks Test Management (Read). */
+    static final String TESTS_UNREADABLE_MESSAGE =
+            "Test results can't be read: add Test Management (Read) to the token";
 
     /** The most days a one-time backfill may reach back: the 13-month retention. */
     static final int MAX_BACKFILL_DAYS = 395;
 
-    /** How far back a full read goes without a backfill (design decision 1): closed PRs older than this don't change. */
-    static final int FULL_READ_DAYS = 30;
+    /**
+     * How far back a full read goes without a backfill (design decision 1): closed PRs older than this don't change.
+     * 90 days, so one first sync covers a whole quarter (change culture-data-coverage, design.md decision 1).
+     */
+    static final int FULL_READ_DAYS = 90;
 
     /** The pause between two pull requests of a read, as Jira's page pause: polite to the server. */
     static final long PAUSE_MS = 500;
@@ -100,7 +126,8 @@ public class TfsConnector implements LiveConnector
                 .add(field("repositories", "Repositories", "list", false,
                         "Only these repositories are read, by name. Empty: every repository of the project."))
                 .add(field("backfillDays", "Backfill days (one time)", "text", false,
-                        "Optional. The next Sync now reads this many days back instead of the usual window, e.g. "
+                        "Optional. The next Sync now reads this many days back instead of the usual " + FULL_READ_DAYS
+                                + "-day window, e.g. "
                                 + MAX_BACKFILL_DAYS + " on the first connection. Cleared after that sync.")
                         .put("pattern", "[1-9][0-9]{0,2}")));
     }
@@ -118,7 +145,7 @@ public class TfsConnector implements LiveConnector
                 .put("name", "secret")
                 .put("label", "Personal access token")
                 .put("help", "User settings → Personal access tokens. Read scopes only: Code, Build, Identity, "
-                        + "Project and Team. Pulse only reads.")
+                        + "Project and Team, and Test Management. Pulse only reads.")
                 .put("authModes", new JsonArray().add(PAT));
     }
 
@@ -131,7 +158,7 @@ public class TfsConnector implements LiveConnector
     @Override
     public JsonArray requiredScopes()
     {
-        return new JsonArray();
+        return new JsonArray(SCOPES);
     }
 
     // ------------------------------------------------------------------ requests
@@ -152,8 +179,8 @@ public class TfsConnector implements LiveConnector
 
     /**
      * The URL of {@code path} under the collection (a path starting with {@code /}, its segments already
-     * encoded), with {@code query} and {@code api-version=6.0} last. Every call the connector makes is built
-     * here, so none goes out without the pinned version.
+     * encoded), with {@code query} and the pinned {@code api-version} last ({@link #apiVersion}). Every call the
+     * connector makes is built here, so none goes out without it.
      */
     static String url(LiveContext ctx, String path, Map<String, String> query)
     {
@@ -164,9 +191,15 @@ public class TfsConnector implements LiveConnector
             query.forEach((k, v) -> params.add(encode(k) + "=" + encode(v)));
         }
 
-        params.add("api-version=" + API_VERSION);
+        params.add("api-version=" + apiVersion(path));
 
         return collection(ctx) + path + params;
+    }
+
+    /** {@code 6.0-preview} for a preview-only resource, else {@code 6.0}. */
+    static String apiVersion(String path)
+    {
+        return PREVIEW_RESOURCES.stream().anyMatch(path::endsWith) ? PREVIEW_API_VERSION : API_VERSION;
     }
 
     /** {@code /{project}}, the project name encoded as one path segment. */
@@ -175,10 +208,52 @@ public class TfsConnector implements LiveConnector
         return "/" + encode(ctx.config().getString("project", ""));
     }
 
-    /** A GET of {@code path} under the collection with the PAT; resolves to {@link com.pulse.platform.live.GuardedHttp#get}'s answer. */
+    /**
+     * A GET of {@code path} under the collection with the PAT; resolves to {@link com.pulse.platform.live.GuardedHttp#get}'s
+     * answer, its JSON body {@link #withoutNulls without null members}.
+     */
     static Future<JsonObject> get(LiveContext ctx, String path, Map<String, String> query)
     {
-        return ctx.http().get(url(ctx, path, query), headers(ctx));
+        return ctx.http().get(url(ctx, path, query), headers(ctx)).map(res ->
+        {
+            if (res.getValue("body") instanceof JsonObject body)
+            {
+                withoutNulls(body);
+            }
+
+            return res;
+        });
+    }
+
+    /**
+     * Removes every member whose value is {@code null}, at any depth, in place, and returns {@code json}. TFS sends
+     * some absent values as an explicit {@code null} (a thread's {@code "properties": null}, seen on the real server in
+     * task 10.1), and Vert.x applies a {@code get...(key, default)} default only to a missing key: a present null
+     * answers null and the next call throws. With the nulls gone, every default the reader, mapper and sizer give
+     * applies as written. Null array elements are kept: no code here reads one as an object without a type check.
+     */
+    static Object withoutNulls(Object json)
+    {
+        // a decoded body may hold its nested values as plain maps and lists, wrapped only when read
+        Map<?, ?> map = json instanceof JsonObject object ? object.getMap() : json instanceof Map<?, ?> m ? m : null;
+
+        if (map != null)
+        {
+            map.values().removeIf(java.util.Objects::isNull);
+
+            map.values().forEach(TfsConnector::withoutNulls);
+        }
+        else
+        {
+            List<?> list = json instanceof JsonArray array ? array.getList() : json instanceof List<?> l ? l : null;
+
+            if (list != null)
+            {
+                list.forEach(TfsConnector::withoutNulls);
+            }
+        }
+
+        return json;
     }
 
     static String encode(String value)
@@ -193,6 +268,11 @@ public class TfsConnector implements LiveConnector
      * answer 200. Resolves to the platform's test result with the signed-in account, the server in
      * {@code scopeNote} (TFS reports no token scopes) and the repositories found as proposals for the
      * {@code repositories} field. The same values are also under {@code serverVersion} and {@code repositories}.
+     *
+     * <p>Then {@code GET {project}/_apis/test/runs} (one run): a 401 or 403 there still passes, with the warning
+     * {@value #TESTS_UNREADABLE} ("Test results can't be read: add Test Management (Read) to the token"), since syncs
+     * then store failed builds without their failed tests (change tfs-build-attribution-and-pr-cleanup, task 2.5).
+     * Any other answer adds nothing: the probe is about the scope only.
      */
     @Override
     public Future<JsonObject> testConnection(LiveContext ctx)
@@ -226,7 +306,20 @@ public class TfsConnector implements LiveConnector
                 JsonObject body = repos.getValue("body") instanceof JsonObject b ? b : new JsonObject();
 
                 return result(true, 200, account, server, repositories(body), null);
-            });
+            }).compose(result -> !result.getBoolean("ok") ? Future.succeededFuture(result)
+                    : get(ctx, project(ctx) + "/_apis/test/runs", Map.of("$top", "1")).map(runs ->
+                    {
+                        int runsStatus = runs.getInteger("status");
+
+                        if (runsStatus == 401 || runsStatus == 403)
+                        {
+                            result.getJsonArray("warnings").add(new JsonObject()
+                                    .put("code", TESTS_UNREADABLE)
+                                    .put("message", TESTS_UNREADABLE_MESSAGE));
+                        }
+
+                        return result;
+                    }));
         });
     }
 
@@ -273,7 +366,8 @@ public class TfsConnector implements LiveConnector
     private static JsonObject result(boolean ok, int status, JsonObject account, String server, JsonArray repositories,
                                      String hint)
     {
-        String note = "TFS reports no token scopes. The token needs Code, Build, Identity, and Project and Team (Read).";
+        String note = "TFS reports no token scopes. The token needs Code, Build, Identity, Project and Team, and "
+                + "Test Management (Read).";
 
         return new JsonObject()
                 .put("ok", ok)
@@ -287,7 +381,8 @@ public class TfsConnector implements LiveConnector
                         ? new JsonObject()
                         : new JsonObject().put("repositories", repositories.copy()))
                 .putNull("expiresAt")
-                .put("hint", hint);
+                .put("hint", hint)
+                .put("warnings", new JsonArray());
     }
 
     static String connectionHint(int status)

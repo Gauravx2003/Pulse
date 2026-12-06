@@ -23,6 +23,8 @@ import java.util.Objects;
  *   <li>{@link #accounts()}: person matching; call {@code resolve} for every assignee and author.</li>
  *   <li>{@link #lookup}: read-only access to columns of rows the connector stored earlier (change
  *       tfs-live-connector), so it can skip work whose input did not change.</li>
+ *   <li>{@link #rules()}: read-only access to the rule set in force (change tfs-build-attribution-and-pr-cleanup),
+ *       for the few Rules values that decide what a connector reads, such as the shared build branches.</li>
  * </ul>
  */
 public interface LiveContext extends AutoCloseable
@@ -55,6 +57,22 @@ public interface LiveContext extends AutoCloseable
         return Future.succeededFuture(new JsonArray());
     }
 
+    /** The platform's read of the rule set in force behind {@link #rules}. */
+    @FunctionalInterface
+    interface Rules
+    {
+        Future<JsonObject> current();
+    }
+
+    /**
+     * The rule set in force, as stored (a key never saved is absent: the connector applies its own default). Read
+     * only. Without a reader (tests, Test connection) it answers an empty object.
+     */
+    default Future<JsonObject> rules()
+    {
+        return Future.succeededFuture(new JsonObject());
+    }
+
     /** Releases the HTTP client. Idempotent. */
     @Override
     default void close()
@@ -72,6 +90,13 @@ public interface LiveContext extends AutoCloseable
     /** As above, with {@code lookup} reading stored rows under the source {@code tool} (null: none stored). */
     static LiveContext of(String tool, JsonObject config, String secret, GuardedHttp http,
                           ExternalAccountService accounts, Lookup lookup)
+    {
+        return of(tool, config, secret, http, accounts, lookup, null);
+    }
+
+    /** As above, with {@code rules} reading the rule set in force (null: none saved). */
+    static LiveContext of(String tool, JsonObject config, String secret, GuardedHttp http,
+                          ExternalAccountService accounts, Lookup lookup, Rules rules)
     {
         Objects.requireNonNull(tool, "tool");
         Objects.requireNonNull(http, "http");
@@ -116,6 +141,13 @@ public interface LiveContext extends AutoCloseable
             {
                 return lookup == null ? Future.succeededFuture(new JsonArray())
                         : lookup.rows(entity, tool, externalIds, columns);
+            }
+
+            @Override
+            public Future<JsonObject> rules()
+            {
+                return rules == null ? Future.succeededFuture(new JsonObject())
+                        : rules.current().map(set -> set == null ? new JsonObject() : set.copy());
             }
 
             @Override

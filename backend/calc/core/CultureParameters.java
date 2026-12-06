@@ -33,11 +33,23 @@ public final class CultureParameters
 
     public static final String DISCIPLINE = "Discipline";
 
+    /**
+     * The {@code basis} of a {@code logged_vs_estimate} input measured without estimates: the share of done issues
+     * finished on or before their first End Time (Dev) (change culture-data-coverage, design.md decision 5).
+     */
+    public static final String BASIS_END_TIME = "endTime";
+
     /** A raw 0 is scored by the bands. */
     private static final int ZERO_SCORED = 0;
 
     /** A raw 0 means no opportunity: the parameter is left out. */
     private static final int ZERO_NA = 1;
+
+    /**
+     * The bands of a positive signal (change culture-data-coverage): 1 item scores 4 and 2 or more score 5, with 0 left
+     * out as no opportunity ({@link #ZERO_NA}).
+     */
+    private static final double[] POSITIVE_SIGNAL_BANDS = {2, 1, 1, 1};
 
     /** A raw 0 scores 1. */
     private static final int ZERO_ONE = 2;
@@ -75,7 +87,8 @@ public final class CultureParameters
                             "Bugs this person fixed in the quarter that were never reopened ÷ all bugs they fixed",
                             b(98, 92, 85, 75), true, 40, "%", ZERO_SCORED, "pctOf"),
                     p("others_bugs_fixed_proactively", "Self-picked bug fixes", "Jira Bugs · quarter",
-                            "Unassigned bugs this person picked up and resolved in the quarter; none scores 1",
+                            "Unassigned bugs this person picked up and resolved in the quarter; none scores 1. Not applicable while "
+                                    + "fewer than 5 bugs were unassigned in the quarter",
                             b(3, 2, 1, 0), true, 30, "", ZERO_ONE, "int"),
                     p("support_tickets_resolved", "Support tickets resolved", "Jira Support · quarter",
                             "Support tickets this person resolved in the quarter",
@@ -88,12 +101,13 @@ public final class CultureParameters
                             "Issues this person created or labelled “risk”, plus moves to Blocked or Waiting made before the due date",
                             b(4, 3, 2, 1), true, 30, "", ZERO_NA, "int"),
                     p("refactor_perf_prs", "Core refactoring / perf PRs", "TFS · quarter",
-                            "Merged pull requests whose title type is refactor or perf",
+                            "Merged pull requests with the word refactor, perf or performance in the title or the linked Jira issue's labels",
                             b(3, 2, 1, 0), true, 25, "", ZERO_NA, "int")),
             "Adaptability", list(
                     p("mid_sprint_work_absorbed", "Mid-sprint work absorbed", "Jira changelog · quarter",
-                            "Issues added to an active sprint or taken over that this person finished",
-                            b(4, 3, 2, 1), true, 40, "", ZERO_NA, "int"),
+                            "Issues added to an active sprint or taken over that this person finished; none is no opportunity "
+                                    + "and left out, 1 scores 4, 2 or more 5",
+                            b(POSITIVE_SIGNAL_BANDS), true, 40, "", ZERO_NA, "int"),
                     p("areas_worked_in", "Breadth across components & repos", "Jira + TFS · 6 months",
                             "Distinct Jira components of own finished issues and TFS repositories with own merged pull requests",
                             b(4, 3, 2, 1), true, 35, "", ZERO_SCORED, "int"),
@@ -118,11 +132,12 @@ public final class CultureParameters
                             "Pull requests of others this person reviewed",
                             b(15, 10, 6, 3), true, 25, "", ZERO_SCORED, "int"),
                     p("review_comments_standard", "Review comment quality", "TFS · last month",
-                            "Comments with a label and a reason ÷ all review comments",
+                            "Comments with a label and a reason ÷ all review comments. Not applicable under 5 comments written",
                             b(85, 70, 55, 40), true, 20, "%", ZERO_SCORED, "pct"),
                     p("helped_others", "Helped others & issue takeovers", "Jira + TFS · quarter",
-                            "Issues of others helped on (commits, reviews, comments) and issues taken over mid-sprint",
-                            b(4, 3, 2, 1), true, 20, "", ZERO_NA, "int"),
+                            "Issues of others helped on (commits, reviews, comments) and issues taken over mid-sprint; none is "
+                                    + "no opportunity and left out, 1 scores 4, 2 or more 5",
+                            b(POSITIVE_SIGNAL_BANDS), true, 20, "", ZERO_NA, "int"),
                     p("cross_component_and_kudos", "Cross-component work & kudos", "Jira + Pulse · quarter",
                             "Finished issues outside this person's main component, plus kudos received in Pulse",
                             b(4, 3, 2, 1), true, 20, "", ZERO_NA, "int"),
@@ -141,14 +156,24 @@ public final class CultureParameters
                             b(4, 3.5, 3, 2.5), true, 25, "", ZERO_SCORED, "of5")),
             "Resourcefulness", list(
                     p("automation_prs", "Internal tools, scripts & automation PRs", "TFS · quarter",
-                            "Merged pull requests with no work item or of type chore, build or ci, plus confirmed untracked tools",
+                            "Merged pull requests with the word pipeline, ci, script, automation or infra in the title, source branch or repository, plus confirmed untracked tools",
                             b(3, 2, 1, 0), true, 40, "", ZERO_NA, "int"),
                     p("tests_templates_ci", "Reusable templates & test coverage", "TFS + Jira · quarter",
-                            "Merged pull requests of type test, plus finished Jira issues with a template or automation label (Monitor-Template, Automation-Testing)",
+                            "Merged pull requests with the word test, testing, junit, pytest or template in the title or the linked Jira issue's labels, plus finished Jira issues with a template or automation label (Monitor-Template, Automation-Testing)",
                             b(4, 3, 2, 1), true, 35, "", ZERO_NA, "int"),
                     p("confirmed_extra_mile_impact", "Confirmed extra-mile impact", "Pulse Effort · quarter",
                             "Manager-confirmed untracked-tool and proactive-fix extra-mile items",
                             b(3, 2, 1, 0), true, 25, "", ZERO_NA, "int")));
+
+    /**
+     * Alternate definitions by parameter key and input {@code basis}. Each keeps the key, name and weight of the
+     * definition it replaces, so the weights still total 100 and closed snapshots keep their key set.
+     */
+    private static final Map<String, Map<String, JsonObject>> ALTERNATES = Map.of(
+            "logged_vs_estimate", Map.of(BASIS_END_TIME,
+                    p("logged_vs_estimate", "Effort predictability", "Jira · last 3 sprints",
+                            "On End Time: done issues finished (first move into QA, else resolution) on or before their first End Time (Dev) ÷ done issues with an End Time (Dev); used because no done issue has an estimate",
+                            b(90, 80, 65, 50), true, 20, "%", ZERO_SCORED, "pct")));
 
     private CultureParameters()
     {
@@ -160,6 +185,17 @@ public final class CultureParameters
         JsonArray defs = BY_VALUE.get(value);
 
         return defs == null ? new JsonArray() : defs.copy();
+    }
+
+    /**
+     * The definition to score an input with: the alternate of {@code def} for the input's {@code basis} when there is
+     * one (a copy), else {@code def} itself.
+     */
+    public static JsonObject forBasis(JsonObject def, String basis)
+    {
+        JsonObject alternate = basis == null ? null : ALTERNATES.getOrDefault(def.getString("key"), Map.of()).get(basis);
+
+        return alternate == null ? def : alternate.copy();
     }
 
     private static JsonObject p(String key, String name, String source, String how, JsonArray bands,

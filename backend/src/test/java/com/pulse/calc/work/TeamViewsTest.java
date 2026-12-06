@@ -630,6 +630,69 @@ class TeamViewsTest
         assertEquals(3.0, first.getJsonObject(1).getDouble("hoursCounted"));
         assertTrue(first.getJsonObject(2).getBoolean("subTask"), "a sub-task runs alongside its parent");
         assertEquals(1, byDay.getJsonArray("2026-12-02").size(), "a day with no hours on an issue leaves it out");
+        assertEquals("i3", first.getJsonObject(0).getString("issueId"), "a worklog line names its issue");
+        assertEquals("i1", first.getJsonObject(1).getString("issueId"), "an interval line names its issue");
+    }
+
+    @Test
+    void aPushSummaryCountsThePushesNotIgnoredAndTheirMarks()
+    {
+        JsonArray rows = new JsonArray()
+                .add(push("v1", "2026-11-20T10:00:00Z", false, true, null, "legit", 2))
+                .add(push("v2", "2026-11-25T10:00:00Z", true, false, null, "open", 1))
+                .add(push("v3", "2026-11-26T10:00:00Z", true, true, "typo", "open", 1));
+
+        JsonObject summary = TeamViews.pushSummary(rows);
+
+        assertEquals(2, summary.getInteger("pushCount"), "an ignored push (typo, bulk update) is left out");
+        assertEquals("v2", summary.getString("violationId"), "the newest push not ignored");
+        assertTrue(summary.getBoolean("late"));
+        assertTrue(summary.getBoolean("silent"));
+        assertEquals("open", summary.getString("state"), "open while one push is unreviewed");
+        assertEquals(1, summary.getJsonObject("counts").getInteger("legit"));
+        assertEquals(List.of("v2", "v1"), summary.getJsonArray("violations").stream().map(v -> ((JsonObject) v).getString("id")).toList());
+        assertEquals(2, summary.getJsonArray("violations").getJsonObject(1).getInteger("version"));
+    }
+
+    @Test
+    void aPushSummaryIsFlaggedOrLegitOnceEveryPushIsReviewed()
+    {
+        assertEquals("flagged", TeamViews.pushSummary(new JsonArray()
+                .add(push("v1", "2026-11-20T10:00:00Z", false, false, null, "legit", 2))
+                .add(push("v2", "2026-11-21T10:00:00Z", false, false, null, "flagged", 2))).getString("state"));
+        assertEquals("legit", TeamViews.pushSummary(new JsonArray()
+                .add(push("v1", "2026-11-20T10:00:00Z", false, false, null, "legit", 2))).getString("state"));
+        assertNull(TeamViews.pushSummary(new JsonArray()
+                .add(push("v1", "2026-11-20T10:00:00Z", true, true, "burst", "open", 1))), "only ignored pushes: none");
+        assertNull(TeamViews.pushSummary(new JsonArray()));
+    }
+
+    @Test
+    void markPushedTagsTheIssuesAndAddsTheirHoursWithoutSubTasks()
+    {
+        JsonArray issues = new JsonArray()
+                .add(line("A-1", 4.0, TeamViews.SOURCE_IN_PROGRESS, false).put("issueId", "i1"))
+                .add(line("A-1", 1.5, TeamViews.SOURCE_WORKLOG, false).put("issueId", "i1"))
+                .add(line("A-2", 2.0, TeamViews.SOURCE_IN_PROGRESS, true).put("issueId", "i2"))
+                .add(line("A-3", 3.0, TeamViews.SOURCE_IN_PROGRESS, false).put("issueId", "i3"))
+                .add(line(null, 1.0, TeamViews.SOURCE_WORKLOG, false));
+
+        JsonObject summary = new JsonObject().put("pushCount", 2);
+
+        double pushed = TeamViews.markPushed(issues, Map.of("i1", summary, "i2", summary));
+
+        assertEquals(5.5, pushed, "both sources of a pushed issue count; a sub-task does not, as on the day's load");
+        assertEquals(summary, issues.getJsonObject(0).getJsonObject("push"));
+        assertEquals(summary, issues.getJsonObject(2).getJsonObject("push"), "a sub-task still shows its pill");
+        assertFalse(issues.getJsonObject(3).containsKey("push"));
+        assertFalse(issues.getJsonObject(4).containsKey("push"), "hours on no issue have no push");
+    }
+
+    private static JsonObject push(String id, String at, boolean late, boolean silent, String ignored, String status, int version)
+    {
+        return new JsonObject().put("id", id).put("occurredAt", at)
+                .put("detail", new JsonObject().put("late", late).put("silent", silent))
+                .put("ignoredReason", ignored).put("reviewStatus", status).put("version", version);
     }
 
     @Test

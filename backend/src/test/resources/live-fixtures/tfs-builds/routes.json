@@ -1,0 +1,272 @@
+{
+  "routes": [
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "repositories.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/301",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "pr-301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/301/threads",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "threads-301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/301/iterations",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "iterations-301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/301/iterations/1/changes",
+      "query": {
+        "$compareTo": "0",
+        "api-version": "6.0"
+      },
+      "file": "changes-301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/policy/evaluations",
+      "query": {
+        "artifactId": "vstfs:///CodeReview/CodeReviewId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21/301",
+        "api-version": "6.0-preview"
+      },
+      "file": "policy-301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/302",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "pr-302.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/302/threads",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "threads-302.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/302/iterations",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "iterations-302.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/302/iterations/1/changes",
+      "query": {
+        "$compareTo": "0",
+        "api-version": "6.0"
+      },
+      "file": "changes-302.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/policy/evaluations",
+      "query": {
+        "artifactId": "vstfs:///CodeReview/CodeReviewId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21/302",
+        "api-version": "6.0-preview"
+      },
+      "file": "policy-302.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/303",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "pr-303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/303/threads",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "threads-303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/303/iterations",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "iterations-303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests/303/iterations/1/changes",
+      "query": {
+        "$compareTo": "0",
+        "api-version": "6.0"
+      },
+      "file": "changes-303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/policy/evaluations",
+      "query": {
+        "artifactId": "vstfs:///CodeReview/CodeReviewId/c2d4e6f8-1a3b-4c5d-9e7f-0a1b2c3d4e21/303",
+        "api-version": "6.0-preview"
+      },
+      "file": "policy-303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests",
+      "query": {
+        "searchCriteria.status": "all",
+        "$skip": "0",
+        "api-version": "6.0"
+      },
+      "file": "prs.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pullrequests",
+      "query": {
+        "searchCriteria.status": "all",
+        "$skip": "100",
+        "api-version": "6.0"
+      },
+      "file": "prs-end.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/commits",
+      "query": {
+        "searchCriteria.fromDate": "*",
+        "$skip": "0",
+        "api-version": "6.0"
+      },
+      "file": "empty.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/git/repositories/5e3a1b7c-9d2f-4a6e-8b0c-1f4d7a2e9c11/pushes",
+      "query": {
+        "searchCriteria.fromDate": "*",
+        "api-version": "6.0"
+      },
+      "file": "empty.json"
+    },
+    {
+      "path": "/DefaultCollection/_apis/identities",
+      "query": {
+        "identityIds": "*",
+        "api-version": "6.0"
+      },
+      "file": "identities.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/build/builds/9301",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "build-9301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/build/builds/9301/timeline",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "timeline-9301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/test/runs",
+      "query": {
+        "buildUri": "vstfs:///Build/Build/9301",
+        "api-version": "6.0"
+      },
+      "file": "runs-9301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/test/runs/7301/results",
+      "query": {
+        "outcomes": "Failed",
+        "api-version": "6.0"
+      },
+      "file": "results-7301.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/build/builds/9303",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "build-9303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/build/builds/9303/timeline",
+      "query": {
+        "api-version": "6.0"
+      }
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/test/runs",
+      "query": {
+        "buildUri": "vstfs:///Build/Build/9303",
+        "api-version": "6.0"
+      },
+      "file": "runs-9303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/test/runs/7303/results",
+      "query": {
+        "outcomes": "Failed",
+        "api-version": "6.0"
+      },
+      "file": "results-7303.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/build/builds",
+      "query": {
+        "reasonFilter": "*",
+        "statusFilter": "completed",
+        "minTime": "*",
+        "queryOrder": "finishTimeAscending",
+        "api-version": "6.0"
+      },
+      "file": "builds-nightly.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/build/builds/9402/timeline",
+      "query": {
+        "api-version": "6.0"
+      },
+      "file": "timeline-9402.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/test/runs",
+      "query": {
+        "buildUri": "vstfs:///Build/Build/9402",
+        "api-version": "6.0"
+      },
+      "file": "runs-9402.json"
+    },
+    {
+      "path": "/DefaultCollection/PRJ/_apis/test/runs/7402/results",
+      "query": {
+        "outcomes": "Failed",
+        "api-version": "6.0"
+      },
+      "file": "results-7402.json"
+    }
+  ],
+  "errors": {
+    "401": {
+      "file": "error-401.json",
+      "headers": {
+        "WWW-Authenticate": "Basic realm=\"tfs.example.local\""
+      }
+    },
+    "403": {
+      "file": "error-403.json"
+    },
+    "404": {
+      "file": "error-404.json"
+    }
+  }
+}

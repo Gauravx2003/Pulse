@@ -136,7 +136,12 @@ final class LiveConnectionsService
 
                     if (out.getBoolean("ok"))
                     {
-                        JsonObject proof = proofs.issue(tool, config, secret, expiresAt, out.getString("expiresAt"));
+                        // the connector's own warnings (not the config's) are recorded on the connection at Save
+                        JsonArray tested = result.getValue("warnings") instanceof JsonArray w
+                                ? (JsonArray) scrub(w, secret) : new JsonArray();
+
+                        JsonObject proof = proofs.issue(tool, config, secret, expiresAt, out.getString("expiresAt"),
+                                tested);
 
                         out.put("proof", proof.getString("proof")).put("proofExpiresAt", proof.getLong("expiresAt"));
                     }
@@ -266,7 +271,7 @@ final class LiveConnectionsService
 
     /**
      * Stores the connection after checking the proof. The proof is used up by this call even when the
-     * save fails. A config that differs from the stored one clears the sync cursor, so the next sync
+     * save fails. The connector warnings of the test behind the proof are recorded with it ({@code testWarnings}). A config that differs from the stored one clears the sync cursor, so the next sync
      * reads everything again (jira-derived-hours 6.2); a new secret alone keeps it. Resolves to
      * {@link #connection} plus {@code fullSyncNext}, true when the cursor was cleared.
      */
@@ -319,7 +324,7 @@ final class LiveConnectionsService
                         ? new SyncStateRepository(tx).resetCursor(tool)
                         : Future.succeededFuture(false);
 
-                return store.save(tool, config, secret, expiry)
+                return store.save(tool, config, secret, expiry, proof.getJsonArray("warnings", new JsonArray()))
                         .compose(v -> reset)
                         .compose(full -> repo.log(tool, change, (added ? "Credentials added" : "Credentials changed")
                                 + " (live connection test passed)"

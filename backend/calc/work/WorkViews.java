@@ -30,6 +30,45 @@ public final class WorkViews
     }
 
     /**
+     * The Daily load rows with the issues behind each past day ({@code issues}, {@link TeamViews#dayIssues} lines);
+     * a day from today on is a forecast and has none.
+     *
+     * @param issues {@link TeamViews#dayIssues}
+     */
+    public static JsonArray withIssues(JsonArray days, JsonObject issues)
+    {
+        for (Object item : days)
+        {
+            JsonObject day = (JsonObject) item;
+
+            if ("logged".equals(day.getString("kind")))
+            {
+                day.put("issues", issues == null ? new JsonArray() : issues.getJsonArray(day.getString("date"), new JsonArray()));
+            }
+        }
+
+        return days;
+    }
+
+    /** The {@link TeamViews#dayIssues} form of Daily load rows carrying {@link #withIssues}: {@code {date: [lines]}}. */
+    public static JsonObject issuesByDay(JsonArray days)
+    {
+        JsonObject out = new JsonObject();
+
+        for (Object item : days == null ? new JsonArray() : days)
+        {
+            JsonObject day = (JsonObject) item;
+
+            if (day.getValue("issues") instanceof JsonArray lines)
+            {
+                out.put(day.getString("date"), lines);
+            }
+        }
+
+        return out;
+    }
+
+    /**
      * Daily load: one row per company working day of the active sprint; before today the hours logged,
      * from today the remaining hours spread over the remaining capacity (0 on a day the person does not
      * work). A leave or visit day is labelled and shows no hours. A past day carries {@code util}, its

@@ -177,10 +177,10 @@
 
 ## 8. Frontend
 
-- [ ] 8.1 Make the Integrations TFS tile live, with the generic form, Test, Save, Sync now and the 15-minute sync mode text. Show "Certificate not trusted" with the runbook link on `tls_untrusted`.
+- [x] 8.1 Make the Integrations TFS tile live, with the generic form, Test, Save, Sync now and the 15-minute sync mode text. Show "Certificate not trusted" with the runbook link on `tls_untrusted`.
 
   Verify, in the running app against the fixture server: connect, test, sync, and the tile shows "synced just now".
-- [ ] 8.2 Update the PR views:
+- [x] 8.2 Update the PR views:
   - TFS badge and "Open in TFS" link
   - Draft badge
   - N/A build dot
@@ -188,7 +188,7 @@
   - "Not enough data (n of m comments|reviews)"
 
   Verify: component tests for each state, plus a screen check on the Team and Person tabs.
-- [ ] 8.3 Add the alias screens:
+- [x] 8.3 Add the alias screens:
   - an admin panel on the person page (list, add, remove, pending proposals with approve or reject)
   - "Propose an e-mail alias" on My profile
 

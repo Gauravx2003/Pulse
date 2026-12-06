@@ -19,7 +19,10 @@ export function bandText(bands, higherIsBetter, unit = '') {
 
   const op = higherIsBetter ? '≥' : '≤';
 
-  return bands.map((b, i) => `${op} ${b}${unit} → ${5 - i}`).join(' · ') + ' · else 1';
+  // a repeated threshold adds no band (a positive signal: ≥ 2 → 5 · ≥ 1 → 4)
+  const steps = bands.map((b, i) => ({ b, score: 5 - i })).filter((s, i) => i === 0 || s.b !== bands[i - 1]);
+
+  return steps.map((s) => `${op} ${s.b}${unit} → ${s.score}`).join(' · ') + ' · else 1';
 }
 
 /** The override score choices: 1.00 to 5.00 in steps of 0.25. */

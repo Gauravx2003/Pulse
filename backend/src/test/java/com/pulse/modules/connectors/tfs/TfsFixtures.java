@@ -6,7 +6,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-/** Reads a TFS fixture body from {@code live-fixtures/tfs/} on the test classpath. */
+/**
+ * Reads a TFS fixture body from {@code live-fixtures/tfs/} on the test classpath, as {@link TfsConnector#get} hands an
+ * answer to the reader and mapper: its null members dropped ({@link TfsConnector#withoutNulls}).
+ */
 final class TfsFixtures
 {
     private TfsFixtures()
@@ -24,7 +27,11 @@ final class TfsFixtures
                 throw new IllegalStateException(path + " is not on the test classpath");
             }
 
-            return new JsonObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            JsonObject body = new JsonObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+
+            TfsConnector.withoutNulls(body);
+
+            return body;
         }
         catch (IOException e)
         {

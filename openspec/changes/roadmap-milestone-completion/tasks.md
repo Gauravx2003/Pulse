@@ -4,7 +4,7 @@ Every task that adds a handler, service or repository follows the Vert.x & Java 
 
 ## 1. Schema
 
-- [ ] 1.1 Add `backend/modules/roadmap/migrations/V221__roadmap_milestone_completion.sql` (design decision 1).
+- [x] 1.1 Add `backend/modules/roadmap/migrations/V221__roadmap_milestone_completion.sql` (design decision 1).
   - Columns: `done_requested_by/at/note`, `sent_back_by/at/reason`, `completed_by/at`.
   - Backfill `completed_at` and `completed_by` on rows that are already at `stage = 'done'`.
   - Two checks: a request is allowed only on a confirmed milestone that isn't done; `completed_*` are set exactly when the stage is done.
@@ -13,7 +13,7 @@ Every task that adds a handler, service or repository follows the Vert.x & Java 
 
 ## 2. Notification triggers
 
-- [ ] 2.1 In `NotificationTriggers`, add the seven `roadmap.*` kinds and builders from design decision 4, and update the trigger table in the class Javadoc.
+- [x] 2.1 In `NotificationTriggers`, add the seven `roadmap.*` kinds and builders from design decision 4, and update the trigger table in the class Javadoc.
   - Manager notices carry `aboutPersonId` with `DOMAIN_PERSON`.
   - Titles are trimmed to 120 characters.
   - Links are `/roadmap?person=…&milestone=…`.
@@ -21,7 +21,7 @@ Every task that adds a handler, service or repository follows the Vert.x & Java 
 
 ## 3. Repository
 
-- [ ] 3.1 Add the following to `RoadmapRepository`:
+- [x] 3.1 Add the following to `RoadmapRepository`:
   - `managerOf(personId)` (the open `reporting_lines` manager user) and `userOf(personId)`;
   - `update(id, stage, progressPct, note, expectedVersion)`, `requestDone`, `complete`, `sendBack`;
   - `doneRequested(scope)`;

@@ -35,6 +35,9 @@ import java.util.Locale;
  * staleNudge                                         assignee                  /work-items?issue=
  * jiraViolationReviewed                              person of the violation   /work-items?issue= (or /overview)
  * tokenExpiring                                      Admin                     /integrations
+ * milestoneProposed / milestoneDoneRequested         direct manager            /roadmap?person=&amp;milestone=
+ * milestoneAdded / Confirmed / Done / SentBack       person                    /roadmap?person=&amp;milestone=
+ * promotionTargetSet                                 person                    /roadmap?person=
  * </pre>
  */
 public final class NotificationTriggers
@@ -82,6 +85,23 @@ public final class NotificationTriggers
     public static final String VIOLATION_REVIEWED = "work.violation_reviewed";
 
     public static final String TOKEN_EXPIRING = "integrations.token_expiring";
+
+    public static final String MILESTONE_PROPOSED = "roadmap.milestone_proposed";
+
+    public static final String MILESTONE_ADDED = "roadmap.milestone_added";
+
+    public static final String MILESTONE_CONFIRMED = "roadmap.milestone_confirmed";
+
+    public static final String MILESTONE_DONE_REQUESTED = "roadmap.done_requested";
+
+    public static final String MILESTONE_DONE = "roadmap.milestone_done";
+
+    public static final String MILESTONE_SENT_BACK = "roadmap.milestone_sent_back";
+
+    public static final String PROMOTION_TARGET_SET = "roadmap.promotion_target_set";
+
+    /** Longest milestone or target title copied into a road map notice; longer ones end in "…". */
+    static final int MAX_TITLE = 120;
 
     /** Rater group of a 360° request (spec culture/review-360). */
     public enum RaterGroup
@@ -325,7 +345,87 @@ public final class NotificationTriggers
                 issueKey == null ? "/overview" : link("/work-items", "issue", issueKey));
     }
 
+    // ------------------------------------------------------------------ road map
+
+    /** "Priya Shah proposed a milestone: Lead a cross-team epic — confirm it" to the direct manager. */
+    public static JsonObject milestoneProposed(String managerUserId, String personId, String personName, String title,
+                                               String milestoneId)
+    {
+        return about(notice(managerUserId, MILESTONE_PROPOSED,
+                        personName + " proposed a milestone: " + trimTitle(title) + " — confirm it",
+                        roadmapLink(personId, milestoneId)),
+                personId, PolicyService.DOMAIN_PERSON);
+    }
+
+    /** "New milestone on your road map: Lead a cross-team epic" to the person, when the manager adds it. */
+    public static JsonObject milestoneAdded(String personUserId, String personId, String title, String milestoneId)
+    {
+        return notice(personUserId, MILESTONE_ADDED, "New milestone on your road map: " + trimTitle(title),
+                roadmapLink(personId, milestoneId));
+    }
+
+    /** "Rahul Nair confirmed your milestone: Lead a cross-team epic" to the person. */
+    public static JsonObject milestoneConfirmed(String personUserId, String personId, String managerName, String title,
+                                                String milestoneId)
+    {
+        return notice(personUserId, MILESTONE_CONFIRMED, managerName + " confirmed your milestone: " + trimTitle(title),
+                roadmapLink(personId, milestoneId));
+    }
+
+    /**
+     * "Priya Shah asks to mark a milestone done: Lead a cross-team epic" to the direct manager. The request
+     * note stays on the road map.
+     */
+    public static JsonObject milestoneDoneRequested(String managerUserId, String personId, String personName, String title,
+                                                    String milestoneId)
+    {
+        return about(notice(managerUserId, MILESTONE_DONE_REQUESTED,
+                        personName + " asks to mark a milestone done: " + trimTitle(title),
+                        roadmapLink(personId, milestoneId)),
+                personId, PolicyService.DOMAIN_PERSON);
+    }
+
+    /** "Milestone done: Lead a cross-team epic" to the person. */
+    public static JsonObject milestoneDone(String personUserId, String personId, String title, String milestoneId)
+    {
+        return notice(personUserId, MILESTONE_DONE, "Milestone done: " + trimTitle(title), roadmapLink(personId, milestoneId));
+    }
+
+    /** "Milestone sent back: Lead a cross-team epic" to the person; the reason stays on the road map. */
+    public static JsonObject milestoneSentBack(String personUserId, String personId, String title, String milestoneId)
+    {
+        return notice(personUserId, MILESTONE_SENT_BACK, "Milestone sent back: " + trimTitle(title),
+                roadmapLink(personId, milestoneId));
+    }
+
+    /** "Promotion target set: L4 · Senior Engineer · Apr 2027" to the person. */
+    public static JsonObject promotionTargetSet(String personUserId, String personId, String level, String title,
+                                                LocalDate on)
+    {
+        return notice(personUserId, PROMOTION_TARGET_SET,
+                "Promotion target set: " + level + " · " + trimTitle(title) + " · " + CalendarFormat.monthYear(on),
+                roadmapLink(personId, null));
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private static String roadmapLink(String personId, String milestoneId)
+    {
+        return link(link("/roadmap", "person", personId), "milestone", milestoneId);
+    }
+
+    /** A title cut to {@link #MAX_TITLE} characters, ending in "…" when cut, so every text stays within MAX_TEXT. */
+    static String trimTitle(String title)
+    {
+        String t = title == null ? "" : title.strip();
+
+        if (t.length() <= MAX_TITLE)
+        {
+            return t;
+        }
+
+        return t.substring(0, MAX_TITLE - 1).stripTrailing() + "…";
+    }
 
     private static String review360Text(String subjectName, String cycleName, LocalDate due, RaterGroup group)
     {

@@ -12,7 +12,9 @@ import io.vertx.ext.web.RoutingContext;
 /**
  * The road map under {@code /api/v1/roadmap} (task 15.2), written to {@code docs/backend-guide.md}:
  * permission first, then the body schema; visibility and separation of duties in {@link RoadmapService}.
- * Confirming milestones and rating skills are for managers ({@code team.view} or {@code all.view}).
+ * Confirming, completing and sending back milestones, rating skills and setting the promotion target are
+ * for managers ({@code team.view} or {@code all.view}); updating a milestone and requesting Done are open
+ * to the person, checked in the service.
  */
 public final class RoadmapRoutes
 {
@@ -29,6 +31,29 @@ public final class RoadmapRoutes
 
     static final BodySchema CONFIRM = BodySchema.object()
             .integer("version", 1, Integer.MAX_VALUE);
+
+    static final BodySchema UPDATE = BodySchema.object()
+            .integer("version", 1, Integer.MAX_VALUE)
+            .oneOf("stage", "now", "next")
+            .integer("progressPct", 0, 100)
+            .string("note", RoadmapService.MAX_NOTE);
+
+    static final BodySchema REQUEST_DONE = BodySchema.object()
+            .integer("version", 1, Integer.MAX_VALUE)
+            .string("note", RoadmapService.MAX_REQUEST_NOTE);
+
+    static final BodySchema SEND_BACK = BodySchema.object()
+            .integer("version", 1, Integer.MAX_VALUE)
+            .string("reason", 1000)
+            .required("reason");
+
+    static final BodySchema TARGET = BodySchema.object()
+            .integer("version", 1, Integer.MAX_VALUE)
+            .oneOf("targetLevel", "L1", "L2", "L3", "L4", "L5")
+            .string("targetTitle", RoadmapService.MAX_TARGET_TITLE)
+            .string("targetOn", 7)
+            .string("crossTeamEpicKey", 40)
+            .required("targetLevel", "targetTitle", "targetOn");
 
     static final BodySchema RATE = BodySchema.object()
             .string("skill", 80)
@@ -57,6 +82,27 @@ public final class RoadmapRoutes
 
         // POST /api/v1/roadmap/milestones/:id/confirm  {"version": 1}
         router.post("/milestones/:id/confirm").handler(policy.requiresAny(MANAGE)).handler(CONFIRM.handler()).handler(this::confirm);
+
+        // PATCH /api/v1/roadmap/milestones/:id  {"version": 2, "stage": "now", "progressPct": 40, "note": "On track"}
+        router.patch("/milestones/:id").handler(policy.requiresAny(VIEW)).handler(UPDATE.handler()).handler(this::update);
+
+        // POST /api/v1/roadmap/milestones/:id/request-done  {"version": 3, "note": "Rolled out to both clusters"}
+        router.post("/milestones/:id/request-done").handler(policy.requiresAny(VIEW)).handler(REQUEST_DONE.handler())
+                .handler(this::requestDone);
+
+        // POST /api/v1/roadmap/milestones/:id/complete  {"version": 4}
+        router.post("/milestones/:id/complete").handler(policy.requiresAny(MANAGE)).handler(CONFIRM.handler()).handler(this::complete);
+
+        // POST /api/v1/roadmap/milestones/:id/send-back  {"version": 4, "reason": "Rollout to the second cluster is still pending"}
+        router.post("/milestones/:id/send-back").handler(policy.requiresAny(MANAGE)).handler(SEND_BACK.handler()).handler(this::sendBack);
+
+        // PUT /api/v1/roadmap/people/:personId/promotion-target
+        //     {"version": 1, "targetLevel": "L3", "targetTitle": "Senior Engineer", "targetOn": "2027-04", "crossTeamEpicKey": "PLAT-1234"}
+        router.put("/people/:personId/promotion-target").handler(policy.requiresAny(MANAGE)).handler(TARGET.handler())
+                .handler(this::setTarget);
+
+        // DELETE /api/v1/roadmap/people/:personId/promotion-target
+        router.delete("/people/:personId/promotion-target").handler(policy.requiresAny(MANAGE)).handler(this::clearTarget);
 
         // PUT /api/v1/roadmap/people/:personId/skills  {"skill": "Mentoring", "current": 2, "needed": 4}
         router.put("/people/:personId/skills").handler(policy.requiresAny(MANAGE)).handler(RATE.handler()).handler(this::rate);
@@ -91,6 +137,60 @@ public final class RoadmapRoutes
     {
         roadmap.confirm(PolicyService.user(rc), Ids.path(rc, "id"), ExpectedVersion.of(rc, BodySchema.body(rc)), policy.request(rc))
                 .onSuccess(rc::json)
+                .onFailure(rc::fail);
+    }
+
+    private void update(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        roadmap.update(PolicyService.user(rc), Ids.path(rc, "id"), ExpectedVersion.of(rc, body), body.getString("stage"),
+                        body.getInteger("progressPct"), body.getString("note"))
+                .onSuccess(rc::json)
+                .onFailure(rc::fail);
+    }
+
+    private void requestDone(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        roadmap.requestDone(PolicyService.user(rc), Ids.path(rc, "id"), ExpectedVersion.of(rc, body), body.getString("note"))
+                .onSuccess(rc::json)
+                .onFailure(rc::fail);
+    }
+
+    private void complete(RoutingContext rc)
+    {
+        roadmap.complete(PolicyService.user(rc), Ids.path(rc, "id"), ExpectedVersion.of(rc, BodySchema.body(rc)), policy.request(rc))
+                .onSuccess(rc::json)
+                .onFailure(rc::fail);
+    }
+
+    private void sendBack(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        roadmap.sendBack(PolicyService.user(rc), Ids.path(rc, "id"), ExpectedVersion.of(rc, body), body.getString("reason"),
+                        policy.request(rc))
+                .onSuccess(rc::json)
+                .onFailure(rc::fail);
+    }
+
+    private void setTarget(RoutingContext rc)
+    {
+        JsonObject body = BodySchema.body(rc);
+
+        roadmap.setTarget(PolicyService.user(rc), Ids.path(rc, "personId").toString(), body.getInteger("version"),
+                        body.getString("targetLevel"), body.getString("targetTitle"), body.getString("targetOn"),
+                        body.getString("crossTeamEpicKey"), policy.request(rc))
+                .onSuccess(rc::json)
+                .onFailure(rc::fail);
+    }
+
+    private void clearTarget(RoutingContext rc)
+    {
+        roadmap.clearTarget(PolicyService.user(rc), Ids.path(rc, "personId").toString(), policy.request(rc))
+                .onSuccess(v -> rc.response().setStatusCode(204).end())
                 .onFailure(rc::fail);
     }
 

@@ -5,6 +5,7 @@ import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,6 +26,11 @@ class RuleCatalogueTest
         assertEquals(5, d.getInteger("prReviewSignalsMinPrs"));
         assertEquals("required", d.getString("prDesc"));
         assertEquals("off", d.getString("prDescTfs"));
+        assertFalse(d.getBoolean("prThreadsTfs"), "blocking threads are off for TFS by default");
+        assertTrue(RuleCatalogue.threadsOn(d, "GitHub"));
+        assertFalse(RuleCatalogue.threadsOn(d, "TFS"));
+        assertFalse(RuleCatalogue.threadsOn(new JsonObject(), "TFS"), "a rule set without the key reads off for TFS");
+        assertTrue(RuleCatalogue.threadsOn(new JsonObject().put("prThreadsTfs", true), "TFS"));
         assertEquals("\\b\\d+\\.\\d+\\.\\d+\\b", d.getString("prReleasePattern"));
         assertEquals(new JsonArray().add("master").add("main").add("dev"), d.getJsonArray("buildHealthBranches"));
         assertEquals(RuleCatalogue.PR_TITLE_DEFAULT, d.getString("prTitle"));
@@ -62,6 +68,9 @@ class RuleCatalogueTest
     {
         assertEquals(RuleCatalogue.PR_TITLE_DEFAULT,
                 RuleCatalogue.withDefaults(new JsonObject().put("prTitle", RuleCatalogue.PR_TITLE_PREVIOUS)).getString("prTitle"));
+        assertEquals(RuleCatalogue.PR_TITLE_DEFAULT,
+                RuleCatalogue.withDefaults(new JsonObject().put("prTitle", RuleCatalogue.PR_TITLE_STRICT_KEY)).getString("prTitle"),
+                "the default before spaced keys reads the current one");
 
         String custom = "^[A-Z]+-\\d+ .+$";
 

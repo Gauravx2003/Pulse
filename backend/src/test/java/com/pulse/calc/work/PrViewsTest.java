@@ -68,6 +68,8 @@ class PrViewsTest
         assertTrue(PrStandard.titleOk("Product-10.0.3 | ABC-123 | NCM | Fix backup", rules));
         assertTrue(PrStandard.titleOk("ObserveOps 10.0.3 | ABC-1234 - Session export", rules), "one | is enough");
         assertTrue(PrStandard.titleOk("ABC-123 fix(search): export times out on long windows", rules), "conventional");
+        assertTrue(PrStandard.titleOk("Observeops 10.0.3 | ABC - 10647 | Security: fix path traversal", rules),
+                "spaces around the key's hyphen");
 
         assertFalse(PrStandard.titleOk("PIPLINE UPDATES", rules));
         assertFalse(PrStandard.titleOk("Unity chages", rules));
@@ -113,6 +115,18 @@ class PrViewsTest
         assertNull(PrViews.titleRewrite("ABC-9 fix(search): export times out on long windows", "ABC-9", null, null, rules));
     }
 
+    /** A key written with spaces around its hyphen is the work item, not an area, in the rewrite. */
+    @Test
+    void aSpacedKeyIsNotKeptAsAnArea()
+    {
+        // a team rule that wants the key written without spaces, so the spaced title fails and gets a rewrite
+        JsonObject rules = RuleCatalogue.defaults().put("prTitle", "^.+ \\| [A-Z]+-\\d+ \\| .+$");
+
+        String rewrite = PrViews.titleRewrite("Product 10.0.3 | ABC - 9 | Search | Export times out", "ABC-9", null, null, rules);
+
+        assertEquals("Product 10.0.3 | ABC-9 | Search | Export times out", rewrite);
+    }
+
     /** Task 3.6: the release from the title with the Rules pattern, and the target branch on every row. */
     @Test
     void theReleaseComesFromTheTitleWithTheRulesPattern()
@@ -138,6 +152,34 @@ class PrViewsTest
 
         assertEquals("8.2", PrViews.person("a", List.of(versioned), twoPart, Set.of(), new JsonObject())
                 .getJsonArray("prs").getJsonObject(0).getString("release"));
+    }
+
+    /** Task 6.2: an N/A dot on the PR list carries its reason, so its name says why; a passing dot has none. */
+    @Test
+    void anNaDotCarriesItsReason()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        JsonObject notRun = pr("1", "Product 8.2.10 | ABC-123 | NCM | Fix backup", "master").put("buildState", "pending");
+
+        JsonObject passed = pr("2", "Product 8.2.10 | ABC-124 | NCM | Fix restore", "master");
+
+        JsonArray rows = PrViews.person("a", List.of(notRun, passed), rules, Set.of(), new JsonObject()).getJsonArray("prs");
+
+        JsonObject naDot = dot(rows.getJsonObject(0), "build");
+
+        assertEquals("na", naDot.getString("state"));
+        assertEquals("Not run before merge", naDot.getString("why"));
+
+        JsonObject passDot = dot(rows.getJsonObject(1), "build");
+
+        assertEquals("pass", passDot.getString("state"));
+        assertFalse(passDot.containsKey("why"));
+    }
+
+    private static JsonObject dot(JsonObject row, String key)
+    {
+        return row.getJsonArray("checks").stream().map(c -> (JsonObject) c).filter(c -> key.equals(c.getString("k"))).findFirst().orElseThrow();
     }
 
     private static JsonObject row(String repo, String title)

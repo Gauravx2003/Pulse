@@ -221,6 +221,15 @@ class BuildRoutesTest
         assertEquals("open", raised.bodyAsJsonObject().getJsonObject("decision").getString("state"));
         assertEquals(409, post(dispute, RoleMatrix.MANAGER, reason).statusCode(), "already disputed");
 
+        // the manager reads the reason where the break is listed on Build health
+        JsonObject listed = get(API + "/build-health?from=2026-09-01&to=2026-09-30", RoleMatrix.MANAGER).getJsonObject("ownBreaks")
+                .getJsonArray("breaks").stream().map(b -> (JsonObject) b).filter(b -> prA.toString().equals(b.getString("prId")))
+                .findFirst().orElseThrow();
+
+        assertEquals("disputed", listed.getString("attribution"));
+        assertEquals("test is flaky on the shared agent", listed.getJsonObject("dispute").getString("reason"));
+        assertNotNull(listed.getJsonObject("dispute").getString("raisedByName"), listed.encode());
+
         // task 5.1: the open dispute is a Medium item for the direct manager and all.view, never for the author
         assertTrue(actionKeys(RoleMatrix.MANAGER).contains("work.build-dispute:tfs|9001"));
         assertTrue(actionKeys(RoleMatrix.ADMIN).contains("work.build-dispute:tfs|9001"));
@@ -322,6 +331,29 @@ class BuildRoutesTest
         assertEquals(2, employee.getJsonObject("ownBreaks").getJsonArray("breaks").size());
         assertTrue(get(API + "/build-health?from=2026-09-01&to=2026-09-30", RoleMatrix.PEER)
                 .getJsonObject("ownBreaks").getJsonArray("breaks").isEmpty(), "the peer neither wrote nor reviewed them");
+
+        // People · Build health: the author's own breaks against their judged PR builds; authors the user may see only
+        JsonObject row = all.getJsonArray("people").stream().map(o -> (JsonObject) o)
+                .filter(p -> priya.equals(p.getString("personId"))).findFirst().orElseThrow();
+
+        assertEquals(employee.getJsonObject("ownBreaks").getInteger("counted"), row.getInteger("ownBreaks"), row.encode());
+        assertTrue(row.getInteger("judged") >= row.getInteger("ownBreaks"), row.encode());
+        assertEquals(row.getInteger("judged") - row.getInteger("ownBreaks"), row.getInteger("passed"), "judged = passed + own breaks");
+
+        // passed PR builds, visible as the breaks are; judged is passed plus counted breaks
+        JsonObject passed = all.getJsonObject("passedBuilds");
+
+        assertEquals(passed.getJsonArray("builds").size(), passed.getInteger("passed"));
+        assertEquals(passed.getInteger("passed") + breaks.getInteger("counted"), passed.getInteger("judged"));
+        // an Employee sees their own passes (all of them, as their People row counts) and the PRs they reviewed
+        JsonArray mine = employee.getJsonObject("passedBuilds").getJsonArray("builds");
+
+        assertEquals(row.getInteger("passed"), (int) mine.stream().filter(b -> priya.equals(((JsonObject) b).getString("authorId"))).count());
+        assertTrue(passed.getJsonArray("builds").getList().containsAll(mine.getList()), "never a build the Admin does not see");
+        assertTrue(employee.getJsonArray("people").stream().allMatch(p -> priya.equals(((JsonObject) p).getString("personId"))),
+                "an Employee's people are themselves only");
+        assertTrue(get(API + "/build-health?from=2026-09-01&to=2026-09-30", RoleMatrix.PEER).getJsonArray("people").stream()
+                .noneMatch(p -> priya.equals(((JsonObject) p).getString("personId"))), "reviewing a PR does not list its author");
 
         assertEquals(400, api.get(API + "/build-health?from=2026-09-30&to=2026-09-01", RoleMatrix.session(api, RoleMatrix.ADMIN)).statusCode());
     }

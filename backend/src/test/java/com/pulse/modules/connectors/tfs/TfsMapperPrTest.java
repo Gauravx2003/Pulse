@@ -326,6 +326,23 @@ class TfsMapperPrTest
         assertNull(TfsMapper.workItemKey(null, null, null));
     }
 
+    /** Spaces around the hyphen are dropped, and win over a later strict key (a CWE id in the description). */
+    @Test
+    void aKeyWithSpacesAroundItsHyphenIsNormalized()
+    {
+        assertEquals("ABC-10647", TfsMapper.workItemKey("Product 10.0.3 | ABC - 10647 | Security: fix path traversal",
+                "Fixes CWE-22", "refs/heads/feature/security"));
+        assertEquals("ABC-12", TfsMapper.workItemKey("Product 10.0.3 | ABC -12 | Area | x", null, null));
+        assertEquals("ABC-12", TfsMapper.workItemKey("Product 10.0.3 | ABC\t-  12 | Area | x", null, null));
+    }
+
+    /** A key never spans two lines: a heading followed by a "- 3 items" bullet is not a key. */
+    @Test
+    void aKeyDoesNotSpanLines()
+    {
+        assertNull(TfsMapper.workItemKey("Export fix", "SUMMARY\n- 3 items changed", null));
+    }
+
     @Test
     void lowerCaseKeyIsNotAKey()
     {

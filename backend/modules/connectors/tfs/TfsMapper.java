@@ -54,7 +54,7 @@ final class TfsMapper
     static final String TOOL_NAME = "TFS";
 
     /** A Jira issue key, e.g. {@code ABC-123}. */
-    static final Pattern ISSUE_KEY = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
+    static final Pattern ISSUE_KEY = Pattern.compile("\\b([A-Z][A-Z0-9]+)[ \\t]*-[ \\t]*(\\d+)\\b");
 
     /** A markdown ATX heading; group 1 is its text. */
     static final Pattern HEADING = Pattern.compile("^#{1,6}\\s+(.+)$", Pattern.MULTILINE);
@@ -205,7 +205,10 @@ final class TfsMapper
         return null;
     }
 
-    /** The first Jira key in {@code text}, or null. */
+    /**
+     * The first Jira key in {@code text}, or null. Spaces around the hyphen are allowed and dropped, so
+     * {@code ABC - 10647} reads {@code ABC-10647}; only spaces and tabs, so a key never spans two lines.
+     */
     static String firstKey(String text)
     {
         if (text == null || text.isEmpty())
@@ -215,7 +218,7 @@ final class TfsMapper
 
         Matcher m = ISSUE_KEY.matcher(text);
 
-        return m.find() ? m.group() : null;
+        return m.find() ? m.group(1) + "-" + m.group(2) : null;
     }
 
     /**

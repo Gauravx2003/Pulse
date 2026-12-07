@@ -369,22 +369,49 @@ test.describe('Rules & thresholds', () => {
     await expect(page.locator('.pl-hdr .pl-eyebrow')).toHaveText('Settings');
     await expect(page.locator('.pl-hdr .pl-caption')).toHaveText('Changes apply instantly across every screen.');
 
-    for (const title of [
+    // the five operational cards lead the page, in this order; the demo uses every module, so none is hidden
+    const titles = page.locator('.rule-cards').first().locator('section.pl-card h2');
+
+    await expect(titles).toHaveText([
       'Staleness & capacity',
       'Utilization bands',
+      'Jira hygiene',
+      'Pull request standard (TFS & GitHub)',
+      'Attendance & leave',
       'Monthly effort & extra-mile points',
       'Customer visits',
-      'Attendance & leave',
-      'Pull request standard (TFS & GitHub)',
       'Training rating & sign-off',
-      'Culture value weights',
-      'Discipline rating bands',
       'Performance index weights',
+    ]);
+    await expect(card(page, 'Appraisal standards')).toHaveCount(0);
+
+    // the demo uses every module: only the TFS description check is tucked away, because it is off
+    const unused = page.locator('[data-test="unused-rules"]');
+
+    await expect(unused.locator('summary')).toHaveText('1 rule hidden: not used by this workspace');
+    await expect(unused.locator('li')).toHaveText(['Description check (TFS): Off for TFS pull requests']);
+
+    // formula bands and weights wait, collapsed, under Advanced & formula bands
+    const advanced = page.locator('[data-test="advanced-rules"]');
+
+    await expect(advanced).not.toHaveAttribute('open');
+    await expect(card(page, 'Culture value weights')).toBeHidden();
+    await advanced.locator('summary').click();
+
+    for (const title of [
+      'Quality pillar bands',
+      'Discipline rating bands',
+      'Culture value weights',
+      'Jira hygiene · bulk updates',
+      'Monthly effort & extra-mile points · culture bonus',
     ]) {
-      await expect(card(page, title)).toBeVisible();
+      await expect(advanced.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) })).toBeVisible();
     }
 
-    await expect(card(page, 'Appraisal standards')).toHaveCount(0);
+    await expect(card(page, 'Jira hygiene · bulk updates').getByRole('slider', { name: 'Bulk-update window' })).toBeVisible();
+    await expect(card(page, 'Jira hygiene').getByRole('slider', { name: 'Bulk-update window' })).toHaveCount(0);
+    await expect(card(page, 'Monthly effort & extra-mile points').getByRole('slider', { name: 'Monthly cap' })).toHaveCount(0);
+    await expect(card(page, 'Monthly effort & extra-mile points · culture bonus').getByRole('slider', { name: 'Culture bonus per point' })).toBeVisible();
 
     const stale = card(page, 'Staleness & capacity');
 
@@ -403,6 +430,10 @@ test.describe('Rules & thresholds', () => {
     await signIn(page, DEMO.admin);
     await page.goto('/rules');
 
+    const openAdvanced = () => page.locator('[data-test="advanced-rules"] summary').click();
+
+    await openAdvanced();
+
     const slider = card(page, 'Discipline rating bands').getByRole('slider', { name: 'Score 2 at' });
     const before = Number(await slider.inputValue());
     const output = card(page, 'Discipline rating bands').locator('output').last();
@@ -413,6 +444,7 @@ test.describe('Rules & thresholds', () => {
     await expect(output).toHaveText(`${before + 1}%`);
 
     await page.reload();
+    await openAdvanced();
     await expect(slider).toHaveValue(String(before + 1));
     await expect(card(page, 'Discipline rating bands')).toContainText('Last changed by Anita Desai');
 
@@ -420,6 +452,7 @@ test.describe('Rules & thresholds', () => {
     await slider.press('ArrowLeft');
     await expect(toast(page, 'Score 2 at · saved').last()).toBeVisible();
     await page.reload();
+    await openAdvanced();
     await expect(slider).toHaveValue(String(before));
   });
 
@@ -489,6 +522,12 @@ test.describe('Rules & thresholds', () => {
 
     const preview = page.getByRole('dialog', { name: 'Pull request standard' });
 
+    // change tfs-build-attribution-and-pr-cleanup, task 6.3: the preview lists review signals, the description modes per
+    // tool, the release pattern and the shared build branches
+    await expect(preview).toContainText('Review signals per repo: on once 5 PRs in the period have a human review comment');
+    await expect(preview).toContainText('GitHub required · TFS off');
+    await expect(preview).toContainText('Release from the title:');
+    await expect(preview).toContainText('Shared build branches (Build health): master, main, dev');
     await preview.getByLabel('Try a PR title').fill('PLAT-142 feat(api): add the sync status endpoint');
     await expect(preview.getByRole('status')).toHaveText('Matches the title pattern.');
     await preview.getByLabel('Try a PR title').fill('fixed stuff.');
@@ -518,6 +557,9 @@ test.describe('Rules & thresholds', () => {
     await expect(signals).toHaveValue('auto');
     await expect(signals.locator('option')).toHaveText(['Auto', 'On', 'Off']);
     await expect(pr.getByLabel('Description check (GitHub)')).toHaveValue('required');
+    // the TFS description check hides while it is off, until the unused rules are shown
+    await expect(pr.getByLabel('Description check (TFS)')).toHaveCount(0);
+    await page.locator('[data-test="unused-rules"]').getByRole('switch', { name: 'Show unused module rules' }).check();
     await expect(pr.getByLabel('Description check (TFS)')).toHaveValue('off');
     await expect(pr.getByLabel('Release pattern')).toHaveValue('\\b\\d+\\.\\d+\\.\\d+\\b');
     await expect(pr.getByLabel('Shared build branches')).toHaveValue('master\nmain\ndev');
@@ -549,6 +591,104 @@ test.describe('Rules & thresholds', () => {
     await expect(pr.locator('.pl-field-error')).toBeVisible();
     await page.reload();
     await expect(release).toHaveValue('\\b\\d+\\.\\d+\\.\\d+\\b');
+  });
+
+  test('rules of unused modules are hidden with the reason, and "Show unused module rules" brings them back', async ({
+    page,
+  }) => {
+    const unused = (reason) => ({ used: false, reason });
+
+    await page.route(/\/api\/v1\/rules\/usage$/, (route) => route.fulfill({
+      json: {
+        features: {
+          reviewComments: unused('No repo has 5 PRs with a human review comment (most: 2)'),
+          githubPrs: unused('GitHub is not connected and no GitHub PR is stored'),
+          slack: unused('Slack is not connected'),
+          worklogs: unused('No Jira worklogs are stored'),
+          untrackedWork: unused('No untracked-work extra-mile item was detected or claimed'),
+          proactiveFix: unused('No proactive-fix extra-mile item was detected or claimed'),
+          visits: unused('No customer visit is recorded'),
+          training: unused('No training plan or assignment exists'),
+        },
+        repos: [],
+      },
+    }));
+
+    await signIn(page, DEMO.admin);
+    await page.goto('/rules');
+
+    // GitHub is not used: the PR card is TFS's alone
+    await expect(card(page, 'Pull request standard (TFS & GitHub)')).toHaveCount(0);
+
+    const pr = card(page, 'Pull request standard (TFS)');
+    const effort = card(page, 'Monthly effort & extra-mile points');
+    const panel = page.locator('[data-test="unused-rules"]');
+    const hidden = [
+      'Description check (GitHub)',
+      'Description check (TFS)',
+      'Required description headings',
+      'Blocking threads resolved before merge (GitHub)',
+      'Blocking threads resolved before merge (TFS)',
+      'Minimum review sample',
+      'Review signals',
+      'Review signals on at',
+      'Min reason length',
+    ];
+
+    await expect(pr.getByLabel('Title pattern')).toBeVisible();
+    await expect(pr.getByRole('slider', { name: 'Max lines changed' })).toBeVisible();
+
+    for (const label of hidden) {
+      await expect(pr.getByLabel(label, { exact: true })).toHaveCount(0);
+    }
+
+    await expect(card(page, 'Staleness & capacity').getByRole('switch', { name: 'Slack nudges' })).toHaveCount(0);
+    await expect(effort.getByRole('slider', { name: 'Unplanned alert at' })).toHaveCount(0);
+    await expect(effort.getByRole('slider', { name: 'Untracked useful work' })).toHaveCount(0);
+    await expect(effort.getByRole('slider', { name: 'Proactive fix of someone else’s bug' })).toHaveCount(0);
+
+    for (const name of ['Hours per day', 'Added mid-sprint (done)', 'Incident / hotfix', 'Took over / helped', 'Reviews for others', 'Extra support ticket (resolved)']) {
+      await expect(effort.getByRole('slider', { name })).toBeVisible();
+    }
+
+    await expect(card(page, 'Customer visits')).toHaveCount(0);
+    await expect(card(page, 'Training rating & sign-off')).toHaveCount(0);
+
+    await expect(panel).toContainText('Slack nudges: Slack is not connected');
+    await expect(panel).toContainText('Unplanned alert at: No Jira worklogs are stored');
+    await expect(panel).toContainText('Customer visits: No customer visit is recorded');
+    await expect(panel).toContainText('Training rating & sign-off: No training plan or assignment exists');
+    await expect(panel).toContainText('Review signals: No repo has 5 PRs with a human review comment (most: 2)');
+    await expect(panel).toContainText('Description check (GitHub): GitHub is not connected and no GitHub PR is stored');
+    await expect(panel).toContainText('Description check (TFS): Off for TFS pull requests');
+    await expect(panel).toContainText('Required description headings: The description check is off');
+    await expect(panel).toContainText('Untracked useful work: No untracked-work extra-mile item was detected or claimed');
+    await expect(panel).toContainText('Proactive fix of someone else’s bug: No proactive-fix extra-mile item was detected or claimed');
+    await expect(panel.locator('summary')).toHaveText('15 rules hidden: not used by this workspace');
+
+    await panel.getByRole('switch', { name: 'Show unused module rules' }).check();
+
+    for (const label of hidden) {
+      await expect(pr.getByLabel(label, { exact: true })).toBeVisible();
+    }
+
+    await expect(card(page, 'Staleness & capacity').getByRole('switch', { name: 'Slack nudges' })).toBeVisible();
+    await expect(effort.getByRole('slider', { name: 'Untracked useful work' })).toBeVisible();
+    await expect(card(page, 'Customer visits')).toBeVisible();
+    await expect(card(page, 'Training rating & sign-off')).toBeVisible();
+    await expect(panel.locator('li')).toHaveCount(0);
+  });
+
+  test('every rule shows when the usage cannot be read', async ({ page }) => {
+    await page.route(/\/api\/v1\/rules\/usage$/, (route) => route.fulfill({ status: 500, json: { error: { code: 'internal' } } }));
+
+    await signIn(page, DEMO.admin);
+    await page.goto('/rules');
+
+    await expect(card(page, 'Pull request standard (TFS & GitHub)').getByLabel('Description check (GitHub)')).toBeVisible();
+    await expect(card(page, 'Customer visits')).toBeVisible();
+    // only the rule hidden by its own value stays tucked away
+    await expect(page.locator('[data-test="unused-rules"] li')).toHaveText(['Description check (TFS): Off for TFS pull requests']);
   });
 
   test('Manager and Employee get the no-access card on Rules', async ({ page }) => {

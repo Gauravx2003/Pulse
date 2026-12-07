@@ -201,3 +201,121 @@ test('no pulse answers: the pulse tile says so instead of "No low scores"', asyn
   await expect(tiles).not.toContainText('No low scores');
 });
 
+
+/**
+ * Change tfs-build-attribution-and-pr-cleanup, task 6.5: the four build items (anonymized: Person A, ABC keys) carry the
+ * source badge "Build health"; the dispute item's Decide opens the PR Detail Modal at its build section, the breaks and
+ * nightly items open the Build health tab, and the test-results item opens Integrations.
+ */
+test.describe('Action center · Build health items', () => {
+  const ITEMS = [
+    {
+      key: 'work.build-dispute:tfs|9001', priority: 'Medium', source: 'Build health', personId: null, personName: 'Person A',
+      text: 'Build dispute awaiting your decision: !301 Product 10.0.3 | ABC-301 | Orders | Fix totals', button: 'Decide',
+      target: { module: 'pull_requests', tab: 'pr', prId: 'ac-pr-1', section: 'build' },
+    },
+    {
+      key: 'work.build-breaks:p-a', priority: 'Low', source: 'Build health', personId: null, personName: 'Person A',
+      text: '3 own PR build breaks in the last 14 days', button: 'Open', target: { module: 'pull_requests', tab: 'build-health' },
+    },
+    {
+      key: 'work.nightly:def-n:master', priority: 'Medium', source: 'Build health', personId: null, personName: 'Team',
+      text: 'Nightly regression: Nightly on master red for 3 runs (1 failing test)', button: 'Open',
+      target: { module: 'pull_requests', tab: 'build-health' },
+    },
+    {
+      key: 'work.build-tests-scope:tfs', priority: 'Low', source: 'Build health', personId: null, personName: 'Team',
+      text: "Test results can't be read: add Test Management (Read) to the token", button: 'Fix',
+      target: { module: 'integrations', id: 'tfs' },
+    },
+  ];
+
+  const DETAIL = {
+    id: 'ac-pr-1',
+    checks: [{ k: 'build', l: 'Build / pipeline passed', state: 'fail', ok: false, why: 'Own PR break: Test', attribution: 'disputed', category: 'test' }],
+    score: 0.5, titleOk: true, rubberStamp: false, reviewSignals: [], suggestedTitle: null,
+    reviews: Array.from({ length: 6 }, (_, i) => ({ reviewerId: `r${i}`, reviewerName: `Person ${'BCDEFG'[i]}`, vote: 'Approved', comments: [] })),
+    pr: {
+      id: 'ac-pr-1', number: '!301', tool: 'TFS', repo: 'server', title: 'Product 10.0.3 | ABC-301 | Orders | Fix totals', status: 'Completed',
+      openedAt: '2026-09-20', mergedAt: '2026-09-21', authorId: 'p-a', authorName: 'Person A', linesChanged: 120, filesChanged: 4,
+      firstReviewHours: 2, workItemKey: 'ABC-301', buildState: 'failed', release: '10.0.3', targetBranch: 'master', url: null,
+    },
+  };
+
+  const BUILD = {
+    pr: { id: 'ac-pr-1', tool: 'TFS', buildState: 'failed' },
+    check: { ok: false, na: false, why: 'Own PR break: Test', attribution: 'disputed', category: 'test' },
+    build: {
+      externalId: 'tfs|9001', definitionName: 'PR build', result: 'failed', finishedAt: '2026-09-20T05:20:00Z', category: 'test',
+      categoryLabel: 'Test', policyBlocking: true, stale: false, detailCaptured: true, previewOnly: false, testsTruncated: false,
+      preview: null, url: null, failedSteps: [], failedTests: [{ name: 'Suite.Orders.CreatesOrder', message: 'Expected 2 but was 3', run: 'Unit' }],
+      evidence: null,
+    },
+    decision: { state: 'open', raisedByName: 'Person A', raisedAt: '2026-09-22T05:00:00Z', reason: 'test is flaky on the shared agent' },
+    canDispute: false,
+    canDecide: true,
+  };
+
+  async function patch(page) {
+    await page.route(/\/api\/v1\/action_center\/overview$/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+
+      body.sections.items = { ...(body.sections.items ?? {}), items: ITEMS, unavailable: [] };
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.route(/\/api\/v1\/pull_requests\/prs\/ac-pr-1$/, (route) => route.fulfill({ json: DETAIL }));
+    await page.route(/\/api\/v1\/pull_requests\/prs\/ac-pr-1\/build$/, (route) => route.fulfill({ json: BUILD }));
+  }
+
+  test('6.5 each build item carries the Build health badge and opens its place', async ({ page }) => {
+    await patch(page);
+    await signIn(page, DEMO.manager);
+
+    const today = card(page, 'Do today');
+    const rows = today.locator('li.todo-item');
+
+    await expect(rows).toHaveCount(4);
+
+    for (let i = 0; i < 4; i++) {
+      await expect(rows.nth(i).locator('.pl-badge').filter({ hasText: /^Build health$/ })).toHaveCount(1);
+    }
+
+    // the nightly item names no person
+    await expect(rows.filter({ hasText: 'Nightly regression' })).not.toContainText('Person A');
+
+    await rows.filter({ hasText: 'own PR build breaks' }).getByRole('button', { name: /^Open/ }).click();
+    await expect(page).toHaveURL(/\/pull-requests\?.*tab=build-health/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Pull requests · Build health' })).toBeVisible();
+
+    await page.goBack();
+    await rows.filter({ hasText: 'Nightly regression' }).getByRole('button', { name: /^Open/ }).click();
+    await expect(page).toHaveURL(/\/pull-requests\?.*tab=build-health/);
+
+    await page.goBack();
+    await rows.filter({ hasText: "Test results can't be read" }).getByRole('button', { name: /^Fix/ }).click();
+    await expect(page).toHaveURL(/\/integrations/);
+  });
+
+  test('6.5 the dispute item opens the PR detail at its build section, with Keep and Remove', async ({ page }) => {
+    await patch(page);
+    await signIn(page, DEMO.manager);
+
+    await card(page, 'Do today').locator('li.todo-item').filter({ hasText: 'Build dispute awaiting your decision' }).getByRole('button', { name: /^Decide/ }).click();
+
+    await expect(page).toHaveURL(/\/pull-requests\?.*pr=ac-pr-1/);
+    await expect(page).toHaveURL(/section=build/);
+
+    const dialog = page.getByRole('dialog', { name: /!301/ });
+    const section = dialog.locator('[data-test="pr-build"]');
+
+    await expect(section).toBeInViewport();
+    await expect(section.locator('[data-test="build-attribution"]')).toHaveText('Disputed');
+    await expect(section.getByRole('button', { name: 'Keep' })).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Remove' })).toBeVisible();
+
+    // closing drops the PR from the address, so a reload does not open it again
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    await expect(page).not.toHaveURL(/pr=ac-pr-1/);
+  });
+});

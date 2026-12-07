@@ -4,19 +4,27 @@
 // each reviewer with their vote and every comment with its class, status and a "Try: …" rewrite; the
 // rubber-stamp flag; the link to TFS or GitHub. A draft is listed and never scored; an approximate size is the
 // file count, with the reason; a check that does not apply (a build with no build policy) shows N/A and why.
-import { computed, ref, watch } from 'vue';
+// Change tfs-build-attribution-and-pr-cleanup (task 6.2): the release pill and target branch; the comments hidden, with
+// one line per repo, while review signals are off for the PR's repo, and "No review comments" for an empty list; the
+// build section (PrBuildSection) for a failed build or an attributed build check. Task 6.5: `section: 'build'` (the
+// Action center's dispute item, a Build health row) scrolls to the build section once the detail is read.
+import { computed, nextTick, ref, watch } from 'vue';
 import { api } from '@/api/client.js';
 import { Badge } from '@/kit/index.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlLoading, PlModal } from '@/ui/index.js';
 import { num, val } from '../work/presentation.js';
-import { APPROXIMATE_REASON, classTone, NA_REASONS, sizeText, STATE_LABELS, STATE_TONES, toolTone } from './presentation.js';
+import PrBuildSection from './PrBuildSection.vue';
+import ReleasePill from './ReleasePill.vue';
+import { APPROXIMATE_REASON, classTone, naReason, signalsOff, signalsOffText, sizeText, STATE_LABELS, STATE_TONES, toolTone } from './presentation.js';
 
 const props = defineProps({
   prId: { type: String, default: null },
+  /** `build` opens the detail at its build section. */
+  section: { type: String, default: null },
 });
 
-const emit = defineEmits(['close']);
+const emit = defineEmits(['close', 'changed']);
 
 const data = ref(null);
 const error = ref('');
@@ -37,6 +45,16 @@ const sizeLine = computed(() => {
   return `${size.value.text} changed${counted} in ${num(pr.filesChanged, 0)} files`;
 });
 
+/** The repos of this PR whose review signals are off: their comments are hidden, with one line each. */
+const offRepos = computed(() => signalsOff(data.value?.reviewSignals));
+const commentsShown = computed(() => !offRepos.value.length);
+const commentCount = computed(() => (data.value?.reviews ?? []).reduce((n, r) => n + (r.comments?.length ?? 0), 0));
+
+const buildCheck = computed(() => (data.value?.checks ?? []).find((c) => c.k === 'build') ?? null);
+
+/** The build section shows for a failed build, and for a build check with an attribution (e.g. Not run before merge). */
+const showBuild = computed(() => data.value?.pr?.buildState === 'failed' || Boolean(val(buildCheck.value?.attribution)));
+
 watch(
   () => props.prId,
   async (id) => {
@@ -47,14 +65,40 @@ watch(
       return;
     }
 
-    try {
-      data.value = await api.get(`/pull_requests/prs/${id}`);
-    } catch (e) {
-      error.value = e.status === 404 ? 'This pull request was not found.' : e.message || 'The pull request could not be loaded.';
-    }
+    await load(id);
   },
   { immediate: true },
 );
+
+async function load(id) {
+  try {
+    const body = await api.get(`/pull_requests/prs/${id}`);
+
+    if (id === props.prId) {
+      const first = !data.value;
+
+      data.value = body;
+
+      if (first && props.section === 'build') {
+        await nextTick();
+        document.getElementById('pr-build')?.scrollIntoView({ block: 'start' });
+      }
+    }
+  } catch (e) {
+    if (id === props.prId) {
+      error.value = e.status === 404 ? 'This pull request was not found.' : e.message || 'The pull request could not be loaded.';
+    }
+  }
+}
+
+/** A dispute or decision changed the build check: the detail's checks and score are read again, and the list. */
+async function buildChanged() {
+  if (props.prId) {
+    await load(props.prId);
+  }
+
+  emit('changed');
+}
 </script>
 
 <template>
@@ -65,16 +109,19 @@ watch(
       <div class="line">
         <Badge :text="data.pr.tool" :tone="toolTone(data.pr.tool)" />
         <span class="pl-mono">{{ data.pr.number }}</span>
-        <span class="pl-caption">{{ data.pr.repo }}</span>
+        <span class="pl-caption">{{ val(data.pr.repo) }}</span>
         <Badge :text="data.pr.status" :tone="data.pr.status === 'Completed' ? 'ok' : data.pr.status === 'Active' ? 'info' : ''" />
         <Badge v-if="draft" text="Draft" />
         <Badge v-if="data.rubberStamp" text="Rubber-stamp" tone="accent" />
+        <ReleasePill :pr="data.pr" />
       </div>
       <div class="pl-caption">
-        {{ data.pr.authorName ?? '—' }} · created {{ formatDate(val(data.pr.openedAt)) }}
+        {{ val(data.pr.authorName) ?? 'Unlinked account' }} · created {{ formatDate(val(data.pr.openedAt)) }}
         <template v-if="val(data.pr.mergedAt)"> · merged {{ formatDate(val(data.pr.mergedAt)) }}</template>
         · {{ sizeLine }}<template v-if="size.approximate"> <Badge text="Approximate" tone="accent" /></template>
         · first review after {{ num(data.pr.firstReviewHours) }} h · work item {{ val(data.pr.workItemKey) ?? 'none' }}
+        <template v-if="val(data.pr.release)"> · release <span class="pl-mono">{{ data.pr.release }}</span></template>
+        <template v-if="val(data.pr.targetBranch)"> · target branch <span class="pl-mono" data-test="target-branch">{{ data.pr.targetBranch }}</span></template>
       </div>
       <div v-if="size.approximate" class="pl-caption" data-test="size-approximate-reason">Size approximate: {{ APPROXIMATE_REASON }}</div>
       <div v-if="val(data.suggestedTitle)" class="pl-caption">Try: <span class="pl-mono">{{ data.suggestedTitle }}</span></div>
@@ -88,27 +135,38 @@ watch(
           <li v-for="c in data.checks" :key="c.k" class="line">
             <Badge :text="STATE_LABELS[c.state]" :tone="STATE_TONES[c.state]" />
             <span>{{ c.l }}</span>
-            <span v-if="c.state === 'fail' && val(c.why)" class="pl-caption">— {{ c.why }}</span>
-            <span v-else-if="c.state === 'na'" class="pl-caption">— {{ NA_REASONS[c.k] ?? 'Does not apply to this pull request.' }}</span>
+            <span v-if="(c.state === 'fail' || c.state === 'advisory') && val(c.why)" class="pl-caption">— {{ c.why }}</span>
+            <span v-else-if="c.state === 'na'" class="pl-caption">— {{ naReason(c) }}</span>
           </li>
         </ul>
       </section>
 
+      <PrBuildSection
+        v-if="showBuild"
+        :pr-id="prId"
+        :check="buildCheck"
+        :build-state="data.pr.buildState ?? null"
+        @changed="buildChanged"
+      />
+
       <section aria-labelledby="pr-reviews">
         <h3 id="pr-reviews" class="pl-h3">Reviewers and comments</h3>
+        <p v-for="s in offRepos" :key="s.repo" class="pl-caption" data-test="review-signals-off">{{ signalsOffText(s) }}</p>
         <p v-if="!data.reviews.length" class="pl-caption">No reviews yet.</p>
+        <p v-else-if="commentsShown && !commentCount" class="pl-caption" data-test="no-review-comments">No review comments</p>
         <ul class="list">
           <li v-for="r in data.reviews" :key="r.reviewerId" class="review">
-            <div class="line"><b>{{ r.reviewerName ?? '—' }}</b><Badge :text="r.vote ?? 'No vote'" :tone="String(r.vote).startsWith('Approved') ? 'ok' : ''" /></div>
-            <p v-if="!r.comments.length" class="pl-caption">No comments.</p>
-            <div v-for="(c, i) in r.comments" :key="i" class="comment">
-              <div class="line">
-                <Badge :text="c.class" :tone="classTone(c.class)" />
-                <span class="pl-caption">{{ c.isResolved ? 'Resolved' : 'Open' }}</span>
+            <div class="line"><b>{{ val(r.reviewerName) ?? '—' }}</b><Badge :text="val(r.vote) ?? 'No vote'" :tone="String(val(r.vote)).startsWith('Approved') ? 'ok' : ''" /></div>
+            <template v-if="commentsShown">
+              <div v-for="(c, i) in r.comments" :key="i" class="comment">
+                <div class="line">
+                  <Badge :text="c.class" :tone="classTone(c.class)" />
+                  <span class="pl-caption">{{ c.isResolved ? 'Resolved' : 'Open' }}</span>
+                </div>
+                <div>{{ c.body }}</div>
+                <div v-if="val(c.rewrite)" class="pl-caption">Try: {{ c.rewrite }}</div>
               </div>
-              <div>{{ c.body }}</div>
-              <div v-if="val(c.rewrite)" class="pl-caption">Try: {{ c.rewrite }}</div>
-            </div>
+            </template>
           </li>
         </ul>
       </section>

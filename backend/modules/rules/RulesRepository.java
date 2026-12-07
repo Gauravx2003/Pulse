@@ -58,6 +58,39 @@ final class RulesRepository extends BaseRepository
                 + "WHERE v.diff ?| $1::text[] ORDER BY v.version DESC LIMIT 1", Tuple.of(paths.toArray(String[]::new)));
     }
 
+    /**
+     * What the workspace uses, for hiding the rules of unused features on the Rules screen:
+     * {@code {visits, training, worklogs, untrackedItems, proactiveFixItems, githubPrs, githubConnected, slackConnected,
+     * repos}} (the extra-mile items of either kind, detected or claimed, in any state), with
+     * {@code repos} as {@code [{tool, repo, humanComments, prsWithComments}]}. The comments are the review
+     * comments the connectors keep (system and bot comments are not stored). A tool is connected by a live
+     * connection or, for a seeded tool, by a saved method, as on the Integrations screen.
+     */
+    Future<JsonObject> usage()
+    {
+        return queryOne("SELECT "
+                + "(SELECT count(*) FROM visits) AS visits, "
+                + "(SELECT count(*) FROM training_plans WHERE deleted_at IS NULL) "
+                + "+ (SELECT count(*) FROM training_assignments) AS training, "
+                + "(SELECT count(*) FROM worklogs) AS worklogs, "
+                + "(SELECT count(*) FROM extra_items WHERE kind = 'untracked') AS \"untrackedItems\", "
+                + "(SELECT count(*) FROM extra_items WHERE kind = 'proactivefix') AS \"proactiveFixItems\", "
+                + "(SELECT count(*) FROM pull_requests WHERE tool = 'GitHub') AS \"githubPrs\", "
+                + connected("gh") + " AS \"githubConnected\", "
+                + connected("sl") + " AS \"slackConnected\", "
+                + "(SELECT coalesce(json_agg(r ORDER BY r.tool, r.repo), '[]'::json) FROM ("
+                + "SELECT p.tool, p.repo, count(c.id) AS \"humanComments\", "
+                + "count(DISTINCT c.pull_request_id) AS \"prsWithComments\" "
+                + "FROM pull_requests p LEFT JOIN pr_comments c ON c.pull_request_id = p.id "
+                + "GROUP BY p.tool, p.repo) r) AS repos", Tuple.tuple());
+    }
+
+    private static String connected(String tool)
+    {
+        return "(EXISTS (SELECT 1 FROM integration_connections WHERE tool = '" + tool + "' AND state = 'connected') "
+                + "OR EXISTS (SELECT 1 FROM integration_settings WHERE tool = '" + tool + "' AND method IS NOT NULL))";
+    }
+
     /** The newest versions whose diff touches one of {@code paths}, with actor and diff. */
     Future<JsonArray> history(List<String> paths, int limit)
     {

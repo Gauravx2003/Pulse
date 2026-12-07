@@ -204,7 +204,7 @@ public final class BuildHealthActionProvider implements ActionProvider
         {
             String tool = ((JsonObject) o).getString("tool");
 
-            out.add(ActionItems.item(SCOPE + tool, ActionItems.LOW, "Integrations", null, null,
+            out.add(ActionItems.item(SCOPE + tool, ActionItems.LOW, SOURCE, null, null,
                     "Test results can't be read: add Test Management (Read) to the token", "Fix",
                     new JsonObject().put("module", "integrations").put("id", tool)));
         }

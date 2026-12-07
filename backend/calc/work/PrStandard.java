@@ -30,7 +30,7 @@ import java.util.regex.PatternSyntaxException;
  * descriptionHeadings, firstReviewHours, reviews: [{reviewerId, vote, comments: [{body, isResolved}]}]}};
  * {@code buildPassed} null means no build result yet. Rules are {@code prTitle}, {@code prMaxLines},
  * {@code prMinAppr}, {@code prCmtMin}, {@code prItem}, {@code prDesc}, {@code prDescHeadings}, {@code prMinSample}
- * and {@code prThreads}.
+ * and {@code prThreads} ({@code prThreadsTfs} for TFS PRs, default off: see {@link RuleCatalogue#threadsOn}).
  *
  * <p>Change tfs-live-connector (design.md decision 8) adds live TFS rows:
  * <ul>
@@ -216,7 +216,7 @@ public final class PrStandard
 
         out.add(buildCheck(pr, active, build));
 
-        if (rules.getBoolean("prThreads", true))
+        if (RuleCatalogue.threadsOn(rules, pr.getString("tool")))
         {
             out.add(check("threads", "Blocking threads resolved before merge", active ? null : openBlocking == 0,
                     openBlocking + " blocking thread" + (openBlocking == 1 ? "" : "s") + " still open at merge"));

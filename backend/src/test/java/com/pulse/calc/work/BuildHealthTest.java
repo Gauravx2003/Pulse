@@ -132,6 +132,103 @@ class BuildHealthTest
 
     // ------------------------------------------------------------------ helpers
 
+    /**
+     * People · Build health: own breaks split by category, judged PR builds (passed and failed, never N/A, pending or
+     * drafts), excluded failures and open disputes per author, most own breaks first.
+     */
+    @Test
+    void peopleRowsCountOwnBreaksAgainstJudgedBuildsPerAuthor()
+    {
+        List<JsonObject> prs = List.of(
+                by("b", "Person B", pr("b1", build("test", null, "Suite.A"))),
+                by("b", "Person B", pr("b2", build("build_script", "open"))),
+                by("b", "Person B", pr("b3", null).put("buildState", "passed")),
+                by("b", "Person B", pr("b4", build("infra", null))),
+                by("b", "Person B", pr("b5", build("test", null)).put("isDraft", true)),
+                by("a", "Person A", pr("a1", null).put("buildState", "passed")),
+                by("a", "Person A", pr("a2", build("unknown", null))),
+                by("c", "Person C", pr("c1", build("canceled", null))));
+
+        JsonArray people = BuildHealth.people(BuildHealth.breaks(prs, new JsonObject()), BuildHealth.judged(prs, new JsonObject()),
+                BuildHealth.passed(prs, new JsonObject()));
+
+        assertEquals(3, people.size());
+
+        JsonObject b = people.getJsonObject(0);
+
+        assertEquals("b", b.getString("personId"), "most own breaks first");
+        assertEquals(2, b.getInteger("ownBreaks"));
+        assertEquals(1, b.getInteger("test"));
+        assertEquals(1, b.getInteger("buildScript"));
+        assertEquals(3, b.getInteger("judged"), "two breaks and a pass; the timeout and the draft are not judged");
+        assertEquals(1, b.getInteger("passed"));
+        assertEquals(1, b.getInteger("excluded"));
+        assertEquals(1, b.getInteger("openDisputes"));
+
+        JsonObject a = people.getJsonObject(1);
+
+        assertEquals("Person A", a.getString("name"), "then by name");
+        assertEquals(0, a.getInteger("ownBreaks"));
+        assertEquals(1, a.getInteger("judged"));
+        assertEquals(1, a.getInteger("passed"), "a passed build, no breaks");
+        assertEquals(1, a.getInteger("excluded"), "No evidence is excluded");
+
+        JsonObject c = people.getJsonObject(2);
+
+        assertEquals(0, c.getInteger("judged"));
+        assertEquals(1, c.getInteger("excluded"), "a person with only excluded failures is still listed");
+    }
+
+    /** Passed PR builds: the PRs whose build check passed, drafts and N/A left out; with counted breaks they are judged. */
+    @Test
+    void passedBuildsAreThePassingChecksAndCountTowardJudged()
+    {
+        List<JsonObject> prs = List.of(
+                by("a", "Person A", pr("p1", null).put("buildState", "passed")),
+                by("a", "Person A", pr("p2", null).put("buildState", "passed").put("isDraft", true)),
+                by("a", "Person A", pr("f1", build("test", null))),
+                by("b", "Person B", pr("i1", build("infra", null))),
+                by("b", "Person B", pr("n1", null).put("buildState", "na")));
+
+        List<JsonObject> passed = BuildHealth.passed(prs, new JsonObject());
+
+        assertEquals(1, passed.size(), "a draft, a failure, an excluded failure and no build policy are not passes");
+        assertEquals("p1", passed.get(0).getString("prId"));
+        assertEquals("passed", passed.get(0).getString("attribution"));
+        assertFalse(passed.get(0).getBoolean("counted"));
+
+        JsonObject summary = BuildHealth.passedBuilds(passed, BuildHealth.ownBreaks(prs, new JsonObject()));
+
+        assertEquals(1, summary.getInteger("passed"));
+        assertEquals(2, summary.getInteger("judged"), "one pass and one counted break; the timeout is not judged");
+        assertFalse(summary.getJsonArray("builds").getJsonObject(0).containsKey("reviewerIds"));
+    }
+
+    /** A disputed break carries the dispute's reason, who raised it and when; a break without a dispute carries null. */
+    @Test
+    void aDisputedBreakCarriesItsReason()
+    {
+        JsonObject disputed = build("build_script", null);
+
+        disputed.put("dispute", new JsonObject().put("state", "open").put("reason", "The agent ran out of disk, not my change")
+                .put("raisedByName", "Person A").put("raisedAt", "2026-11-20T09:30:00Z"));
+
+        List<JsonObject> rows = BuildHealth.breaks(List.of(pr("d1", disputed), pr("o1", build("test", null))), new JsonObject());
+
+        assertEquals("disputed", rows.get(0).getString("attribution"));
+        assertEquals(new JsonObject().put("reason", "The agent ran out of disk, not my change").put("raisedByName", "Person A")
+                .put("raisedAt", "2026-11-20T09:30:00Z"), rows.get(0).getJsonObject("dispute"));
+        assertNull(rows.get(1).getValue("dispute"));
+        assertEquals("The agent ran out of disk, not my change",
+                BuildHealth.ownBreaks(rows).getJsonArray("breaks").getJsonObject(0).getJsonObject("dispute").getString("reason"),
+                "the summary keeps it for the table");
+    }
+
+    private static JsonObject by(String author, String name, JsonObject pr)
+    {
+        return pr.put("authorId", author).put("authorName", name);
+    }
+
     private static int reason(JsonObject out, String reason)
     {
         return out.getJsonArray("byReason").stream().map(o -> (JsonObject) o).filter(o -> reason.equals(o.getString("reason")))

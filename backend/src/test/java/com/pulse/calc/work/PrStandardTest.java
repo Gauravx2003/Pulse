@@ -149,6 +149,35 @@ class PrStandardTest
         assertEquals(1.0, PrStandard.score(pr, new JsonObject()), 1e-9);
     }
 
+    /**
+     * A team that leaves no review threads on TFS always passes the blocking-threads check: it is off by default for
+     * TFS PRs (prThreadsTfs), so PR standard % is judged on the active checks only; GitHub PRs keep it (prThreads).
+     */
+    @Test
+    void blockingThreadsAreOffForTfsByDefaultAndLeftOutOfTheScore()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        // a merged TFS PR with a failing title, nothing else wrong: 4 of 5 active checks pass, not 5 of 6
+        JsonObject tfs = new JsonObject().put("id", "!1").put("tool", "TFS").put("status", "Completed").put("title", "fixed stuff")
+                .put("workItemKey", "ABC-1").put("linesChanged", 120).put("buildState", "passed")
+                .put("reviews", new JsonArray().add(new JsonObject().put("reviewerId", "r").put("vote", "Approved").put("comments", new JsonArray())));
+
+        List<String> keys = PrStandard.checks(tfs, rules).stream().map(c -> ((JsonObject) c).getString("k")).toList();
+
+        assertFalse(keys.contains("threads"), keys.toString());
+        assertEquals(List.of("title", "item", "size", "appr", "build"), keys, "only the active checks");
+        assertEquals(0.8, PrStandard.score(tfs, rules), 1e-9);
+
+        // switched on for TFS, it is judged again
+        assertTrue(PrStandard.checks(tfs, rules.copy().put("prThreadsTfs", true)).stream()
+                .anyMatch(c -> "threads".equals(((JsonObject) c).getString("k"))));
+
+        // GitHub keeps it by default
+        assertTrue(PrStandard.checks(tfs.copy().put("tool", "GitHub"), rules).stream()
+                .anyMatch(c -> "threads".equals(((JsonObject) c).getString("k"))));
+    }
+
     @Test
     void aSilentApprovalOfABigPrIsARubberStamp()
     {

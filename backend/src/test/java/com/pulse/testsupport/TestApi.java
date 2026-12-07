@@ -210,6 +210,12 @@ public final class TestApi implements AutoCloseable
         return send(client.put(port, "localhost", path), session, body);
     }
 
+    /** PATCH with the session's cookie and CSRF token. */
+    public HttpResponse<Buffer> patch(String path, Session session, JsonObject body) throws Exception
+    {
+        return send(client.patch(port, "localhost", path), session, body);
+    }
+
     /** DELETE with the session's cookie and CSRF token. */
     public HttpResponse<Buffer> delete(String path, Session session) throws Exception
     {

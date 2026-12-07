@@ -1,7 +1,7 @@
 <script setup>
 // Add milestone (reference 9.2 "Screen detail — Road map"): Outcome, When and Grows value, with Cancel /
-// Propose. The milestone shows as Proposed until the manager confirms it; the server checks who may
-// propose and names the field it refuses.
+// Propose. The milestone shows as Proposed until the manager confirms it, except one the manager adds,
+// which the server creates confirmed; the server checks who may propose and names the field it refuses.
 import { ref, watch } from 'vue';
 import { api } from '@/api/client.js';
 import { CULTURE_VALUES } from '@/kit/index.js';
@@ -59,13 +59,13 @@ async function propose() {
   formError.value = '';
 
   try {
-    await api.post(
+    const saved = await api.post(
       `/roadmap/people/${props.personId}/milestones`,
       { title: form.value.title.trim(), when: form.value.when.trim(), ...(form.value.value ? { value: form.value.value } : {}) },
       { quiet: true },
     );
 
-    showToast('Milestone proposed — manager will confirm');
+    showToast(saved?.status === 'confirmed' ? 'Milestone added' : 'Milestone proposed — manager will confirm');
 
     emit('saved');
   } catch (e) {

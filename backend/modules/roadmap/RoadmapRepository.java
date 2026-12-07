@@ -234,7 +234,8 @@ public class RoadmapRepository extends ScopedRepository
                     target_on = EXCLUDED.target_on, cross_team_epic_key = EXCLUDED.cross_team_epic_key, set_by = EXCLUDED.set_by,
                     updated_at = now(), version = promotion_targets.version + 1
                 WHERE promotion_targets.version = $7::int
-                RETURNING """ + TARGET_COLUMNS,
+                RETURNING
+                """ + TARGET_COLUMNS,
                 Tuple.tuple().addValue(personId).addValue(level).addValue(title).addValue(on).addValue(epicKey).addValue(by)
                         .addValue(expectedVersion));
     }

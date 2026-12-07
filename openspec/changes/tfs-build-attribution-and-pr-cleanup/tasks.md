@@ -133,27 +133,27 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
 
 ## 6. Frontend
 
-- [ ] 6.1 PR list:
+- [x] 6.1 PR list:
   - the release pill on every row (`→ 10.0.3`, or `→ master` as fallback)
   - the release filter
 
   Verify: component tests, plus `frontend/e2e/pull-requests.spec.js` cases for the pill and the filter.
-- [ ] 6.2 PR Detail Modal:
+- [x] 6.2 PR Detail Modal:
   - the target branch
   - the comment panel hidden while review signals are off for the repo, and "No review comments" for an empty list
   - the build section: category, attribution badge, failed stages, jobs and tasks with errors, failing tests (with "more not shown" when truncated), N/A reasons, and the Dispute, Keep and Remove controls by permission
 
   Verify: component tests for each badge state, and an e2e flow: dispute as the author (badge Disputed), remove as the manager as flaky (check turns N/A, badge Removed).
-- [ ] 6.3 Review signals per repo on the Team and Person tabs: hide the comment classes, mix and rubber-stamp for repos with signals off and show the one-line notice per repo. On the Rules screen, show the review signals mode and minimum, the description modes per tool, the release pattern and the shared branches.
+- [x] 6.3 Review signals per repo on the Team and Person tabs: hide the comment classes, mix and rubber-stamp for repos with signals off and show the one-line notice per repo. On the Rules screen, show the review signals mode and minimum, the description modes per tool, the release pattern and the shared branches.
 
   Verify: component tests for off, on and mixed repos, and a screen check as Admin and as Manager.
-- [ ] 6.4 Build health tab on the Pull requests page:
+- [x] 6.4 Build health tab on the Pull requests page:
   - the own PR breaks summary (counted by category, excluded by reason, disputes, top failing tests)
   - the nightly regression rows (last green, streak, failing count, flaky count)
   - a run detail with failed tests, new failures, and the commit range and merged PRs labelled "context, not attribution"
 
   Verify: component tests, and a screen check as Manager and as Employee.
-- [ ] 6.5 Action center: render the build items with the source badge "Build health". The dispute item opens the PR Detail Modal at the build section.
+- [x] 6.5 Action center: render the build items with the source badge "Build health". The dispute item opens the PR Detail Modal at the build section.
 
   Verify: component test for each item type, and the dispute item's action.
 
@@ -171,7 +171,7 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
 
 ## 8. Offline check on pulse_live (no VPN)
 
-- [ ] 8.1 With the backend on `pulse_live` (198 TFS PRs), check the PR cleanup against design decision 9:
+- [x] 8.1 With the backend on `pulse_live` (198 TFS PRs), check the PR cleanup against design decision 9:
   - titles: 138 pass and 60 fail
   - review signals: off in all 3 repos, with 0 rubber-stamps shown and no rubber-stamp Action center items
   - TFS description check: off
@@ -179,6 +179,15 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
   - the comment panel hidden in the PR Detail Modal
 
   Record only aggregate counts in the task note. No names, repos or real keys.
+
+  Done 2026-12-06 on a throwaway local copy of `pulse_live`, so the live DB itself was never changed. The copy applied V198 and V389, and the backend and screens ran from this branch. All figures match:
+  - **Coverage:** 124 of the 198 PRs show in a person's view (authored or reviewed). The other 74 have authors who match no person.
+  - **Titles:** with the effective pattern from `/standard` (the stored S101 pattern read as the new default), 138 of 198 pass and 60 fail. The API's title verdict agrees with the pattern on all 104 visible rows that carry the check.
+  - **Review signals:** off in all 3 repos, at 2, 0 and 2 PRs with comments (minimum 5). Team and person stamps are 0. The Action center has 150 items, none of them `pull_requests.rubber-stamp`, and no provider is unavailable.
+  - **Description:** the modes are TFS `off` and GitHub `required`. No row carries a `desc` check.
+  - **Pills:** of 198, 134 take the release from the title and 64 the target branch, and none is left without a pill. On the API rows that is 70 and 54, with the same rule as the pill (a calc-null release falls back to the branch).
+  - **Detail Modal:** checked in a browser on a PR whose repo has human comments. The comments are hidden, with one "Review signals off" line, and reviewers and votes stay.
+  - **Bug fixed:** a reviewer whose account matches no person rendered `{ "notApplicable": true }` as the name. `PrDetailModal` now shows `—` (regression case in the `pull-requests.spec.js` 6.2 test).
 
 ## 9. Integration check (needs VPN)
 

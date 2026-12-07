@@ -38,6 +38,7 @@ class BuildHealthActionProviderTest
         assertEquals(ActionItems.MEDIUM, item.getString("priority"));
         assertEquals("build", item.getJsonObject("target").getString("section"));
         assertEquals("pr-1", item.getJsonObject("target").getString("prId"));
+        assertEquals("Build health", item.getString("source"));
 
         assertTrue(items(new JsonArray(), List.of(), new JsonArray(), new JsonArray(), true).isEmpty(),
                 "a decision closes the dispute, and the item clears");
@@ -109,6 +110,8 @@ class BuildHealthActionProviderTest
         assertEquals("work.build-tests-scope:tfs", items.get(0).getString("key"));
         assertEquals(ActionItems.LOW, items.get(0).getString("priority"));
         assertEquals("integrations", items.get(0).getJsonObject("target").getString("module"));
+        // task 6.5: every build item carries the source badge "Build health"
+        assertEquals("Build health", items.get(0).getString("source"));
     }
 
     // ------------------------------------------------------------------ helpers

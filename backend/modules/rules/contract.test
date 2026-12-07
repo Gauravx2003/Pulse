@@ -7,6 +7,7 @@ GET /api/v1/rules/groups/staleness_capacity/history => 200 403 403 403 403 403
 PUT /api/v1/rules/groups/staleness_capacity {"values":{},"version":99999} => 400 403 403 403 403 403
 GET /api/v1/rules/reset => 200 403 403 403 403 403
 POST /api/v1/rules/reset {"version":99999} => 409 403 403 403 403 403
+GET /api/v1/rules/usage => 200 403 403 403 403 403
 GET /api/v1/rules/closed-periods => 200 403 403 403 403 403
 POST /api/v1/rules/closed-periods/recalculate {"reason":"short"} => 422 403 403 403 403 403
 PUT /api/v1/rules/groups/staleness_capacity {"values":{"reviewWaitAlertDays":0},"version":99999} => 400 403 403 403 403 403

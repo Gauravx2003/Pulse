@@ -132,6 +132,64 @@ final class RulesService
                 });
     }
 
+    /**
+     * Which features the workspace uses, so the Rules screen can tuck away the rules of unused ones (their
+     * values and defaults stay in force): {@code {features: {key: {used, reason}}, repos}}. The keys are
+     * {@code reviewComments}, {@code githubPrs}, {@code slack}, {@code worklogs}, {@code untrackedWork},
+     * {@code proactiveFix}, {@code visits} and {@code training}. The two extra-mile kinds count as used once an
+     * item of the kind exists: points are only ever given for an item.
+     *
+     * <p>Review comments count as used while review signals are forced on, or once a repo has as many PRs
+     * with a human review comment as {@code prReviewSignalsMinPrs}: PRs, not comments, as review signals
+     * count them, so a few long threads on two PRs do not count.
+     */
+    Future<JsonObject> usage()
+    {
+        RulesRepository repo = new RulesRepository(ctx.sql());
+
+        return current(repo).compose(current -> repo.usage().map(row ->
+        {
+            JsonObject rules = current.getJsonObject("rules");
+            String mode = String.valueOf(rules.getValue("prReviewSignals", "auto"));
+            int minPrs = ((Number) rules.getValue("prReviewSignalsMinPrs", 5)).intValue();
+            JsonArray repos = row.getJsonArray("repos", new JsonArray());
+            long most = 0;
+
+            for (Object r : repos)
+            {
+                most = Math.max(most, ((JsonObject) r).getLong("prsWithComments", 0L));
+            }
+
+            boolean comments = "on".equals(mode) || most >= minPrs;
+            long githubPrs = row.getLong("githubPrs", 0L);
+            boolean github = githubPrs > 0 || Boolean.TRUE.equals(row.getBoolean("githubConnected"));
+            boolean slack = Boolean.TRUE.equals(row.getBoolean("slackConnected"));
+            long worklogs = row.getLong("worklogs", 0L);
+            long untracked = row.getLong("untrackedItems", 0L);
+            long proactive = row.getLong("proactiveFixItems", 0L);
+            long visits = row.getLong("visits", 0L);
+            long training = row.getLong("training", 0L);
+
+            JsonObject features = new JsonObject()
+                    .put("reviewComments", feature(comments, "No repo has " + minPrs + " PRs with a human review "
+                            + "comment (most: " + most + ")"))
+                    .put("githubPrs", feature(github, "GitHub is not connected and no GitHub PR is stored"))
+                    .put("slack", feature(slack, "Slack is not connected"))
+                    .put("worklogs", feature(worklogs > 0, "No Jira worklogs are stored"))
+                    .put("untrackedWork", feature(untracked > 0, "No untracked-work extra-mile item was detected or claimed"))
+                    .put("proactiveFix", feature(proactive > 0, "No proactive-fix extra-mile item was detected or claimed"))
+                    .put("visits", feature(visits > 0, "No customer visit is recorded"))
+                    .put("training", feature(training > 0, "No training plan or assignment exists"));
+
+            return new JsonObject().put("features", features).put("repos", repos);
+        }));
+    }
+
+    private static JsonObject feature(boolean used, String reason)
+    {
+        return new JsonObject().put("used", used).put("reason", used ? null : reason);
+    }
+
     /** What Reset defaults would change for the caller: {@code {version, changes, items}}. */
     // ------------------------------------------------------------------ closed periods
 

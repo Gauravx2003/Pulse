@@ -230,8 +230,10 @@ final class BuildService
 
     /**
      * Build health for {@code from} to {@code to} (ISO dates; the current month by default):
-     * {@code {period: {from, to}, ownBreaks, nightly}}. Own breaks are only those of PRs the user can see (their own,
-     * their reports', the PRs they reviewed; all for all.view); nightly regressions are the same for everyone.
+     * {@code {period: {from, to}, ownBreaks, passedBuilds, people, nightly}}; {@code passedBuilds}
+     * ({@link BuildHealth#passedBuilds}) is visible as the breaks are. Own breaks are only those of PRs the user can see (their
+     * own, their reports', the PRs they reviewed; all for all.view); {@code people} ({@link BuildHealth#people}) covers
+     * the authors only (themselves and their reports; all for all.view); nightly regressions are the same for everyone.
      */
     Future<JsonObject> health(JsonObject user, String fromParam, String toParam)
     {
@@ -272,6 +274,24 @@ final class BuildService
 
             List<JsonObject> kept = new ArrayList<>();
 
+            // People · Build health: only authors the user may see (not the PRs they merely reviewed), so a row's
+            // figures are the person's whole period, never a part of it
+            List<JsonObject> ownRows = new ArrayList<>();
+
+            List<JsonObject> judged = new ArrayList<>();
+
+            for (Object item : result.getJsonArray("judged", new JsonArray()))
+            {
+                JsonObject row = (JsonObject) item;
+
+                String author = text(row.getValue("authorId"));
+
+                if (authors == null || (author != null && authors.contains(author)))
+                {
+                    judged.add(row);
+                }
+            }
+
             for (Object item : result.getJsonArray("breaks", new JsonArray()))
             {
                 JsonObject row = (JsonObject) item;
@@ -280,15 +300,52 @@ final class BuildService
 
                 boolean reviewed = me != null && row.getJsonArray("reviewerIds", new JsonArray()).contains(me);
 
-                if (authors == null || (author != null && authors.contains(author)) || reviewed)
+                boolean own = authors == null || (author != null && authors.contains(author));
+
+                if (own || reviewed)
                 {
                     kept.add(row);
                 }
+
+                if (own)
+                {
+                    ownRows.add(row);
+                }
             }
+
+            // passed PR builds: visible as the breaks are (own, reports', reviewed; all for all.view)
+            List<JsonObject> passed = new ArrayList<>();
+
+            List<JsonObject> ownPassed = new ArrayList<>();
+
+            for (Object item : result.getJsonArray("passed", new JsonArray()))
+            {
+                JsonObject row = (JsonObject) item;
+
+                String author = text(row.getValue("authorId"));
+
+                boolean reviewed = me != null && row.getJsonArray("reviewerIds", new JsonArray()).contains(me);
+
+                boolean own = authors == null || (author != null && authors.contains(author));
+
+                if (own || reviewed)
+                {
+                    passed.add(row);
+                }
+
+                if (own)
+                {
+                    ownPassed.add(row);
+                }
+            }
+
+            JsonObject summary = BuildHealth.ownBreaks(kept);
 
             return new JsonObject()
                     .put("period", new JsonObject().put("from", from.toString()).put("to", to.toString()))
-                    .put("ownBreaks", BuildHealth.ownBreaks(kept))
+                    .put("ownBreaks", summary)
+                    .put("passedBuilds", BuildHealth.passedBuilds(passed, summary))
+                    .put("people", BuildHealth.people(ownRows, judged, ownPassed))
                     .put("nightly", result.getJsonArray("nightly", new JsonArray()));
         });
     }

@@ -12,7 +12,8 @@
 # Runs beside scripts/demo.sh: other ports (API 8090, web 5175) and another key file. Settings
 # (environment, defaults in brackets): DB_HOST [localhost], DB_PORT [5432], DB_USER [pulse], DB_PASSWORD
 # [pulse_secret_dev], PULSE_LIVE_DB [pulse_live], API_PORT [8090], WEB_PORT [5175], PULSE_SECRET_KEY
-# [generated once into .pulse/live-secret-key, which git ignores; it encrypts the Jira token].
+# [generated once into .pulse/live-secret-key, which git ignores; it encrypts the Jira token],
+# PULSE_LIVE_TLS_TRUST_TFS [.pulse/tfs-trust.pem when that file exists: the TFS server's PEM certificate].
 # This database holds real employee data: keep it on this machine and share no dump of it.
 set -euo pipefail
 
@@ -49,6 +50,14 @@ if [ -z "${PULSE_SECRET_KEY:-}" ]; then
   PULSE_SECRET_KEY="$(cat "$key_file")"
 fi
 export PULSE_SECRET_KEY
+
+# the TFS server's self-signed certificate: trusted when saved as .pulse/tfs-trust.pem (git ignores it)
+if [ -z "${PULSE_LIVE_TLS_TRUST_TFS:-}" ] && [ -s "$root/.pulse/tfs-trust.pem" ]; then
+  export PULSE_LIVE_TLS_TRUST_TFS="$root/.pulse/tfs-trust.pem"
+fi
+if [ -n "${PULSE_LIVE_TLS_TRUST_TFS:-}" ]; then
+  echo "Trusting the TFS certificate in $PULSE_LIVE_TLS_TRUST_TFS"
+fi
 
 for tool in java mvn node npm psql curl; do
   command -v "$tool" >/dev/null || { echo "Missing '$tool': see docs/demo.md, Requirements" >&2; exit 1; }

@@ -67,8 +67,9 @@ public final class PrFormulas implements FormulaModule
 
     /**
      * Build health for a date range (change tfs-build-attribution-and-pr-cleanup, task 4.3):
-     * {@code {from, to, breaks: [BuildHealth.breaks row], nightly: [BuildHealth.nightly row]}} over every author;
-     * the pull requests module keeps the breaks the user may see and summarizes them with {@link BuildHealth#ownBreaks}.
+     * {@code {from, to, breaks: [BuildHealth.breaks row], judged: [BuildHealth.judged row], passed: [BuildHealth.passed
+     * row], nightly: [BuildHealth.nightly row]}} over every author; the pull requests module keeps the rows the user may see and summarizes them with
+     * {@link BuildHealth#ownBreaks} and {@link BuildHealth#people}.
      */
     public static final String BUILD_HEALTH = "work.buildHealth";
 
@@ -89,7 +90,8 @@ public final class PrFormulas implements FormulaModule
     /**
      * The PR's latest deciding failed build as JSON (change tfs-build-attribution-and-pr-cleanup, task 3.2), over a
      * pull request aliased {@code p}: its external id, category, result, link, whether its failed tests were truncated,
-     * whether an agent timeout shows in its errors, the manager's decision and its failed tests; null when none was
+     * whether an agent timeout shows in its errors, the dispute or manager's decision (with the dispute's reason, who
+     * raised it and when) and its failed tests; null when none was
      * captured. Also read by the pull requests module for the build evidence and Build health (tasks 4.1 and 4.3).
      */
     public static final String BUILD_JSON = """
@@ -99,7 +101,11 @@ public final class PrFormulas implements FormulaModule
                                'timeout', b.preview::text ILIKE '%ran longer than the maximum time%'
                                           OR EXISTS (SELECT 1 FROM build_failed_steps s WHERE s.build_run_id = b.id
                                                      AND array_to_string(s.errors, ' ') ILIKE '%ran longer than the maximum time%'),
-                               'dispute', (SELECT json_build_object('state', d.state, 'removedAs', d.removed_as)
+                               'dispute', (SELECT json_build_object('state', d.state, 'removedAs', d.removed_as,
+                                                                    'reason', d.reason,
+                                                                    'raisedByName', (SELECT u.name FROM users u WHERE u.id = d.raised_by),
+                                                                    'raisedAt', to_char(d.raised_at AT TIME ZONE 'UTC',
+                                                                                        'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
                                            FROM build_disputes d
                                            WHERE d.build_source = b.source AND d.build_external_id = b.external_id),
                                'failedTests', coalesce((SELECT json_agg(json_build_object('name', t.automated_test_name,
@@ -248,7 +254,7 @@ public final class PrFormulas implements FormulaModule
                 .add(check("size", "Size within " + r.getInteger("prMaxLines", 400) + " lines", true))
                 .add(check("appr", approvals + " approval" + (approvals == 1 ? "" : "s"), true))
                 .add(check("build", "Build passed", true))
-                .add(check("threads", "Blocking threads resolved", r.getBoolean("prThreads", true)));
+                .add(check("threads", threadsLabel(r), RuleCatalogue.threadsOn(r, "GitHub") || RuleCatalogue.threadsOn(r, "TFS")));
 
         return Future.succeededFuture(new JsonObject()
                 .put("checks", checks)
@@ -264,6 +270,16 @@ public final class PrFormulas implements FormulaModule
                 .put("firstReviewSlaHours", r.getInteger("prSla", 24))
                 .put("target", r.getInteger("prTarget", 85))
                 .put("rubberStampLines", PrStandard.RUBBER_STAMP_LINES));
+    }
+
+    /** "Blocking threads resolved", with the one tool it applies to when it is on for one only. */
+    private static String threadsLabel(JsonObject r)
+    {
+        boolean github = RuleCatalogue.threadsOn(r, "GitHub");
+
+        boolean tfs = RuleCatalogue.threadsOn(r, "TFS");
+
+        return "Blocking threads resolved" + (github == tfs ? "" : github ? " · GitHub only" : " · TFS only");
     }
 
     private static JsonObject check(String key, String label, boolean on)
@@ -442,9 +458,9 @@ public final class PrFormulas implements FormulaModule
             throw new IllegalArgumentException("to: The end is before the start.");
         }
 
+        // every PR of the period: the failed ones give the breaks, all of them the judged PR builds per author
         Future<JsonArray> prs = WorkSql.rows(ctx, PR_ROW + """
-                         WHERE p.build_state = 'failed'
-                           AND (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1 AND $2
+                         WHERE (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1 AND $2
                         ORDER BY p.opened_at, p.id""",
                 Tuple.tuple().addLocalDate(from).addLocalDate(to));
 
@@ -473,6 +489,8 @@ public final class PrFormulas implements FormulaModule
                 .put("from", from.toString())
                 .put("to", to.toString())
                 .put("breaks", new JsonArray(new ArrayList<>(BuildHealth.breaks(list(prs.result()), ctx.rules()))))
+                .put("judged", new JsonArray(new ArrayList<>(BuildHealth.judged(list(prs.result()), ctx.rules()))))
+                .put("passed", new JsonArray(new ArrayList<>(BuildHealth.passed(list(prs.result()), ctx.rules()))))
                 .put("nightly", BuildHealth.nightly(list(runs.result()), from, to)));
     }
 

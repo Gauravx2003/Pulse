@@ -20,7 +20,8 @@ import static com.pulse.platform.db.TestDb.await;
  *
  * <p>Change tfs-build-attribution-and-pr-cleanup (task 3.1, design.md decision 7) adds the description check per tool
  * ({@code prDescTfs}, default off) and review signals per repo ({@code prReviewSignals}, default auto). The prototype
- * checks the description of every PR and always counts comments and rubber-stamps, so both are pinned to that.
+ * checks the description of every PR and always counts comments and rubber-stamps, so both are pinned to that. It
+ * also judges blocking threads on every PR, so {@code prThreadsTfs} (default off) is pinned on.
  */
 public final class PrototypeRules
 {
@@ -48,6 +49,7 @@ public final class PrototypeRules
                 .put("prMinSample", 0)
                 .put("prDesc", "required")
                 .put("prDescTfs", "required")
+                .put("prThreadsTfs", true)
                 .put("prReviewSignals", "on");
 
         await(owner.execute("INSERT INTO rule_versions (version, rule_set, diff, reason) VALUES ($1, $2, '{}'::jsonb, $3)",

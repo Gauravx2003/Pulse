@@ -18,31 +18,68 @@
 
     <PlCard v-if="loading" title="Rules" loading />
 
-    <div v-else class="rule-cards">
-      <PlCard v-for="group in groups" :key="group.key" :title="group.label" :subtitle="changedLine(group)">
-        <template v-if="group.totalOf || group.key === 'pr_standard'" #actions>
-          <Badge
-            v-if="group.totalOf"
-            :text="`Total ${formatTotal(group.total)}%`"
-            :tone="isHundred(group.total) ? 'ok' : 'danger'"
+    <template v-else>
+      <div class="rule-cards">
+        <PlCard v-for="view in mainCards" :key="view.key" :title="view.title" :subtitle="changedLine(view.group)">
+          <template v-if="view.group.totalOf || view.group.key === 'pr_standard'" #actions>
+            <Badge
+              v-if="view.group.totalOf"
+              :text="`Total ${formatTotal(view.group.total)}%`"
+              :tone="isHundred(view.group.total) ? 'ok' : 'danger'"
+            />
+            <button v-if="view.group.key === 'pr_standard'" type="button" class="pl-btn pl-btn-sm" @click="previewOpen = true">
+              Preview standard
+            </button>
+          </template>
+          <PlAlert v-if="view.group.key === 'index_weights' && !isHundred(view.group.total)" badge="Check">
+            Weights total {{ formatTotal(view.group.total) }}%, not 100%. The index is normalized until they do.
+          </PlAlert>
+          <RuleRow
+            v-for="field in view.fields"
+            :key="`${field.path}:${revision}`"
+            :field="field"
+            :disabled="saving.has(view.group.key)"
+            :error="errors[field.path] ?? ''"
+            @save="(value) => save(view.group, field, value)"
           />
-          <button v-if="group.key === 'pr_standard'" type="button" class="pl-btn pl-btn-sm" @click="previewOpen = true">
-            Preview standard
-          </button>
-        </template>
-        <PlAlert v-if="group.key === 'index_weights' && !isHundred(group.total)" badge="Check">
-          Weights total {{ formatTotal(group.total) }}%, not 100%. The index is normalized until they do.
-        </PlAlert>
-        <RuleRow
-          v-for="field in group.fields"
-          :key="`${field.path}:${revision}`"
-          :field="field"
-          :disabled="saving.has(group.key)"
-          :error="errors[field.path] ?? ''"
-          @save="(value) => save(group, field, value)"
-        />
-      </PlCard>
-    </div>
+        </PlCard>
+      </div>
+
+      <details v-if="advancedCards.length" class="advanced" data-test="advanced-rules">
+        <summary class="pl-h2">Advanced &amp; formula bands</summary>
+        <p class="pl-caption">
+          Bands and weights inside the formulas. They rarely change; every value stays in force while this section is closed.
+        </p>
+        <div class="rule-cards">
+          <PlCard v-for="view in advancedCards" :key="view.key" :title="view.title" :subtitle="changedLine(view.group)">
+            <template v-if="view.group.totalOf && view.whole" #actions>
+              <Badge :text="`Total ${formatTotal(view.group.total)}%`" :tone="isHundred(view.group.total) ? 'ok' : 'danger'" />
+            </template>
+            <RuleRow
+              v-for="field in view.fields"
+              :key="`${field.path}:${revision}`"
+              :field="field"
+              :disabled="saving.has(view.group.key)"
+              :error="errors[field.path] ?? ''"
+              @save="(value) => save(view.group, field, value)"
+            />
+          </PlCard>
+        </div>
+      </details>
+
+      <div v-if="hiddenRules.length || showUnused" class="unused" data-test="unused-rules">
+        <label class="unused-toggle pl-caption">
+          <input v-model="showUnused" type="checkbox" role="switch" class="pl-switch" />
+          <span>Show unused module rules</span>
+        </label>
+        <details v-if="hiddenRules.length" class="pl-caption">
+          <summary>{{ hiddenRules.length }} rule{{ hiddenRules.length === 1 ? '' : 's' }} hidden: not used by this workspace</summary>
+          <ul class="unused-list">
+            <li v-for="h in hiddenRules" :key="h.label">{{ h.label }}: {{ h.reason }}</li>
+          </ul>
+        </details>
+      </div>
+    </template>
 
     <PlConfirm
       :open="resetOpen"
@@ -119,8 +156,45 @@ import RuleRow from './RuleRow.vue';
 /** Set in Appraisal by appraisal.approve holders (reference 11.4). */
 const ELSEWHERE = new Set(['appraisal_standards']);
 
+/** The operational cards, first and in this order; the other main cards follow in the server's order. */
+const OPERATIONAL = ['staleness_capacity', 'utilization_bands', 'jira_hygiene', 'pr_standard', 'attendance_leave'];
+
+/** Whole cards of formula bands and weights, under "Advanced & formula bands" (collapsed). */
+const ADVANCED_GROUPS = ['quality_bands', 'discipline_bands', 'culture_weights'];
+
+/** Fields of main cards that go to the advanced section, as a card of their own titled `<card> · <suffix>`. */
+const ADVANCED_FIELDS = {
+  jira_hygiene: { suffix: 'bulk updates', paths: ['hygiene.burstSeconds', 'hygiene.burstIssues'] },
+  effort_points: { suffix: 'culture bonus', paths: ['bonusPerPoint', 'bonusCap', 'monthCap'] },
+};
+
+/**
+ * Rules of features the workspace does not use (GET /rules/usage), hidden until "Show unused module rules"
+ * is on. Only the controls are hidden: the values and defaults stay in force.
+ */
+const UNUSED_FIELDS = {
+  prDesc: 'githubPrs',
+  prReviewSignals: 'reviewComments',
+  prReviewSignalsMinPrs: 'reviewComments',
+  prMinSample: 'reviewComments',
+  prCmtMin: 'reviewComments',
+  prThreads: 'githubPrs',
+  prThreadsTfs: 'reviewComments',
+  nudge: 'slack',
+  unplannedAlert: 'worklogs',
+  'pts.untracked': 'untrackedWork',
+  'pts.proactivefix': 'proactiveFix',
+};
+
+/** The PR card's title while GitHub is not used: its rules then apply to TFS alone. */
+const PR_TITLE_TFS = 'Pull request standard (TFS)';
+
+const UNUSED_GROUPS = { customer_visits: 'visits', training: 'training' };
+
 const groups = ref([]);
 const version = ref(null);
+const usage = ref(null);
+const showUnused = ref(false);
 const loading = ref(true);
 const loadError = ref('');
 const saving = reactive(new Set());
@@ -195,6 +269,13 @@ function reviewSignalsLabel(mode, minPrs) {
   return `Review signals per repo: on once ${minPrs ?? '—'} PRs in the period have a human review comment`;
 }
 
+/** The shared build branches as one line: "master, main, dev"; '—' for none. */
+function sharedBranches(list) {
+  const names = (Array.isArray(list) ? list : []).map((b) => String(b).trim()).filter(Boolean);
+
+  return names.length ? names.join(', ') : '—';
+}
+
 /** "summary|problem" -> "Summary / problem", as the server words a missing heading (PrStandard.headingLabel). */
 function headingLabel(entry) {
   const label = String(entry)
@@ -219,7 +300,10 @@ const prChecks = computed(() => {
         + ` · GitHub ${descMode(prValue('prDesc'), 'required')} · TFS ${descMode(prValue('prDescTfs'), 'off')}`,
       on: descMode(prValue('prDesc'), 'required') !== 'off' || descMode(prValue('prDescTfs'), 'off') !== 'off',
     },
-    { label: 'Blocking threads resolved before merge', on: Boolean(prValue('prThreads')) },
+    {
+      label: `Blocking threads resolved before merge · GitHub ${prValue('prThreads') === false ? 'off' : 'on'} · TFS ${prValue('prThreadsTfs') === true ? 'on' : 'off'}`,
+      on: (!unusedReason('githubPrs') && prValue('prThreads') !== false) || prValue('prThreadsTfs') === true,
+    },
     { label: `At most ${prValue('prMaxLines') ?? '—'} lines changed`, on: true },
     { label: `At least ${approvals ?? '—'} approval${approvals === 1 ? '' : 's'}`, on: true },
     { label: `First review within ${prValue('prSla') ?? '—'} h`, on: true },
@@ -232,6 +316,7 @@ const prChecks = computed(() => {
       on: prValue('prReviewSignals') !== 'off',
     },
     { label: `Release from the title: ${prValue('prReleasePattern') ?? '—'}, else the target branch`, on: true },
+    { label: `Shared build branches (Build health): ${sharedBranches(prValue('buildHealthBranches'))}`, on: true },
   ];
 });
 
@@ -242,6 +327,106 @@ const titleOk = computed(() => {
   } catch {
     return null;
   }
+});
+
+/** The reason a feature is unused; null while it is used or its use is unknown (nothing is hidden then). */
+function unusedReason(feature) {
+  const f = usage.value?.features?.[feature];
+
+  return f && f.used === false ? (f.reason ?? 'Not used') : null;
+}
+
+/** Whether some tool's description check counts or advises: GitHub's only while GitHub is used. */
+const descriptionOn = computed(() => (!unusedReason('githubPrs') && descMode(prValue('prDesc'), 'required') !== 'off')
+  || descMode(prValue('prDescTfs'), 'off') !== 'off');
+
+/**
+ * Why a rule is hidden, or null: its feature is unused, or (description check) the rule is off. The TFS
+ * description check shows again once it is required or advisory, and the headings with any description check.
+ */
+function fieldReason(field) {
+  if (field.path === 'prDescTfs' && descMode(field.value, 'off') === 'off') {
+    return 'Off for TFS pull requests';
+  }
+
+  if (field.path === 'prDescHeadings' && !descriptionOn.value) {
+    return 'The description check is off';
+  }
+
+  return unusedReason(UNUSED_FIELDS[field.path]);
+}
+
+function hiddenField(field) {
+  return !showUnused.value && Boolean(fieldReason(field));
+}
+
+function hiddenGroup(group) {
+  return !showUnused.value && Boolean(unusedReason(UNUSED_GROUPS[group.key]));
+}
+
+/** What is hidden as unused, with why: one line per card or rule. */
+const hiddenRules = computed(() => {
+  const out = [];
+
+  for (const group of groups.value) {
+    const groupReason = unusedReason(UNUSED_GROUPS[group.key]);
+
+    if (groupReason) {
+      out.push({ label: group.label, reason: groupReason });
+      continue;
+    }
+
+    for (const field of group.fields ?? []) {
+      const reason = fieldReason(field);
+
+      if (reason) {
+        out.push({ label: field.label, reason });
+      }
+    }
+  }
+
+  return showUnused.value ? [] : out;
+});
+
+const mainCards = computed(() => {
+  const rank = (g) => (OPERATIONAL.includes(g.key) ? OPERATIONAL.indexOf(g.key) : OPERATIONAL.length);
+
+  return groups.value
+    .filter((g) => !ADVANCED_GROUPS.includes(g.key) && !hiddenGroup(g))
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i)
+    .map(({ g }) => {
+      const moved = ADVANCED_FIELDS[g.key]?.paths ?? [];
+
+      return {
+        key: g.key,
+        title: g.key === 'pr_standard' && unusedReason('githubPrs') ? PR_TITLE_TFS : g.label,
+        group: g,
+        fields: (g.fields ?? []).filter((f) => !moved.includes(f.path) && !hiddenField(f)),
+      };
+    })
+    .filter((view) => view.fields.length);
+});
+
+const advancedCards = computed(() => {
+  const out = [];
+
+  for (const g of groups.value) {
+    if (ADVANCED_GROUPS.includes(g.key)) {
+      out.push({ key: g.key, title: g.label, group: g, fields: g.fields ?? [], whole: true });
+    }
+  }
+
+  for (const [key, part] of Object.entries(ADVANCED_FIELDS)) {
+    const g = groups.value.find((group) => group.key === key);
+    const fields = (g?.fields ?? []).filter((f) => part.paths.includes(f.path));
+
+    if (g && fields.length && !hiddenGroup(g)) {
+      out.push({ key: `${key}:advanced`, title: `${g.label} · ${part.suffix}`, group: g, fields, whole: false });
+    }
+  }
+
+  return out;
 });
 
 function isHundred(total) {
@@ -265,9 +450,14 @@ async function load() {
   loadError.value = '';
 
   try {
-    const res = await api.get('/rules/groups');
+    const [res, used] = await Promise.all([
+      api.get('/rules/groups'),
+      // what is unused only tucks rules away: without it every rule shows
+      api.get('/rules/usage', { quiet: true }).catch(() => null),
+    ]);
 
     version.value = res.version;
+    usage.value = used;
     groups.value = (res.groups ?? []).filter((g) => !ELSEWHERE.has(g.key));
   } catch (e) {
     loadError.value = e.message;
@@ -373,11 +563,53 @@ onMounted(load);
 </script>
 
 <style scoped>
+.unused {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-6);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.unused-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.unused summary {
+  cursor: pointer;
+}
+
+.unused-list {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+}
+
+.advanced {
+  margin-top: var(--space-6);
+}
+
+.advanced > summary {
+  cursor: pointer;
+  margin-bottom: var(--space-2);
+}
+
+.advanced > .pl-caption {
+  margin: 0 0 var(--space-4);
+}
+
+/* masonry columns: each card sits right under the one above it, so a short card leaves no gap beside a tall one */
 .rule-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
-  gap: var(--space-4);
-  align-items: start;
+  column-width: 460px;
+  column-gap: var(--space-4);
+}
+
+.rule-cards > .pl-card {
+  break-inside: avoid;
+  margin-bottom: var(--space-4);
 }
 
 .checks {

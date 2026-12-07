@@ -63,8 +63,8 @@ public final class PrViews
     {
     }
 
-    /** A Jira issue key anywhere in a title. */
-    private static final Pattern JIRA_KEY = Pattern.compile("\\b[A-Z][A-Z0-9]+-\\d+\\b");
+    /** A Jira issue key anywhere in a title, with optional spaces around the hyphen ({@code ABC - 12}). */
+    private static final Pattern JIRA_KEY = Pattern.compile("\\b[A-Z][A-Z0-9]+[ \\t]*-[ \\t]*\\d+\\b");
 
     /** The placeholders of a team-convention rewrite for a part that is not known. */
     public static final String NO_PRODUCT = "<Product>";
@@ -250,7 +250,7 @@ public final class PrViews
             {
                 String part = parts[i].strip();
 
-                if (!part.isEmpty() && !part.equals(workItemKey) && !JIRA_KEY.matcher(part).matches())
+                if (!part.isEmpty() && !part.replaceAll("[ \\t]*-[ \\t]*", "-").equals(workItemKey) && !JIRA_KEY.matcher(part).matches())
                 {
                     rest.add(part);
                 }
@@ -262,7 +262,10 @@ public final class PrViews
 
             if (workItemKey != null && !workItemKey.isBlank())
             {
-                summary = summary.replace(workItemKey, "").strip().replaceAll("^[\\s|:-]+", "").strip();
+                // the key as written, spaces around its hyphen included ("ABC - 12" for ABC-12)
+                String written = Pattern.quote(workItemKey).replace("-", "\\E[ \t]*-[ \t]*\\Q");
+
+                summary = summary.replaceFirst(written, "").strip().replaceAll("^[\\s|:-]+", "").strip();
             }
 
             if (!summary.isEmpty())
@@ -382,7 +385,18 @@ public final class PrViews
                         counts[0] += ok ? 1 : 0;
                     }
 
-                    dots.add(new JsonObject().put("k", key).put("l", check.getString("l")).put("state", state(check)));
+                    String state = state(check);
+
+                    JsonObject dot = new JsonObject().put("k", key).put("l", check.getString("l")).put("state", state);
+
+                    // an N/A or advisory dot carries its reason, so the dot's name says why (change
+                    // tfs-build-attribution-and-pr-cleanup: "Infra/timeout (agent timeout)", "Not run before merge" ...)
+                    if (("na".equals(state) || "advisory".equals(state)) && check.getString("why") != null)
+                    {
+                        dot.put("why", check.getString("why"));
+                    }
+
+                    dots.add(dot);
                 }
 
                 mine.add(row(pr, rules)

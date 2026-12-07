@@ -76,9 +76,18 @@ public final class RuleCatalogue
      * {@code Product ver | KEY | Area | summary}. Reference section 12's stricter pattern is one Rules edit away.
      *
      * <p>Change tfs-build-attribution-and-pr-cleanup (design.md decision 7) needs one {@code |} instead of two, so
-     * {@code Product 10.0.3 | KEY - summary} passes too; the lookahead still requires a Jira key.
+     * {@code Product 10.0.3 | KEY - summary} passes too; the lookahead still requires a Jira key, which may have spaces
+     * around its hyphen ({@code Product 10.0.3 | ABC - 10647 | Area | summary}).
      */
     public static final String PR_TITLE_DEFAULT =
+            "^(?=.*\\b[A-Z][A-Z0-9]+\\s*-\\s*\\d+\\b)(?:[A-Z][A-Z0-9]+\\s*-\\s*\\d+ (?:feat|fix|refactor|perf|test|docs|chore)"
+                    + "(?:\\([^)]+\\))?: .{10,72}|.+\\|.+)$";
+
+    /**
+     * The default before the Jira key allowed spaces around its hyphen ({@code ABC - 10647}). Like
+     * {@link #PR_TITLE_PREVIOUS}, a rule set that still holds it reads the current default ({@link #withDefaults}).
+     */
+    public static final String PR_TITLE_STRICT_KEY =
             "^(?=.*\\b[A-Z][A-Z0-9]+-\\d+\\b)(?:[A-Z][A-Z0-9]+-\\d+ (?:feat|fix|refactor|perf|test|docs|chore)"
                     + "(?:\\([^)]+\\))?: .{10,72}|.+\\|.+)$";
 
@@ -150,7 +159,7 @@ public final class RuleCatalogue
              "pts":{"midsprint":1,"incident":2,"takeover":1,"untracked":1,"help":1,"reviews":0.5,"support":1,
                     "proactivefix":1.5,"visit":1.5,"visitDay":0.5,"visitWeekend":1,"visitEsc":0.5,"visitCsat":1},
              "visitCap":8,"prMaxLines":400,"prMinAppr":1,"prCmtMin":20,"prSla":24,"prTarget":85,
-             "prItem":true,"prDesc":"required","prDescTfs":"off","prThreads":true,"prDescHeadings":["summary|problem"],
+             "prItem":true,"prDesc":"required","prDescTfs":"off","prThreads":true,"prThreadsTfs":false,"prDescHeadings":["summary|problem"],
              "prMinSample":10,"prReviewSignals":"auto","prReviewSignalsMinPrs":5,
              "buildHealthBranches":["master","main","dev"],
              "trWa":40,"trWm":20,"trWg":20,"trWc":10,"trWp":10,"trPass":70,"trAssessDays":3,"trSignDays":5,
@@ -208,8 +217,8 @@ public final class RuleCatalogue
      * <ul>
      *   <li>{@code prDesc} was a switch: a stored {@code true} reads as {@code required}, {@code false} as
      *       {@code off};</li>
-     *   <li>{@code prTitle} still at the previous default ({@link #PR_TITLE_PREVIOUS}) reads the current default; a
-     *       pattern an Admin saved is kept.</li>
+     *   <li>{@code prTitle} still at an earlier default ({@link #PR_TITLE_PREVIOUS}, {@link #PR_TITLE_STRICT_KEY})
+     *       reads the current default; a pattern an Admin saved is kept.</li>
      * </ul>
      */
     private static void upgrade(JsonObject rules)
@@ -219,7 +228,7 @@ public final class RuleCatalogue
             rules.put("prDesc", on ? "required" : "off");
         }
 
-        if (PR_TITLE_PREVIOUS.equals(rules.getValue("prTitle")))
+        if (PR_TITLE_PREVIOUS.equals(rules.getValue("prTitle")) || PR_TITLE_STRICT_KEY.equals(rules.getValue("prTitle")))
         {
             rules.put("prTitle", PR_TITLE_DEFAULT);
         }
@@ -242,6 +251,18 @@ public final class RuleCatalogue
         }
 
         return value instanceof String mode && DESC_MODES.contains(mode) ? mode : tfs ? "off" : "required";
+    }
+
+    /**
+     * Whether the blocking-threads check applies to a PR of {@code tool} ({@code prThreadsTfs} for TFS, {@code prThreads}
+     * for every other tool). A rule set without the key (the prototype's) reads on for {@code prThreads} and off for
+     * {@code prThreadsTfs}: a team that leaves no review threads on TFS would always pass it, inflating PR standard %.
+     */
+    public static boolean threadsOn(JsonObject rules, String tool)
+    {
+        boolean tfs = tool != null && tool.toLowerCase(Locale.ROOT).startsWith("tfs");
+
+        return tfs ? rules.getBoolean("prThreadsTfs", false) : rules.getBoolean("prThreads", true);
     }
 
     /** Group keys in card order. */
@@ -785,8 +806,10 @@ public final class RuleCatalogue
                 f("prDescHeadings", "Required description headings", "One heading per entry; summary|problem accepts "
                         + "either. PRs without markdown headings are judged on Summary, How it was tested and Risk / "
                         + "rollback", LIST, 0, 0, 0, ""),
-                f("prThreads", "Blocking threads resolved before merge", "issue, todo and “(blocking)” comments",
+                f("prThreads", "Blocking threads resolved before merge (GitHub)", "issue, todo and “(blocking)” comments",
                         BOOLEAN, 0, 0, 0, ""),
+                f("prThreadsTfs", "Blocking threads resolved before merge (TFS)", "Off by default: a team that does not "
+                        + "review in PR threads always passes it, which only inflates PR standard %", BOOLEAN, 0, 0, 0, ""),
                 f("prMaxLines", "Max lines changed", "Bigger PRs fail the size check", INTEGER, 100, 1000, 50, ""),
                 f("prMinAppr", "Min approvals", "Before merge", INTEGER, 1, 3, 1, ""),
                 f("prMinSample", "Minimum review sample", "Comments written for the comment mix, reviews given for "

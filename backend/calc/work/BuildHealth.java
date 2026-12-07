@@ -52,7 +52,9 @@ public final class BuildHealth
     /**
      * The failed builds of the given PR rows (as {@link PrStandard#checks} reads them), one row each, oldest first:
      * <pre>{@code {prId, number, title, repo, tool, openedAt, authorId, authorName, reviewerIds: [personId],
-     *   attribution, counted, category, why, failedTests: [name]}}</pre>
+     *   attribution, counted, category, why, failedTests: [name], dispute: {reason, raisedByName, raisedAt} | null}}</pre>
+     * {@code dispute} is the author's dispute of the break (open, kept or removed since), so a manager reads its reason
+     * where the break is listed.
      * Only failed builds are listed: a passed, pending or N/A ("no build policy") build is not a break; drafts are
      * left out. The rows carry who may see them, so the caller can keep the visible ones before
      * {@link #ownBreaks(List)}.
@@ -102,10 +104,79 @@ public final class BuildHealth
                     .put("counted", COUNTED.contains(attribution))
                     .put("category", check.getString("category", "unknown"))
                     .put("why", check.getString("why"))
-                    .put("failedTests", tests));
+                    .put("failedTests", tests)
+                    .put("dispute", dispute(pr)));
         }
 
         return out;
+    }
+
+    /**
+     * The passed PR builds of the given PR rows (as {@link PrStandard#checks} reads them): the PRs whose build check
+     * passed, drafts left out, oldest first, in the row shape of {@link #breaks} with {@code attribution "passed"}:
+     * <pre>{@code {prId, number, title, repo, tool, openedAt, authorId, authorName, reviewerIds: [personId],
+     *   attribution: "passed", counted: false, category: null, why: null}}</pre>
+     * With the counted breaks they are the judged PR builds; excluded failures (N/A) are neither.
+     */
+    public static List<JsonObject> passed(List<JsonObject> prs, JsonObject rules)
+    {
+        List<JsonObject> out = new ArrayList<>();
+
+        for (JsonObject pr : prs)
+        {
+            if (PrStandard.draft(pr) || !Boolean.TRUE.equals(build(pr, rules).getValue("ok")))
+            {
+                continue;
+            }
+
+            JsonArray reviewers = new JsonArray();
+
+            pr.getJsonArray("reviews", new JsonArray()).stream()
+                    .map(r -> ((JsonObject) r).getString("reviewerId"))
+                    .filter(id -> id != null && !reviewers.contains(id))
+                    .forEach(reviewers::add);
+
+            out.add(new JsonObject()
+                    .put("prId", pr.getString("id"))
+                    .put("number", pr.getString("number"))
+                    .put("title", pr.getString("title"))
+                    .put("repo", pr.getString("repo"))
+                    .put("tool", pr.getString("tool"))
+                    .put("openedAt", pr.getString("openedAt"))
+                    .put("authorId", pr.getString("authorId"))
+                    .put("authorName", pr.getString("authorName"))
+                    .put("reviewerIds", reviewers)
+                    .put("attribution", "passed")
+                    .put("counted", false)
+                    .putNull("category")
+                    .putNull("why"));
+        }
+
+        return out;
+    }
+
+    /**
+     * The passed PR builds summary of {@link #passed} rows and the {@link #ownBreaks} summary of the same user's breaks:
+     * <pre>{@code {passed, judged, builds: [row without reviewerIds]}}</pre>
+     * {@code judged} is passed plus counted breaks: excluded failures are not judged.
+     */
+    public static JsonObject passedBuilds(List<JsonObject> passed, JsonObject ownBreaks)
+    {
+        JsonArray builds = new JsonArray();
+
+        passed.forEach(row ->
+        {
+            JsonObject item = row.copy();
+
+            item.remove("reviewerIds");
+
+            builds.add(item);
+        });
+
+        return new JsonObject()
+                .put("passed", passed.size())
+                .put("judged", passed.size() + ownBreaks.getInteger("counted", 0))
+                .put("builds", builds);
     }
 
     /** {@link #ownBreaks(List)} over {@link #breaks} of the given PR rows. */
@@ -201,6 +272,147 @@ public final class BuildHealth
                 .put("openDisputes", disputes)
                 .put("breaks", listed)
                 .put("topTests", top);
+    }
+
+    /**
+     * The judged PR builds per author of the given PR rows (as {@link PrStandard#checks} reads them): a build is judged
+     * when its check passed or failed, so an N/A build (no policy, Infra/timeout, Canceled, No evidence, Removed) or a
+     * pending one is not, and drafts are left out, as in "Clean PR builds". One row per author with a PR, first seen
+     * first: <pre>{@code {authorId, authorName, judged}}</pre>
+     */
+    public static List<JsonObject> judged(List<JsonObject> prs, JsonObject rules)
+    {
+        Map<String, JsonObject> out = new LinkedHashMap<>();
+
+        for (JsonObject pr : prs)
+        {
+            String author = pr.getString("authorId");
+
+            if (author == null || PrStandard.draft(pr))
+            {
+                continue;
+            }
+
+            JsonObject row = out.computeIfAbsent(author, a -> new JsonObject().put("authorId", a)
+                    .put("authorName", pr.getString("authorName")).put("judged", 0));
+
+            if (build(pr, rules).getValue("ok") instanceof Boolean)
+            {
+                row.put("judged", row.getInteger("judged") + 1);
+            }
+        }
+
+        return new ArrayList<>(out.values());
+    }
+
+    /**
+     * People · Build health: one row per author with a judged PR build or a failed one, over {@link #breaks} rows and
+     * {@link #judged} rows (both already limited to the authors the user may see), most own breaks first, then by name:
+     * <pre>{@code {personId, name, passed, ownBreaks, test, buildScript, judged, excluded, openDisputes}}</pre>
+     * {@code passed} counts the person's {@link #passed} rows.
+     * Own breaks are the counted ones ({@link #COUNTED}): {@code test} and {@code buildScript} split them by category
+     * (a Keep on No evidence counts in neither). Excluded failures are the ones left out of the score.
+     */
+    public static JsonArray people(List<JsonObject> breaks, List<JsonObject> judged, List<JsonObject> passed)
+    {
+        Map<String, JsonObject> rows = new LinkedHashMap<>();
+
+        for (JsonObject j : judged)
+        {
+            JsonObject row = person(rows, j.getString("authorId"), j.getString("authorName"));
+
+            if (row != null)
+            {
+                row.put("judged", j.getInteger("judged", 0));
+            }
+        }
+
+        for (JsonObject p : passed)
+        {
+            JsonObject row = person(rows, p.getString("authorId"), p.getString("authorName"));
+
+            if (row != null)
+            {
+                row.put("passed", row.getInteger("passed") + 1);
+            }
+        }
+
+        for (JsonObject b : breaks)
+        {
+            JsonObject row = person(rows, b.getString("authorId"), b.getString("authorName"));
+
+            if (row == null)
+            {
+                continue;
+            }
+
+            String attribution = b.getString("attribution");
+
+            if (COUNTED.contains(attribution))
+            {
+                row.put("ownBreaks", row.getInteger("ownBreaks") + 1);
+
+                String category = b.getString("category");
+
+                if ("test".equals(category))
+                {
+                    row.put("test", row.getInteger("test") + 1);
+                }
+                else if ("build_script".equals(category))
+                {
+                    row.put("buildScript", row.getInteger("buildScript") + 1);
+                }
+
+                if ("disputed".equals(attribution))
+                {
+                    row.put("openDisputes", row.getInteger("openDisputes") + 1);
+                }
+            }
+            else if (EXCLUDED.containsKey(attribution))
+            {
+                row.put("excluded", row.getInteger("excluded") + 1);
+            }
+        }
+
+        JsonArray out = new JsonArray();
+
+        rows.values().stream()
+                .filter(r -> r.getInteger("judged") > 0 || r.getInteger("ownBreaks") > 0 || r.getInteger("excluded") > 0)
+                .sorted(Comparator.comparing((JsonObject r) -> -r.getInteger("ownBreaks"))
+                        .thenComparing(r -> String.valueOf(r.getString("name")).toLowerCase())
+                        .thenComparing(r -> r.getString("personId")))
+                .forEach(out::add);
+
+        return out;
+    }
+
+    private static JsonObject person(Map<String, JsonObject> rows, String id, String name)
+    {
+        if (id == null)
+        {
+            return null;
+        }
+
+        return rows.computeIfAbsent(id, k -> new JsonObject().put("personId", k).put("name", name)
+                .put("passed", 0).put("ownBreaks", 0).put("test", 0).put("buildScript", 0).put("judged", 0).put("excluded", 0).put("openDisputes", 0));
+    }
+
+    /** The dispute raised on the PR's deciding build ({@code {reason, raisedByName, raisedAt}}), or null when none was. */
+    static JsonObject dispute(JsonObject pr)
+    {
+        JsonObject build = pr.getValue("build") instanceof JsonObject b ? b : null;
+
+        JsonObject dispute = build == null || !(build.getValue("dispute") instanceof JsonObject d) ? null : d;
+
+        if (dispute == null || dispute.getString("reason") == null)
+        {
+            return null;
+        }
+
+        return new JsonObject()
+                .put("reason", dispute.getString("reason"))
+                .put("raisedByName", dispute.getString("raisedByName"))
+                .put("raisedAt", dispute.getString("raisedAt"));
     }
 
     /** The build check of a PR row. */

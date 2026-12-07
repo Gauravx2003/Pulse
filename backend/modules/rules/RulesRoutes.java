@@ -18,6 +18,7 @@ import io.vertx.ext.web.RoutingContext;
  * GET  /groups/:group/history      versions that changed the card: actor, time, changed values
  * GET  /reset                      what Reset defaults would change (the count shown in the confirmation)
  * POST /reset                      restore defaults: {version}
+ * GET  /usage                      which features are used: {features: {key: {used, reason}}, repos}
  * GET  /closed-periods             frozen closed periods: {sprints, quarters}
  * POST /closed-periods/recalculate recompute every frozen sprint and quarter: {reason}; rules.manage only
  * </pre>
@@ -66,6 +67,9 @@ final class RulesRoutes
         router.get("/reset").handler(policy.requiresAny(editors)).handler(this::resetPreview);
 
         router.post("/reset").handler(policy.requiresAny(editors)).handler(RESET.handler()).handler(this::reset);
+
+        // which features the workspace uses: the screen tucks away the rules of unused ones
+        router.get("/usage").handler(policy.requiresAny(editors)).handler(rc -> rules.usage().onSuccess(rc::json).onFailure(rc::fail));
 
         // recalculating closed periods replaces frozen history: Admins (rules.manage) only
         router.get("/closed-periods").handler(policy.requiresAny("rules.manage")).handler(this::closedPeriods);

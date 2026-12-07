@@ -135,7 +135,7 @@ public final class RoadmapService
             // TODO(5.3): notify the manager to confirm once NotificationTriggers has a milestone helper; the
             // Action center shows it meanwhile (MilestoneActionProvider).
             return ctx.sql().inTransaction(tx -> new RoadmapRepository(tx)
-                    .propose(UUID.fromString(personId), outcome, period, value == null || value.isBlank() ? null : value, userId(user))
+                    .propose(UUID.fromString(personId), outcome, period, value == null || value.isBlank() ? null : value, userId(user), false)
                     .compose(saved -> audit(tx, user, MILESTONE_PROPOSED, saved.getString("id"), personId).map(saved)));
         }).onSuccess(saved -> changed());
     }

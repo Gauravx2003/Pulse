@@ -171,6 +171,76 @@ class NotificationTriggersTest
     }
 
     @Test
+    void roadmapTriggersToTheManagerNameThePersonAndCarryTheSubject()
+    {
+        JsonObject proposed = NotificationTriggers.milestoneProposed(USER, PERSON, "Priya Shah", "Lead a cross-team epic", "m1");
+
+        assertNotice(proposed, NotificationTriggers.MILESTONE_PROPOSED,
+                "Priya Shah proposed a milestone: Lead a cross-team epic — confirm it",
+                "/roadmap?person=" + PERSON + "&milestone=m1");
+        assertAbout(proposed, PolicyService.DOMAIN_PERSON);
+
+        JsonObject requested = NotificationTriggers.milestoneDoneRequested(USER, PERSON, "Priya Shah", "Lead a cross-team epic", "m1");
+
+        assertNotice(requested, NotificationTriggers.MILESTONE_DONE_REQUESTED,
+                "Priya Shah asks to mark a milestone done: Lead a cross-team epic",
+                "/roadmap?person=" + PERSON + "&milestone=m1");
+        assertAbout(requested, PolicyService.DOMAIN_PERSON);
+    }
+
+    @Test
+    void roadmapTriggersToThePersonNameTheTitleOnly()
+    {
+        String link = "/roadmap?person=" + PERSON + "&milestone=m1";
+
+        assertNotice(NotificationTriggers.milestoneAdded(USER, PERSON, "Lead a cross-team epic", "m1"),
+                NotificationTriggers.MILESTONE_ADDED, "New milestone on your road map: Lead a cross-team epic", link);
+        assertNotice(NotificationTriggers.milestoneConfirmed(USER, PERSON, "Rahul Nair", "Lead a cross-team epic", "m1"),
+                NotificationTriggers.MILESTONE_CONFIRMED, "Rahul Nair confirmed your milestone: Lead a cross-team epic", link);
+        assertNotice(NotificationTriggers.milestoneDone(USER, PERSON, "Lead a cross-team epic", "m1"),
+                NotificationTriggers.MILESTONE_DONE, "Milestone done: Lead a cross-team epic", link);
+        assertNotice(NotificationTriggers.milestoneSentBack(USER, PERSON, "Lead a cross-team epic", "m1"),
+                NotificationTriggers.MILESTONE_SENT_BACK, "Milestone sent back: Lead a cross-team epic", link);
+        assertNotice(NotificationTriggers.promotionTargetSet(USER, PERSON, "L4", "Senior Engineer", LocalDate.of(2027, 4, 1)),
+                NotificationTriggers.PROMOTION_TARGET_SET, "Promotion target set: L4 · Senior Engineer · Apr 2027",
+                "/roadmap?person=" + PERSON);
+
+        for (JsonObject n : List.of(NotificationTriggers.milestoneAdded(USER, PERSON, "t", "m1"),
+                NotificationTriggers.milestoneDone(USER, PERSON, "t", "m1")))
+        {
+            assertNull(n.getString("aboutPersonId"), "a notice to the person is about themselves");
+        }
+    }
+
+    @Test
+    void roadmapTitlesAreTrimmedSoTheTextFits()
+    {
+        String longTitle = "x".repeat(300);
+
+        List<JsonObject> notices = List.of(
+                NotificationTriggers.milestoneProposed(USER, PERSON, "Priya Shah", longTitle, "m1"),
+                NotificationTriggers.milestoneAdded(USER, PERSON, longTitle, "m1"),
+                NotificationTriggers.milestoneConfirmed(USER, PERSON, "Rahul Nair", longTitle, "m1"),
+                NotificationTriggers.milestoneDoneRequested(USER, PERSON, "Priya Shah", longTitle, "m1"),
+                NotificationTriggers.milestoneDone(USER, PERSON, longTitle, "m1"),
+                NotificationTriggers.milestoneSentBack(USER, PERSON, longTitle, "m1"),
+                NotificationTriggers.promotionTargetSet(USER, PERSON, "L4", longTitle, LocalDate.of(2027, 4, 1)));
+
+        for (JsonObject n : notices)
+        {
+            String text = n.getString("text");
+
+            assertTrue(text.length() <= NotificationService.MAX_TEXT, text.length() + ": " + n.getString("kind"));
+            assertTrue(text.contains("x".repeat(NotificationTriggers.MAX_TITLE - 1) + "…"), n.getString("kind"));
+            assertFalse(text.contains("x".repeat(NotificationTriggers.MAX_TITLE)), n.getString("kind"));
+            assertDoesNotThrow(() -> NotificationService.checkText(text));
+        }
+
+        assertEquals("Short title", NotificationTriggers.trimTitle("  Short title "));
+        assertEquals(NotificationTriggers.MAX_TITLE, NotificationTriggers.trimTitle("y".repeat(500)).length());
+    }
+
+    @Test
     void privacyRuleRefusesSalaryValues()
     {
         for (String text : List.of("Increment approved: ₹1,20,000", "New CTC is ready", "Salary revised for Priya",

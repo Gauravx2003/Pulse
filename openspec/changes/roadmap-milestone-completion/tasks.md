@@ -31,26 +31,26 @@ Every task that adds a handler, service or repository follows the Vert.x & Java 
 
 ## 4. Service and routes
 
-- [x] 4.1 `RoadmapService.propose`:
+- [ ] 4.1 `RoadmapService.propose`:
   - When the caller `manages` the person, insert the milestone as confirmed and audit both `proposed` and `confirmed`.
   - Notify the person with `milestoneAdded`, or the direct manager with `milestoneProposed` when the person proposes.
   - Remove the `TODO(5.3)`.
   - `confirm` notifies the person with `milestoneConfirmed`.
   - All of it in the same transaction; skip the recipient when it is null or is the actor.
-- [x] 4.2 Add `update`, `requestDone`, `complete` and `sendBack` (design decision 2), with these checks:
+- [ ] 4.2 Add `update`, `requestDone`, `complete` and `sendBack` (design decision 2), with these checks:
   - the person or manager check, and `refuseSelf` for `complete` and `send-back`;
   - error codes `not_confirmed`, `already_done` and `no_request` (422), and `stale_version` (409);
   - field validation: progress 0–100, note ≤40, request note ≤500, reason ≥10.
 
   Each one writes its audit event (`roadmap.milestone.updated/done_requested/completed/sent_back`), sends its notification and calls `changed()`.
-- [x] 4.3 Add `setTarget` and `clearTarget`, with these checks:
+- [ ] 4.3 Add `setTarget` and `clearTarget`, with these checks:
   - level L1–L5, a non-blank title, `targetOn` as `YYYY-MM` and no more than one month in the past;
   - an epic key matching `[A-Z][A-Z0-9]+-\d+`;
   - `refuseSelf`, and a version check when a target exists.
 
   Audit `roadmap.promotion_target.set` or `.cleared`. `setTarget` notifies the person with `promotionTargetSet`, and both call `changed()`. `GET /people/:personId` returns `promotionTarget` and the new `can.*` flags.
-- [x] 4.4 Mount `PATCH /milestones/:id`, `POST /milestones/:id/request-done`, `/complete`, `/send-back`, and `PUT` and `DELETE /people/:personId/promotion-target` in `RoadmapRoutes`, with their VIEW or MANAGE guards. Update `backend/modules/roadmap/contract.test` if the module has one.
-- [x] 4.5 Extend `RoadmapRoutesTest` (DB) to cover:
+- [ ] 4.4 Mount `PATCH /milestones/:id`, `POST /milestones/:id/request-done`, `/complete`, `/send-back`, and `PUT` and `DELETE /people/:personId/promotion-target` in `RoadmapRoutes`, with their VIEW or MANAGE guards. Update `backend/modules/roadmap/contract.test` if the module has one.
+- [ ] 4.5 Extend `RoadmapRoutesTest` (DB) to cover:
   - an employee's proposal notifies the manager;
   - a manager-added milestone is created confirmed and notifies the person;
   - the full request → send back (short reason refused) → request → confirm cycle, with a notification row for each step;

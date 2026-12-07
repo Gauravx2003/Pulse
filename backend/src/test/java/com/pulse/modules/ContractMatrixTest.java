@@ -101,7 +101,7 @@ class ContractMatrixTest
             RoleMatrix.MENTOR, RoleMatrix.OWNER);
 
     private static final Pattern LINE = Pattern.compile(
-            "^(GET|POST|PUT|PATCH|DELETE)\\s+((?:\\{[^}]*}|[^\\s{])+)(?:\\s+(\\{(?:\".*)?}))?(\\s+fresh)?\\s+=>"
+            "^(GET|POST|PUT|DELETE)\\s+((?:\\{[^}]*}|[^\\s{])+)(?:\\s+(\\{(?:\".*)?}))?(\\s+fresh)?\\s+=>"
                     + "\\s+(\\d{3}\\*?)\\s+(\\d{3}\\*?)\\s+(\\d{3}\\*?)\\s+(\\d{3}\\*?)\\s+(\\d{3}\\*?)\\s+(\\d{3}\\*?)\\s*$");
 
     private static final Pattern PLACEHOLDER = Pattern.compile(
@@ -364,7 +364,6 @@ class ContractMatrixTest
             case "GET" -> api.get(path, session);
             case "POST" -> api.post(path, session, payload);
             case "PUT" -> api.put(path, session, payload);
-            case "PATCH" -> api.patch(path, session, payload);
             case "DELETE" -> api.delete(path, session);
             default -> throw new IllegalArgumentException("Unsupported method " + method);
         };

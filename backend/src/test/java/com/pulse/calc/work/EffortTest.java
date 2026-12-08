@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,6 +73,65 @@ class EffortTest
     void totalsMatchMonthStatsForEveryPersonAndPeriod()
     {
         compareTotals(rules());
+    }
+
+    /**
+     * Effort data quality: "Who gives unplanned work" counts only work another person gave (Self-added is left out),
+     * and one person is one row: names match ignoring case, and a first name alone joins its single full name.
+     */
+    @Test
+    void requestersLeaveOutSelfAddedAndMergeOnePersonsNames()
+    {
+        List<JsonObject> items = List.of(
+                given("midsprint", "Self-added", 5),
+                given("takeover", "Self-picked", 6),
+                given("support", "Self-picked from support queue", 2),
+                given("midsprint", "Asha Verma · teammate", 4),
+                given("help", "Asha · teammate", 1),
+                given("takeover", "ravi joshi · teammate", 2),
+                given("midsprint", "Ravi Joshi · teammate", 3),
+                given("help", "Nitin · teammate", 1),
+                given("midsprint", "Nitin Shah · teammate", 1),
+                given("midsprint", "Nitin Desai · teammate", 1));
+
+        JsonArray rows = Effort.requesters(items);
+
+        Map<String, String> byName = new java.util.LinkedHashMap<>();
+
+        rows.forEach(r -> byName.put(((JsonObject) r).getString("by"),
+                ((JsonObject) r).getInteger("items") + " / " + ((JsonObject) r).getDouble("hours")));
+
+        assertEquals(Map.of(
+                "Self-picked from support queue", "1 / 2.0",
+                "Asha Verma · teammate", "2 / 5.0",
+                "Ravi Joshi · teammate", "2 / 5.0",
+                "Nitin · teammate", "1 / 1.0",
+                "Nitin Shah · teammate", "1 / 1.0",
+                "Nitin Desai · teammate", "1 / 1.0"), byName,
+                "Self-added and Self-picked left out (a support ticket keeps its own giver); a first name that fits two people stays apart");
+    }
+
+    @Test
+    void anUnlinkedLowercaseJiraNameGetsCapitals()
+    {
+        assertEquals("Ravi Joshi", Effort.displayName("ravi joshi"));
+        assertEquals("Asha Verma", Effort.displayName("Asha Verma"));
+        assertEquals("deSouza Ray", Effort.displayName("deSouza Ray"), "a mixed-case name is kept as written");
+    }
+
+    @Test
+    void aHelpItemNamesTheAssigneeInFull()
+    {
+        JsonObject help = Effort.help(new JsonObject().put("key", "PLAT-1").put("summary", "x"), "Priya", "Neha Joshi", 1,
+                LocalDate.parse("2026-11-02"), 1);
+
+        assertEquals("Neha Joshi · teammate", help.getString("requestedBy"));
+        assertEquals("GitHub: 1 commit by Priya on branch PLAT-1 (assignee Neha)", help.getString("detectionNote"));
+    }
+
+    private static JsonObject given(String kind, String by, double hours)
+    {
+        return new JsonObject().put("kind", kind).put("requestedBy", by).put("hours", hours);
     }
 
     @Test

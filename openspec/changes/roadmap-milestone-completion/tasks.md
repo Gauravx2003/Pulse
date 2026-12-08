@@ -31,26 +31,26 @@ Every task that adds a handler, service or repository follows the Vert.x & Java 
 
 ## 4. Service and routes
 
-- [ ] 4.1 `RoadmapService.propose`:
+- [x] 4.1 `RoadmapService.propose`:
   - When the caller `manages` the person, insert the milestone as confirmed and audit both `proposed` and `confirmed`.
   - Notify the person with `milestoneAdded`, or the direct manager with `milestoneProposed` when the person proposes.
   - Remove the `TODO(5.3)`.
   - `confirm` notifies the person with `milestoneConfirmed`.
   - All of it in the same transaction; skip the recipient when it is null or is the actor.
-- [ ] 4.2 Add `update`, `requestDone`, `complete` and `sendBack` (design decision 2), with these checks:
+- [x] 4.2 Add `update`, `requestDone`, `complete` and `sendBack` (design decision 2), with these checks:
   - the person or manager check, and `refuseSelf` for `complete` and `send-back`;
   - error codes `not_confirmed`, `already_done` and `no_request` (422), and `stale_version` (409);
   - field validation: progress 0–100, note ≤40, request note ≤500, reason ≥10.
 
   Each one writes its audit event (`roadmap.milestone.updated/done_requested/completed/sent_back`), sends its notification and calls `changed()`.
-- [ ] 4.3 Add `setTarget` and `clearTarget`, with these checks:
+- [x] 4.3 Add `setTarget` and `clearTarget`, with these checks:
   - level L1–L5, a non-blank title, `targetOn` as `YYYY-MM` and no more than one month in the past;
   - an epic key matching `[A-Z][A-Z0-9]+-\d+`;
   - `refuseSelf`, and a version check when a target exists.
 
   Audit `roadmap.promotion_target.set` or `.cleared`. `setTarget` notifies the person with `promotionTargetSet`, and both call `changed()`. `GET /people/:personId` returns `promotionTarget` and the new `can.*` flags.
-- [ ] 4.4 Mount `PATCH /milestones/:id`, `POST /milestones/:id/request-done`, `/complete`, `/send-back`, and `PUT` and `DELETE /people/:personId/promotion-target` in `RoadmapRoutes`, with their VIEW or MANAGE guards. Update `backend/modules/roadmap/contract.test` if the module has one.
-- [ ] 4.5 Extend `RoadmapRoutesTest` (DB) to cover:
+- [x] 4.4 Mount `PATCH /milestones/:id`, `POST /milestones/:id/request-done`, `/complete`, `/send-back`, and `PUT` and `DELETE /people/:personId/promotion-target` in `RoadmapRoutes`, with their VIEW or MANAGE guards. Update `backend/modules/roadmap/contract.test` if the module has one.
+- [x] 4.5 Extend `RoadmapRoutesTest` (DB) to cover:
   - an employee's proposal notifies the manager;
   - a manager-added milestone is created confirmed and notifies the person;
   - the full request → send back (short reason refused) → request → confirm cycle, with a notification row for each step;
@@ -64,19 +64,19 @@ Every task that adds a handler, service or repository follows the Vert.x & Java 
 
 ## 5. Action center
 
-- [ ] 5.1 Make `MilestoneActionProvider` also emit `roadmap.milestone-done-requested` items (Medium, "Done requested: <title> (<when>)", Review), skipping the viewer's own milestones. Verify: a provider test shows the item while a request is pending and not after it is decided.
+- [x] 5.1 Make `MilestoneActionProvider` also emit `roadmap.milestone-done-requested` items (Medium, "Done requested: <title> (<when>)", Review), skipping the viewer's own milestones. Verify: a provider test shows the item while a request is pending and not after it is decided.
 
 ## 6. Frontend
 
-- [ ] 6.1 In `RoadmapView.vue`, add the milestone actions driven by the server's `can.*` flags:
+- [x] 6.1 In `RoadmapView.vue`, add the milestone actions driven by the server's `can.*` flags:
   - Update (`MilestoneUpdateModal.vue`), Request done (`RequestDoneModal.vue`), Mark done, and Confirm done or Send back (`DecideDoneModal.vue`, with a 10-character minimum and a live counter);
   - the "Done requested" badge with its note, the "Sent back" callout with its reason, and "Completed <date> by <name>";
   - `?milestone=` scrolls to and highlights that milestone;
   - a 409 reloads the road map with a notice.
-- [ ] 6.2 On the Skills card, add Rate skill, Edit and Remove (`RateSkillModal.vue` with 0–5 and 1–5 segmented levels, and a confirm dialog on Remove), using the existing `PUT` and `DELETE` skills API.
-- [ ] 6.3 On the Readiness card, add Set target, Edit and Clear (`PromotionTargetModal.vue`: an L1–L5 select, a title, a month input, and an optional epic key validated inline).
-- [ ] 6.4 Update `roadmap.spec.js` unit tests for the action visibility per `can` flags and the form validation (reason length, progress range, epic key). Verify: `npm run test`, `npm run lint` and `npm run build` pass.
-- [ ] 6.5 Add `frontend/e2e/roadmap.spec.js`, with anonymized fixture people:
+- [x] 6.2 On the Skills card, add Rate skill, Edit and Remove (`RateSkillModal.vue` with 0–5 and 1–5 segmented levels, and a confirm dialog on Remove), using the existing `PUT` and `DELETE` skills API.
+- [x] 6.3 On the Readiness card, add Set target, Edit and Clear (`PromotionTargetModal.vue`: an L1–L5 select, a title, a month input, and an optional epic key validated inline).
+- [x] 6.4 Update `roadmap.spec.js` unit tests for the action visibility per `can` flags and the form validation (reason length, progress range, epic key). Verify: `npm run test`, `npm run lint` and `npm run build` pass.
+- [x] 6.5 Add `frontend/e2e/roadmap.spec.js`, with anonymized fixture people:
   - the manager adds a milestone, it shows Confirmed, and the employee's notification bell shows it;
   - the employee requests Done and the manager's bell and Action center show it;
   - the manager sends it back, the reason shows, the employee requests again and the manager confirms, and it shows Done at 100%;
@@ -87,7 +87,7 @@ Every task that adds a handler, service or repository follows the Vert.x & Java 
 
 ## 7. Spec and docs
 
-- [ ] 7.1 Add an "Implementation notes" section to `design.md` covering anything that changed during the build. Verify: `openspec validate roadmap-milestone-completion` passes.
+- [x] 7.1 Add an "Implementation notes" section to `design.md` covering anything that changed during the build. Verify: `openspec validate roadmap-milestone-completion` passes.
 - [ ] 7.2 Manual check on a local backend (restart with `scripts/live.sh --build`). As a manager:
   1. Add a milestone for a report, update it to In progress at 40%, and set a promotion target.
   2. Sign in as the report, check the notifications, and request Done.

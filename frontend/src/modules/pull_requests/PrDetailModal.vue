@@ -32,7 +32,7 @@ const error = ref('');
 const draft = computed(() => Boolean(data.value?.pr?.isDraft));
 const size = computed(() => sizeText(data.value?.pr));
 
-/** "120 lines changed in 4 files"; TFS lines are Pulse's own count, so they are labelled as such. */
+/** "120 lines changed in 4 files" ("140 files changed" when approximate). */
 const sizeLine = computed(() => {
   const pr = data.value?.pr ?? {};
 
@@ -40,9 +40,23 @@ const sizeLine = computed(() => {
     return `${size.value.text} changed`;
   }
 
-  const counted = pr.tool === 'TFS' ? ' (Pulse count)' : '';
+  const files = Number(pr.filesChanged ?? 0);
 
-  return `${size.value.text} changed${counted} in ${num(pr.filesChanged, 0)} files`;
+  return `${size.value.text} changed in ${num(files, 0)} ${files === 1 ? 'file' : 'files'}`;
+});
+
+/** TFS lines are Pulse's own count, so they are labelled as such. */
+const sizeNote = computed(() => (!size.value.approximate && data.value?.pr?.tool === 'TFS' ? 'Pulse count' : ''));
+
+/** "185.5 h (7.7 days)" from the PR's opening to its first review; "No review yet" without one. */
+const firstReview = computed(() => {
+  const h = val(data.value?.pr?.firstReviewHours);
+
+  if (h === null || h === undefined || Number.isNaN(Number(h))) {
+    return 'No review yet';
+  }
+
+  return Number(h) >= 24 ? `${num(h)} h (${num(Number(h) / 24)} days)` : `${num(h)} h`;
 });
 
 /** The repos of this PR whose review signals are off: their comments are hidden, with one line each. */
@@ -109,20 +123,52 @@ async function buildChanged() {
       <div class="line">
         <Badge :text="data.pr.tool" :tone="toolTone(data.pr.tool)" />
         <span class="pl-mono">{{ data.pr.number }}</span>
-        <span class="pl-caption">{{ val(data.pr.repo) }}</span>
         <Badge :text="data.pr.status" :tone="data.pr.status === 'Completed' ? 'ok' : data.pr.status === 'Active' ? 'info' : ''" />
         <Badge v-if="draft" text="Draft" />
         <Badge v-if="data.rubberStamp" text="Rubber-stamp" tone="accent" />
         <ReleasePill :pr="data.pr" />
       </div>
-      <div class="pl-caption">
-        {{ val(data.pr.authorName) ?? 'Unlinked account' }} · created {{ formatDate(val(data.pr.openedAt)) }}
-        <template v-if="val(data.pr.mergedAt)"> · merged {{ formatDate(val(data.pr.mergedAt)) }}</template>
-        · {{ sizeLine }}<template v-if="size.approximate"> <Badge text="Approximate" tone="accent" /></template>
-        · first review after {{ num(data.pr.firstReviewHours) }} h · work item {{ val(data.pr.workItemKey) ?? 'none' }}
-        <template v-if="val(data.pr.release)"> · release <span class="pl-mono">{{ data.pr.release }}</span></template>
-        <template v-if="val(data.pr.targetBranch)"> · target branch <span class="pl-mono" data-test="target-branch">{{ data.pr.targetBranch }}</span></template>
-      </div>
+      <dl class="facts" data-test="pr-facts">
+        <div>
+          <dt>Author</dt>
+          <dd :class="{ none: !val(data.pr.authorName) }">{{ val(data.pr.authorName) ?? 'Unlinked account' }}</dd>
+        </div>
+        <div v-if="val(data.pr.repo)">
+          <dt>Repo</dt>
+          <dd class="pl-mono" data-test="pr-repo">{{ val(data.pr.repo) }}</dd>
+        </div>
+        <div v-if="val(data.pr.targetBranch)">
+          <dt>Target branch</dt>
+          <dd class="pl-mono" data-test="target-branch">{{ data.pr.targetBranch }}</dd>
+        </div>
+        <div>
+          <dt>Created</dt>
+          <dd>{{ formatDate(val(data.pr.openedAt)) }}</dd>
+        </div>
+        <div>
+          <dt>Merged</dt>
+          <dd :class="{ none: !val(data.pr.mergedAt) }">{{ val(data.pr.mergedAt) ? formatDate(val(data.pr.mergedAt)) : 'Not merged' }}</dd>
+        </div>
+        <div>
+          <dt>Size</dt>
+          <dd data-test="pr-size">
+            {{ sizeLine }}<template v-if="size.approximate"> <Badge text="Approximate" tone="accent" /></template>
+            <span v-if="sizeNote" class="note">{{ sizeNote }}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>First review</dt>
+          <dd :class="{ none: val(data.pr.firstReviewHours) === null }">{{ firstReview }}</dd>
+        </div>
+        <div>
+          <dt>Work item</dt>
+          <dd :class="val(data.pr.workItemKey) ? 'pl-mono' : 'none'">{{ val(data.pr.workItemKey) ?? 'None linked' }}</dd>
+        </div>
+        <div v-if="val(data.pr.release)">
+          <dt>Release</dt>
+          <dd class="pl-mono">{{ data.pr.release }}</dd>
+        </div>
+      </dl>
       <div v-if="size.approximate" class="pl-caption" data-test="size-approximate-reason">Size approximate: {{ APPROXIMATE_REASON }}</div>
       <div v-if="val(data.suggestedTitle)" class="pl-caption">Try: <span class="pl-mono">{{ data.suggestedTitle }}</span></div>
 
@@ -191,6 +237,41 @@ async function buildChanged() {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.facts dt {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.facts dd {
+  margin: 2px 0 0;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.facts dd.none {
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.facts .note {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--ink-muted);
 }
 
 .list {

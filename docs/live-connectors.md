@@ -598,8 +598,9 @@ shape. The four points above, and what the review added:
   names, so the Effort detection (mid-sprint additions, take-overs) never matched a live row. They now
   hold the sprint key and the usernames (above), and V294 resolves the usernames.
 - **Follow-ups** (tasks 25.8 and 26.7):
-  - Jira worklogs are not read yet, so hours logged, closed-period utilization and Effort's logged
-    hours are 0 for Jira work.
+  - Jira worklogs are not read yet. Hours logged, closed-period utilization and Effort's logged
+    hours come from the Jira work intervals (Start/End fields) instead: up to 3 h a day for a
+    Story, Task or Improvement, 2 h for a Bug or Sub-task, counting only In Progress or In Review time.
   - `carried_over` is set in the issue's newest sprint, where the seed sets it in the sprint the
     issue left: the old sprint loses the issue's committed points and the new one counts it as
     carried.
@@ -639,3 +640,12 @@ The live server, `pulse_live` and its connection are never changed. Replay match
 recording did not ask for needs a new recording (`node scripts/jira-replay.mjs record --target <url> --all-fields`
 asks Jira for every field, at bigger pages).
 The dump and the cache hold real employee data: keep them on this machine.
+
+**TFS too, and working from home.** The same script records and replays TFS (`scripts/tfs-replay.mjs`, cache
+in `.pulse/tfs-cache/`, proxy on :8096). On the office network, `scripts/replay.sh --record` records both tools
+(`--record=tfs` or `--record=jira` for one; the other replays). Recording TFS clears its cursor in
+`pulse_replay` first, so **Sync now** is a full read of the configured scope; `.pulse/tfs-trust.pem` is trusted
+while recording. At home, `scripts/replay.sh` serves both from the caches with no network. TFS requests are
+matched without their time parameters (`minTime`, `searchCriteria.fromDate`), so every sync gets the recorded
+answers whatever the date; the `x-ms-continuationtoken` header is stored, so build listing pages as recorded.
+A tool with no cache is left alone. The TFS cache also holds PR file contents: keep it on this machine.

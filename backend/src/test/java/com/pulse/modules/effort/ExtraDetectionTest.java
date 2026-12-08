@@ -140,6 +140,15 @@ class ExtraDetectionTest
 
         event(added, "sprint_change", null, "S46", "2026-11-04T11:04:00+05:30");
 
+        // worked on: a mid-sprint addition with 0 h is never saved (PROJ-3 below)
+        await(owner.execute("""
+                INSERT INTO worklogs (person_id, issue_id, work_date, hours, source, external_id)
+                VALUES ($1::uuid, $2::uuid, '2026-11-05', 3, 'test', 'wl-proj-1')""", Tuple.of(personA, added)));
+
+        String idle = issue("PROJ-3", "Nothing done on it", "To Do");
+
+        event(idle, "sprint_change", null, "S46", "2026-11-06T15:00:00+05:30");
+
         String taken = issue("PROJ-2", "Collector restart storm", "In Progress");
 
         // taken over while In Progress (change culture-data-coverage: a To Do reassignment is planning)
@@ -158,6 +167,7 @@ class ExtraDetectionTest
                 FROM extra_items WHERE person_id = $1::uuid AND ref IN ('PROJ-1', 'PROJ-2') ORDER BY kind""", Tuple.of(personA)));
 
         assertEquals(2, saved.size(), saved.encode());
+        assertEquals(0L, count("ref = 'PROJ-3'"), "a 0 h mid-sprint addition is not a candidate");
 
         JsonObject midSprint = saved.getJsonObject(0);
 

@@ -126,6 +126,12 @@ public final class Workload
     /** Hours a single-day unestimated issue counts without an exact same-day duration ({@link #sameDayHours}). */
     public static final double SAME_DAY_DEFAULT_HOURS = 2;
 
+    /**
+     * The most hours a same-day window counts ({@link #sameDayHours}): a longer one (a whole working day, or a window
+     * running into the night) reads as one focus day of effort on one ticket, never less than a shorter window.
+     */
+    public static final double SAME_DAY_MAX_HOURS = 6;
+
     /** Hours a working day an unestimated multi-day Sub-task or Bug counts ({@link #unestimatedDailyHours}). */
     public static final double SMALL_ISSUE_DAILY_HOURS = 2;
 
@@ -147,19 +153,19 @@ public final class Workload
 
     /**
      * The planned hours of an unestimated issue whose Start Time (Dev) and End Time (Dev) fall on the same day: the
-     * time between them rounded to the nearest half hour when it is 0.5 h to 6 h, else
+     * time between them rounded to the nearest half hour, at most {@value #SAME_DAY_MAX_HOURS}; under half an hour
      * {@value #SAME_DAY_DEFAULT_HOURS} (a date with no time, or a span that is not a real duration).
      */
     public static double sameDayHours(java.time.Instant start, java.time.Instant end)
     {
         double hours = (end.toEpochMilli() - start.toEpochMilli()) / 3_600_000.0;
 
-        if (hours < 0.5 || hours > 6)
+        if (hours < 0.5)
         {
             return SAME_DAY_DEFAULT_HOURS;
         }
 
-        return Math.round(hours * 2) / 2.0;
+        return Math.min(Math.round(hours * 2) / 2.0, SAME_DAY_MAX_HOURS);
     }
 
     /**

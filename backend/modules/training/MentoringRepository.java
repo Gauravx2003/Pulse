@@ -57,6 +57,13 @@ final class MentoringRepository extends ScopedRepository
                 Tuple.of(requestId, assignmentId, today));
     }
 
+    /** Marks every open request of this assignment handled: a logged session answers them. */
+    Future<Integer> handleOpenRequests(UUID assignmentId, LocalDate today)
+    {
+        return execute("UPDATE mentoring_requests SET handled_on = $2 WHERE assignment_id = $1 AND handled_on IS NULL",
+                Tuple.of(assignmentId, today));
+    }
+
     // ------------------------------------------------------------------ the mentor's open work
 
     /**

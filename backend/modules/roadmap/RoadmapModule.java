@@ -33,7 +33,9 @@ public class RoadmapModule implements PulseModule
     {
         return Map.of(
                 RoadmapService.CONFIRM_ACTION, "You can't confirm your own road map milestone.",
-                RoadmapService.RATE_ACTION, "You can't rate your own skills.");
+                RoadmapService.RATE_ACTION, "You can't rate your own skills.",
+                RoadmapService.COMPLETE_ACTION, "You can't mark your own road map milestone done.",
+                RoadmapService.TARGET_ACTION, "You can't set your own promotion target.");
     }
 
     @Override

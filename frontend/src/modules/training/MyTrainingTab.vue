@@ -7,16 +7,17 @@
       <StatTile eyebrow="My training plans" :value="items.length" :foot="`${active} in progress · ${completed} completed`" />
       <StatTile
         eyebrow="Overall training rating"
-        :value="rating(overall?.score)"
-        :unit="typeof overall?.score === 'number' ? ' / 5' : ''"
-        :badge="overall?.final ? overall?.band?.label ?? '' : typeof overall?.score === 'number' ? 'Provisional' : 'Not rated'"
-        :badge-tone="overall?.band?.tone ?? ''"
+        :value="overallAwaiting ? '—' : rating(overall?.score)"
+        :unit="!overallAwaiting && typeof overall?.score === 'number' ? ' / 5' : ''"
+        :badge="overall?.final ? overall?.band?.label ?? '' : overallAwaiting || typeof overall?.score === 'number' ? 'Provisional' : 'Not rated'"
+        :badge-tone="overallAwaiting ? '' : overall?.band?.tone ?? ''"
+        :foot="overallAwaiting ? 'awaiting checkpoint/assessment' : ''"
       />
       <StatTile eyebrow="Waiting for you" :value="waitingCount" :badge="waitingCount ? 'Open the plan' : 'Nothing waiting'" :badge-tone="waitingCount ? 'accent' : 'ok'" />
       <StatTile eyebrow="Mentor" :value="selected?.mentorName ?? '—'" :foot="selected?.meetingFrequency ?? ''" />
     </PlKpiRow>
 
-    <div class="tr-picker" role="tablist" aria-label="My training plans">
+    <div v-if="items.length > 1" class="tr-picker" role="tablist" aria-label="My training plans">
       <button
         v-for="(it, i) in items"
         :key="it.id"
@@ -70,6 +71,7 @@ const overall = ref(null);
 const error = ref('');
 const selectedId = ref('');
 const picks = ref([]);
+const ownPending = ref(0);
 
 // the picker is a tab list: arrow keys, Home and End move between plans (WAI-ARIA tabs pattern, as PlTabs)
 function onPickKey(event, i) {
@@ -94,18 +96,22 @@ async function load() {
   error.value = '';
 
   try {
-    const [list, r] = await Promise.all([
+    const [list, r, pending] = await Promise.all([
       api.get('/training/assignments', { query: { personId: props.personId } }),
       api.get('/training/rating', { query: { personId: props.personId } }),
+      api.get('/training/mentoring/pending'),
     ]);
 
     items.value = list.items
       .filter((x) => x.roles.includes('trainee'))
       .sort((x, y) => ORDER.indexOf(x.stage) - ORDER.indexOf(y.stage) || (x.startOn < y.startOn ? 1 : -1));
     overall.value = r?.notApplicable ? null : r;
+    // items of the Pending list on the person's own plans (their checkpoint self-reviews)
+    const own = new Set(items.value.map((x) => x.id));
+    ownPending.value = pending.items.filter((x) => own.has(x.assignmentId)).length;
 
     if (!items.value.some((x) => x.id === selectedId.value)) {
-      selectedId.value = (items.value.find((x) => x.actions.length) ?? items.value[0])?.id ?? '';
+      selectedId.value = (items.value.find((x) => x.actions.length || x.toAcknowledge) ?? items.value[0])?.id ?? '';
     }
   } catch (e) {
     error.value = e.message || 'Could not load your training.';
@@ -117,7 +123,10 @@ load();
 const selected = computed(() => items.value?.find((x) => x.id === selectedId.value) ?? null);
 const active = computed(() => items.value.filter((x) => !['Completed', 'Not completed', 'Not started'].includes(x.stage)).length);
 const completed = computed(() => items.value.filter((x) => x.stage === 'Completed').length);
-const waitingCount = computed(() => items.value.reduce((n, x) => n + x.actions.length, 0));
+// actions (sign-off), feedback not acknowledged yet and checkpoint self-reviews, as the Training menu badge
+// counts them for a trainee
+const waitingCount = computed(() => items.value.reduce((n, x) => n + x.actions.length + (x.toAcknowledge ?? 0), ownPending.value));
+const overallAwaiting = computed(() => !!overall.value && !overall.value.final && overall.value.awaiting === true);
 
 const columns = [
   { key: 'planName', label: 'Plan' },

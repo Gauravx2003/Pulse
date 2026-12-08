@@ -354,7 +354,9 @@ class WorkloadTest
         assertEquals(6, Workload.sameDayHours(ten, ten.plusSeconds(6 * 3600)), 1e-9);
         assertEquals(2, Workload.sameDayHours(ten, ten), 1e-9, "dates without a time: the default");
         assertEquals(2, Workload.sameDayHours(ten, ten.plusSeconds(20 * 60)), 1e-9, "under half an hour: the default");
-        assertEquals(2, Workload.sameDayHours(ten, ten.plusSeconds(8 * 3600)), 1e-9, "a whole working day span: the default, not 8 h");
+        assertEquals(6, Workload.sameDayHours(ten, ten.plusSeconds(8 * 3600)), 1e-9, "a whole working day span: one focus day, not 8 h");
+        assertEquals(6, Workload.sameDayHours(ten, ten.plusSeconds(Math.round(10.3 * 3600))), 1e-9,
+                "a longer window never counts less than a shorter one");
     }
 
     @Test

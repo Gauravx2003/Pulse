@@ -12,6 +12,7 @@
         <button v-for="act in actionButtons" :key="act.key" type="button" class="pl-btn pl-btn-sm" @click="openForm(act.form)">
           {{ act.label }}
         </button>
+        <button v-if="isManager && !finished" type="button" class="pl-btn pl-btn-sm" @click="openEdit">Edit assignment</button>
       </div>
     </PlCard>
 
@@ -21,6 +22,7 @@
         eyebrow="Check-ins"
         :value="a.rating?.checkIns?.verified ?? 0"
         :unit="` / ${a.rating?.checkIns?.total ?? 0} verified`"
+        :foot="`${a.periodsTotal ?? a.periods?.length ?? 0} total`"
         :badge="checkInBadge.text"
         :badge-tone="checkInBadge.tone"
       />
@@ -34,10 +36,11 @@
       />
       <StatTile
         eyebrow="Training rating"
-        :value="rating(a.rating?.score)"
-        :unit="typeof a.rating?.score === 'number' ? ' / 5' : ''"
-        :badge="a.rating?.final ? a.rating?.band?.label ?? '' : typeof a.rating?.score === 'number' ? 'Provisional' : 'Not rated'"
-        :badge-tone="a.rating?.band?.tone ?? ''"
+        :value="awaiting ? '—' : rating(a.rating?.score)"
+        :unit="!awaiting && typeof a.rating?.score === 'number' ? ' / 5' : ''"
+        :badge="a.rating?.final ? a.rating?.band?.label ?? '' : awaiting || typeof a.rating?.score === 'number' ? 'Provisional' : 'Not rated'"
+        :badge-tone="awaiting ? '' : a.rating?.band?.tone ?? ''"
+        :foot="awaiting ? 'awaiting checkpoint/assessment' : ''"
       />
     </PlKpiRow>
 
@@ -97,10 +100,12 @@
       </PlCard>
     </div>
 
-    <PlCard title="Mentoring sessions" :subtitle="`Mentor ${a.mentorName ?? '—'} · ${a.meetingFrequency}`">
+    <PlCard title="Mentoring sessions" :subtitle="sessionsSubtitle">
       <template #actions>
         <button v-if="isTrainee && !finished" type="button" class="pl-btn pl-btn-sm" @click="openForm(forms.ask())">Ask for a session</button>
-        <button v-if="(isMentor || isManager) && !finished" type="button" class="pl-btn pl-btn-sm" @click="openForm(forms.session())">Log session</button>
+        <button v-if="(isMentor || isManager) && !finished" type="button" class="pl-btn pl-btn-sm" @click="openForm(forms.session(openRequests[0]))">
+          Log session
+        </button>
       </template>
       <p v-for="r in openRequests" :key="r.id" class="pl-caption">Session requested {{ formatDate(r.requestedOn) }}: “{{ r.note }}”</p>
       <PlTable :columns="sessionColumns" :rows="a.sessions" row-key="id" label="Mentoring sessions" empty-text="No sessions logged yet.">
@@ -163,6 +168,8 @@ import { byWeek, periodTone, progress, rating, stageTone } from './presentation.
 
 const props = defineProps({
   assignmentId: { type: String, required: true },
+  /** A session request to answer: opens Log session with its note as the topic once the plan loads. */
+  answerRequestId: { type: String, default: '' },
 });
 
 const emit = defineEmits(['changed']);
@@ -177,6 +184,7 @@ async function load() {
 
   try {
     a.value = await api.get(`/training/assignments/${props.assignmentId}`);
+    answerRequest();
   } catch (e) {
     error.value = e.message || 'Could not load the training.';
   }
@@ -222,6 +230,29 @@ const checkInBadge = computed(() => {
 });
 
 const openRequests = computed(() => (a.value.requests ?? []).filter((r) => !r.handledOn));
+
+// A rating from check-ins and reviews alone, with no assessment or checkpoint score yet, shows "—".
+const awaiting = computed(() => !a.value.rating?.final && a.value.rating?.awaiting === true);
+
+const sessionsSubtitle = computed(() => {
+  const progress = `${a.value.sessionsThisWeek ?? 0} / ${a.value.sessionsPerWeek ?? 1} this week`;
+
+  return isMentor.value ? `Cadence: ${a.value.meetingFrequency} · ${progress}` : `Mentor ${a.value.mentorName ?? '—'} · ${a.value.meetingFrequency} · ${progress}`;
+});
+
+// Opened from a "Session requested" item: Log session with the request's note as the topic, once.
+let answered = '';
+
+function answerRequest() {
+  const r = (a.value.requests ?? []).find((x) => x.id === props.answerRequestId && !x.handledOn);
+
+  if (r && answered !== r.id && (isMentor.value || isManager.value) && !finished.value) {
+    answered = r.id;
+    openForm(forms.session(r));
+  }
+}
+
+watch(() => props.answerRequestId, () => a.value && answerRequest());
 
 const sessionColumns = [
   { key: 'heldOn', label: 'Date' },
@@ -269,6 +300,38 @@ const feedback = computed(() => {
 });
 
 const forms = {
+  // Mentor, dates, meetings, cadence and the assessment window (PUT /training/assignments/:id); an empty
+  // end keeps the stored one (the plan length when none was set).
+  edit: (mentors) => ({
+    title: `Edit assignment · ${a.value.personName}`,
+    fields: [
+      {
+        key: 'mentorId',
+        label: 'Mentor',
+        type: 'select',
+        required: true,
+        options: mentors
+          .filter((o) => o.personId !== a.value.personId)
+          .map((o) => ({ value: o.id, label: `${o.name}${o.title ? ` · ${o.title}` : ''} · ${o.mentoring} active ${o.mentoring === 1 ? 'trainee' : 'trainees'}` })),
+      },
+      { key: 'startOn', label: 'Start date', type: 'date', required: true },
+      { key: 'endOn', label: 'End of the training period', type: 'date', hint: `The plan length ends it on ${formatDate(a.value.end)} unless you set a day.` },
+      { key: 'meetingFrequency', label: 'Mentor meetings', type: 'select', options: ['Daily', 'Twice a week', 'Weekly'].map((c) => ({ value: c, label: c })) },
+      { key: 'cadence', label: 'Check-in cadence', type: 'select', options: ['Daily', 'Weekly', 'Monthly'].map((c) => ({ value: c, label: c })) },
+      { key: 'assessmentWindowDays', label: 'Assessment window (working days)', type: 'number' },
+    ],
+    initial: {
+      mentorId: a.value.mentorId,
+      startOn: a.value.startOn,
+      endOn: a.value.endOn ?? '',
+      meetingFrequency: a.value.meetingFrequency,
+      cadence: a.value.cadence,
+      assessmentWindowDays: a.value.assessmentWindowDays ?? 3,
+    },
+    submitLabel: 'Save changes',
+    save: (v) => api.put(`/training/assignments/${a.value.id}`, { ...v, version: a.value.version }, { quiet: true }),
+    done: 'Assignment updated',
+  }),
   checkIn: (p) => ({
     title: `Check-in · ${p.label}`,
     fields: [
@@ -362,8 +425,10 @@ const forms = {
     save: (v) => api.post(`/training/assignments/${a.value.id}/acknowledgements/${encodeURIComponent(f.key)}/reply`, { ...v, version: a.value.version }, { quiet: true }),
     done: 'Reply sent',
   }),
-  session: () => ({
+  // Logging a session closes the trainee's open session requests (the server answers them all).
+  session: (request) => ({
     title: `Log mentoring session · ${a.value.personName}`,
+    intro: request ? `Answers the request of ${formatDate(request.requestedOn)}: “${request.note}”` : '',
     fields: [
       { key: 'heldOn', label: 'Date', type: 'date', required: true },
       { key: 'durationMin', label: 'Minutes', type: 'number', required: true },
@@ -373,10 +438,10 @@ const forms = {
       { key: 'blocker', label: 'The trainee is blocked (tells the manager)', type: 'checkbox' },
       { key: 'blockerNote', label: 'Blocker note', type: 'textarea', maxlength: 1000 },
     ],
-    initial: { durationMin: '30', mode: 'In person' },
+    initial: { durationMin: '30', mode: 'In person', topics: request?.note ?? '' },
     submitLabel: 'Log session',
     save: (v) =>
-      api.post(`/training/assignments/${a.value.id}/sessions`, { ...v, ...(openRequests.value[0] ? { requestId: openRequests.value[0].id } : {}) }, { quiet: true }),
+      api.post(`/training/assignments/${a.value.id}/sessions`, { ...v, ...(request ? { requestId: request.id } : {}) }, { quiet: true }),
     done: 'Session logged',
   }),
   ask: () => ({
@@ -402,6 +467,14 @@ const actionButtons = computed(() => {
 
 function openForm(f) {
   form.value = f;
+}
+
+async function openEdit() {
+  try {
+    openForm(forms.edit((await api.get('/training/mentor-options')).items));
+  } catch (e) {
+    showToast(e.message);
+  }
 }
 
 async function onSaved() {

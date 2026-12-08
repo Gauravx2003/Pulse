@@ -174,3 +174,21 @@ Every handler, service and repository task follows the standards in `openspec/ch
 ## Open Questions
 
 - Should the target month allow past dates? Default: refuse a month more than 1 month in the past (`invalid_field`). This can be relaxed later without changing the approach.
+
+## Implementation notes
+
+What changed from the decisions above during the build:
+
+- **V221 completion check is one-way.** `milestones_completed_chk` is `stage = 'done' OR (completed_by IS NULL AND completed_at IS NULL)`, not "set exactly when done". Seed files run after every migration, so on a fresh database S220's done rows arrive with no `completed_*` and a two-way check would reject them. The service always sets `completed_*` when it completes a milestone. The backfill for existing done rows is unchanged.
+- **Notification texts and builder signatures.** Every builder also takes `personId`, for the link. Two texts drop the manager's name: `milestoneAdded` is "New milestone on your road map: <title>" and `milestoneSentBack` is "Milestone sent back: <title>". `milestoneDone` and `milestoneSentBack` take no manager name. The kinds, recipients, links and 120-character title trim are as designed.
+- **Validation limits added.** These limits weren't in the design:
+  - A send-back reason is 10–500 characters.
+  - A target title is 1–120 characters.
+  - A status note can't be blank.
+  - `PATCH` with no stage, progress or note is 400 `invalid_field` (field `stage`).
+  - A person who sends `stage: next` or a note gets 403 `no_access`. The person may send only `stage: now` and `progressPct`.
+- **Promotion-target versions.** Once a target exists, a missing or wrong `version` is 409 `stale_version`, not 400. A `version` sent when no target exists (for example, it was cleared meanwhile) is also 409. `promotionTarget.on` is returned as `YYYY-MM`. "No more than one month in the past" means the earliest accepted month is last month, by the calc clock (this settles the Open Question above).
+- **Clearing a target that isn't there** returns 204 and writes no audit event.
+- **Shared service helper.** `update`, `requestDone`, `complete` and `sendBack` share `onMilestone`. It runs the scope check, locks the row in a transaction (404 when it isn't visible), checks the version, then runs the write. `complete` and `send-back` both use `COMPLETE_ACTION` for `refuseSelf`. Setting and clearing a target both use `TARGET_ACTION`.
+- **Test support for PATCH.** `TestApi.patch` was added, and `RoleMatrix` and `ContractMatrixTest` now accept `PATCH` lines. `contract.test` covers the six new routes. On `PATCH`/`request-done` every role gets 400 for a bad body, because the person-or-manager check is in the service.
+- **Frontend rules module and tests.** The rules for which actions show and the form checks are in `frontend/src/modules/roadmap/presentation.js`. The frontend has no unit-test runner (`npm run test` doesn't exist), so task 6.4's tests are pure-function tests plus screen tests against a mocked API at the end of `frontend/e2e/roadmap.spec.js`, run by Playwright. `AddMilestoneModal` shows "Milestone added" when the server returns the milestone confirmed.

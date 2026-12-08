@@ -123,7 +123,7 @@ Nothing in nightly regressions is written to a person's figures. The commit-rang
 ### 6. Dispute / Keep / Remove reuse the override pattern
 
 The pattern follows the Discipline override (`culture-values`) and the audit log:
-- **Dispute:** `POST /api/v1/pull-requests/{id}/build-disputes`, by the author or their direct manager, only on an own PR break (`test` or `build_script`, no decision yet). The state becomes `open`.
+- **Dispute:** `POST /api/v1/pull-requests/{id}/build-disputes`, by the author only (their direct manager decides, so a manager's dispute would land on themselves), only on an own PR break (`test` or `build_script`, no decision yet). The state becomes `open`.
 - **Keep / Remove:** `POST /api/v1/pull-requests/{id}/build-decision` with `{decision: keep | remove, removed_as?, reason}`, by the author's direct manager (team.view) or an all.view holder, never on their own PR (422). It works with or without an open dispute:
   - **Keep** on an own break or an open dispute confirms that it counts. Keep on `No evidence` counts it as an own break.
   - **Remove** needs `removed_as` (`infra`, `canceled` or `flaky`).

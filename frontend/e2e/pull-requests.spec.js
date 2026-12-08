@@ -203,6 +203,11 @@ test.describe('Pull requests · TFS states', () => {
     await expect(row.locator('.pl-badge').filter({ hasText: /^TFS$/ })).toBeVisible();
     await expect(row.getByRole('link', { name: 'Open !101 in TFS (new tab)' })).toHaveAttribute('href', `${URL_BASE}/101`);
     await expect(row.getByRole('link', { name: 'Open !101 in TFS (new tab)' })).toHaveAttribute('target', '_blank');
+    await expect(below.getByRole('columnheader', { name: 'Repo' })).toBeVisible();
+    await expect(row.locator('td').nth(1)).toHaveText('server');
+    await below.locator('[data-test="below-search"]').fill('serv');
+    await expect(below.locator('tbody tr')).toHaveCount(1);
+    await below.locator('[data-test="below-search"]').fill('');
     await expect(row).toContainText('140 files');
     await expect(row.locator('.pl-badge').filter({ hasText: 'Approximate' })).toHaveAttribute('title', /could not be counted in full/);
     await expect(row.getByRole('listitem', { name: /^Build passed: N\/A — No build policy/ })).toHaveClass(/is-na/);
@@ -217,6 +222,9 @@ test.describe('Pull requests · TFS states', () => {
     const detail = page.getByRole('dialog');
 
     await expect(detail.locator('.pl-badge').filter({ hasText: /^TFS$/ })).toBeVisible();
+    await expect(detail.locator('[data-test="pr-repo"]')).toHaveText('server');
+    await expect(detail.locator('[data-test="pr-facts"]')).toContainText('Work itemABC-123');
+    await expect(detail.locator('[data-test="pr-facts"]')).toContainText('First review3 h');
     await expect(detail.getByRole('link', { name: 'Open in TFS' })).toHaveAttribute('href', `${URL_BASE}/101`);
     await expect(detail).toContainText('140 files changed');
     await expect(detail.locator('[data-test="size-approximate-reason"]')).toContainText('could not be counted in full');
@@ -309,6 +317,8 @@ test.describe('Pull requests · releases and build attribution', () => {
 
       asked.push(release);
       json.view = { ...json.view, prs: release ? all.filter((p) => pill(p) === release) : all };
+      // the figures (and "PRs raised") are over the period's own PRs, whatever the release filter lists
+      json.stats = { ...json.stats, mine: all.map((p) => p.id) };
       json.release = release;
       json.releases = ['10.0.3', '8.2.10', 'dev'];
       delete json.groups;
@@ -363,6 +373,172 @@ test.describe('Pull requests · releases and build attribution', () => {
     const below = card(page, 'Merged without meeting the standard');
 
     await expect(below.locator('tbody tr').first().locator('[data-test="release-pill"]')).toHaveText('→ dev');
+  });
+
+  test('the PR lists search by number, title or release and sort by column', async ({ page }) => {
+    const prs3 = [
+      { ...R1, openedAt: '2026-09-12', linesChanged: 40 },
+      { ...R2, openedAt: '2026-09-02', linesChanged: 900 },
+      { ...R3, openedAt: '2026-09-20', linesChanged: 300 },
+    ];
+
+    await page.route(/\/api\/v1\/pull_requests\/team(\?|$)/, async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+
+      json.belowStandard = prs3.map((p) => ({ id: p.id, checks: p.checks, score: 0.5, reviews: [], pr: p }));
+      await route.fulfill({ response: res, json });
+    });
+
+    await signIn(page, DEMO.manager);
+    await page.goto('/pull-requests');
+
+    const below = card(page, 'Merged without meeting the standard');
+    const numbers = (c) => c.locator('tbody tr td:first-child');
+
+    await expect(below.locator('tbody tr')).toHaveCount(3);
+
+    // sort: Created oldest first, then newest first; Size largest first
+    const table = below.getByRole('table', { name: 'PRs merged below the standard' });
+
+    await table.getByRole('button', { name: 'Created' }).click();
+    await expect(numbers(below)).toContainText(['!202', '!201', '!203']);
+    await table.getByRole('button', { name: 'Created' }).click();
+    await expect(numbers(below)).toContainText(['!203', '!201', '!202']);
+    await table.getByRole('button', { name: 'Size' }).click();
+    await expect(numbers(below)).toContainText(['!202', '!203', '!201']);
+
+    // search: by release, by number, by title, and nothing
+    const search = below.getByRole('searchbox', { name: 'Search PRs merged below the standard' });
+
+    await search.fill('8.2.10');
+    await expect(numbers(below)).toContainText(['!202']);
+    await expect(below.locator('tbody tr')).toHaveCount(1);
+    await search.fill('#203');
+    await expect(numbers(below)).toContainText(['!203']);
+    await search.fill('export');
+    await expect(below.locator('tbody tr')).toHaveCount(2);
+    await search.fill('no such pr');
+    await expect(below).toContainText('No PRs match “no such pr”.');
+
+    // the team's People table sorts too
+    await expect(page.getByRole('table', { name: 'People and their pull requests' }).getByRole('button', { name: 'PRs' })).toBeVisible();
+  });
+
+  test('"PRs raised" leaves out Abandoned PRs, as the Team tab\'s PRs column does, while the list still shows them', async ({ page }) => {
+    await page.route(/\/api\/v1\/pull_requests\/people\/[^/?]+(\?|$)/, async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+
+      json.view = { ...json.view, prs: [R1, R2, { ...R3, status: 'Abandoned' }] };
+      json.stats = { ...json.stats, mine: [R1.id, R2.id], title: 1 };
+      delete json.groups;
+      await route.fulfill({ response: res, json });
+    });
+
+    await signIn(page, DEMO.employee);
+    await page.goto('/pull-requests');
+
+    const prs = page.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: /^Pull requests · / }) });
+    const kpis = page.getByRole('group', { name: 'Pull requests of the person' });
+
+    await expect(prs.locator('tbody tr')).toHaveCount(3);
+    await expect(kpis.locator('.pl-stat').first()).toContainText('2');
+    await expect(kpis.locator('.pl-stat').nth(2)).toContainText('/ 2');
+    await expect(kpis.locator('.pl-stat').nth(2)).toContainText('1 to fix');
+  });
+
+  test('a standard check filters the PR list to the PRs that failed or passed it, and a click on a check scrolls there', async ({ page }) => {
+    const ITEM = { k: 'item', l: 'Linked work item' };
+    const fail = (c) => ({ ...c, state: 'fail' });
+
+    await page.route(/\/api\/v1\/pull_requests\/people\/[^/?]+(\?|$)/, async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+
+      json.view = {
+        ...json.view,
+        prs: [
+          { ...R1, checks: [fail(PASS[0]), PASS[1]] },
+          { ...R2, checks: [PASS[0], fail(PASS[1])] },
+          { ...R3, checks: [fail(PASS[0]), fail(PASS[1])] },
+          { ...row('rel-4', '!204', 'ABC-204 docs: a draft', { isDraft: true }), checks: [] },
+        ],
+        checkShare: [
+          { k: 'title', l: 'Title pattern', pct: 33 },
+          { k: ITEM.k, l: ITEM.l, pct: 33 },
+        ],
+      };
+      delete json.groups;
+      await route.fulfill({ response: res, json });
+    });
+
+    await signIn(page, DEMO.employee);
+    await page.goto('/pull-requests');
+
+    const prs = page.locator('[data-test="person-prs"]');
+    const numbers = prs.locator('tbody tr td:first-child');
+    const filter = prs.getByRole('combobox', { name: 'Standard check' });
+
+    await expect(prs.locator('tbody tr')).toHaveCount(4);
+    await expect(filter.locator('option')).toHaveText(['All checks', 'Title pattern', ITEM.l]);
+    await expect(prs.getByRole('combobox', { name: 'Check result' })).toHaveCount(0);
+
+    // a click on a check in Standard checks lists the PRs that failed it, and brings the list into view
+    await card(page, /^Standard checks · /).getByRole('button', { name: /^Linked work item/ }).click();
+    await expect(filter).toHaveValue('item');
+    await expect(prs.getByRole('combobox', { name: 'Check result' })).toHaveValue('fail');
+    await expect(prs.locator('tbody tr')).toHaveCount(2);
+    await expect(numbers).toContainText(['!202', '!203']);
+    await expect(prs).toBeInViewport();
+
+    // the PRs that passed it; a draft is never scored, so neither list has it
+    await prs.getByRole('combobox', { name: 'Check result' }).selectOption('pass');
+    await expect(numbers).toContainText(['!201']);
+    await expect(prs.locator('tbody tr')).toHaveCount(1);
+
+    // with the search, and nothing left
+    await prs.getByRole('searchbox', { name: 'Search pull requests' }).fill('zzz');
+    await expect(prs.locator('[data-test="pr-search-empty"]')).toHaveText('No pull requests passed “Linked work item” and match “zzz”.');
+    await prs.getByRole('searchbox', { name: 'Search pull requests' }).fill('');
+
+    await filter.selectOption('');
+    await expect(prs.locator('tbody tr')).toHaveCount(4);
+    await expect(prs.getByRole('combobox', { name: 'Check result' })).toHaveCount(0);
+  });
+
+  test('the Person tab\'s PR list searches and sorts', async ({ page }) => {
+    await page.route(/\/api\/v1\/pull_requests\/people\/[^/?]+(\?|$)/, async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+
+      json.view = { ...json.view, prs: [{ ...R1, linesChanged: 40 }, { ...R2, linesChanged: 900 }, { ...R3, linesChanged: 300 }] };
+      delete json.groups;
+      await route.fulfill({ response: res, json });
+    });
+
+    await signIn(page, DEMO.employee);
+    await page.goto('/pull-requests');
+
+    const prs = page.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: /^Pull requests · / }) });
+    const numbers = prs.locator('tbody tr td:first-child');
+
+    await expect(prs.locator('tbody tr')).toHaveCount(3);
+    await prs.getByRole('button', { name: 'Size' }).click();
+    await expect(numbers).toContainText(['!202', '!203', '!201']);
+
+    const search = prs.getByRole('searchbox', { name: 'Search pull requests' });
+
+    await search.fill('ncm');
+    await expect(prs.locator('tbody tr')).toHaveCount(1);
+    await expect(numbers).toContainText(['!202']);
+    await search.fill('dev');
+    await expect(numbers).toContainText(['!203']);
+    await search.fill('zzz');
+    await expect(prs.locator('[data-test="pr-search-empty"]')).toHaveText('No pull requests match “zzz”.');
+    await search.fill('');
+    await expect(prs.locator('tbody tr')).toHaveCount(3);
+    await expectNoHorizontalScroll(page);
   });
 
   // ------------------------------------------------------------------ 6.2
@@ -553,6 +729,8 @@ test.describe('Pull requests · releases and build attribution', () => {
 
     const section = page.getByRole('dialog').locator('[data-test="pr-build"]');
 
+    await expect(section.locator('[data-test="build-pipeline"]')).toHaveText('PR build');
+    await expect(section).toContainText('Pipeline PR build · build tfs|9001');
     await expect(section.locator('[data-test="build-evidence"]')).toContainText('There are one or more test failures detected');
     await expect(section.locator('[data-test="build-steps"] li')).toHaveCount(3);
     await expect(section.locator('[data-test="build-steps"]')).toContainText('Stage');
@@ -751,6 +929,8 @@ test.describe('Pull requests · releases and build attribution', () => {
       await expect(callout).toContainText('Dispute · awaiting a decision');
       await expect(callout.locator('[data-test="dispute-reason"]')).toHaveText('test is flaky on the shared agent');
       await expect(callout.getByRole('button', { name: 'Keep' })).toBeVisible();
+      // only the author disputes: the manager decides
+      await expect(msection.getByRole('button', { name: 'Dispute' })).toHaveCount(0);
       await callout.getByRole('button', { name: 'Remove' }).click();
 
       const remove = manager.getByRole('dialog', { name: 'Remove this build failure' });
@@ -1039,6 +1219,10 @@ test.describe('Pull requests · Build health', () => {
     await expect(breaks.locator('.pl-stat').nth(0)).toContainText('Passed PR builds');
     await expect(breaks.locator('.pl-stat').nth(0)).toContainText('3');
     await expect(breaks.locator('.pl-stat').nth(0)).toContainText('33% of 9 judged');
+    // each count reads against every PR build that ran: 3 passed + 6 counted + 5 excluded
+    await expect(breaks.locator('.pl-stat-value').nth(0)).toHaveText('3 / 14');
+    await expect(breaks.locator('.pl-stat-value').nth(1)).toHaveText('6 / 14');
+    await expect(breaks.locator('.pl-stat-value').nth(2)).toHaveText('5 / 14');
     await expect(breaks.locator('.pl-stat').nth(1)).toContainText('6');
     await expect(breaks.locator('.pl-stat').nth(1)).toContainText('2 Build/script · 4 Test');
     await expect(breaks.locator('.pl-stat').nth(2)).toContainText('5');
@@ -1148,6 +1332,20 @@ test.describe('Pull requests · Build health', () => {
     await expect(failed.locator('tbody tr')).toHaveCount(2);
     await page.locator('[data-test="person-filter"]').click();
 
+    // the search narrows the PR builds and their tab counts by number, author or title
+    const buildSearch = page.getByRole('searchbox', { name: 'Search PR builds' });
+
+    await buildSearch.fill('!711');
+    await expect(failed.locator('tbody tr')).toHaveCount(1);
+    await expect(failed.locator('tbody tr')).toContainText('!711');
+    await expect(chips.getByRole('tab').first()).toHaveText('Failed1');
+    await buildSearch.fill('unlinked');
+    await expect(failed.locator('tbody tr').filter({ hasText: '!710' })).toHaveCount(1);
+    await buildSearch.fill('zzz');
+    await expect(page.locator('[data-test="builds-empty"]')).toHaveText('No failed PR builds match “zzz”.');
+    await buildSearch.fill('');
+    await expect(failed.locator('tbody tr')).toHaveCount(11);
+
     // nightly regressions: no person anywhere; both definitions' latest runs are red
     const nightly = page.getByRole('table', { name: 'Nightly regressions' });
 
@@ -1194,6 +1392,57 @@ test.describe('Pull requests · Build health', () => {
     await same.getByRole('button', { name: 'Close' }).last().click();
 
     await expectNoHorizontalScroll(page);
+  });
+
+  test('the Person tab\'s Build / pipeline check opens Build health on that person\'s failed PR builds', async ({ page }) => {
+    await patch(page);
+
+    // the viewed person stands in for Person B of the fixtures, who owns !706 (counted) and !711 (excluded)
+    let viewed = null;
+
+    await page.route(/\/api\/v1\/pull_requests\/people\/[^/?]+(\?|$)/, async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+
+      viewed = { id: new URL(route.request().url()).pathname.split('/').pop(), name: json.person?.name };
+      json.view = {
+        ...json.view,
+        checkShare: [
+          { k: 'title', l: 'Title follows the standard', pct: 100, passed: 2, judged: 2 },
+          { k: 'build', l: 'Build / pipeline passed', pct: 50, passed: 1, judged: 2 },
+        ],
+      };
+      await route.fulfill({ response: res, json });
+    });
+    await page.route(/\/api\/v1\/pull_requests\/build-health(\?|$)/, (route) =>
+      route.fulfill({ json: JSON.parse(JSON.stringify(HEALTH).replaceAll('"p-b"', JSON.stringify(viewed.id)).replaceAll('"Person B"', JSON.stringify(viewed.name))) }),
+    );
+
+    await signIn(page, DEMO.manager);
+    await page.goto('/pull-requests?tab=person');
+
+    const checks = card(page, /^Standard checks · /);
+
+    // only the build check opens Build health; the others filter the PR list on this tab
+    await expect(checks.locator('[data-test="check-build-link"]')).toHaveCount(1);
+    await expect(checks.locator('[data-test="check-build-link"]')).toContainText('Build / pipeline passed');
+    await expect(checks.locator('[data-test="check-filter-link"]')).toHaveText(['Title follows the standard: list the PRs that failed it']);
+
+    await checks.locator('[data-test="check-build-link"]').click();
+
+    await expect(page).toHaveURL(/tab=build-health/);
+    await expect(page.locator('[data-test="person-filter"]')).toHaveText(`Person: ${viewed.name} ×`);
+    await expect(page.locator('[data-test="failed-pr-builds"]')).toBeInViewport();
+
+    const failed = page.getByRole('table', { name: 'Failed PR builds' });
+
+    await expect(failed.locator('tbody tr')).toHaveCount(2);
+    await expect(failed.locator('tbody tr').filter({ hasText: '!706' })).toHaveCount(1);
+    await expect(failed.locator('tbody tr').filter({ hasText: '!711' })).toHaveCount(1);
+
+    // the pill still clears it to everyone's
+    await page.locator('[data-test="person-filter"]').click();
+    await expect(failed.locator('tbody tr')).toHaveCount(11);
   });
 
   test('6.4 an Employee has the Person and Build health tabs, and a break opens the PR at its build', async ({ page }) => {

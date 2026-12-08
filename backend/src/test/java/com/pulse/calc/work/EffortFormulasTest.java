@@ -232,6 +232,9 @@ class EffortFormulasTest
 
         event(midSprint, "sprint_change", null, "S46", "2026-11-04T11:04:00+05:30", "Rahul Nair");
 
+        // work on it: a mid-sprint addition with 0 h is not offered
+        worklog(midSprint, dev, "2026-11-05", 3);
+
         String takeover = issue("PLAT-9002", "Collector restart storm", "Story", dev, "In Progress", null);
 
         // taken over while In Progress (change culture-data-coverage: a To Do reassignment is planning)
@@ -491,7 +494,8 @@ class EffortFormulasTest
 
     /**
      * Change culture-data-coverage: a mid-sprint addition counts once per issue and never inside a bulk edit (the same
-     * actor moving another issue's sprint within 60 seconds).
+     * actor moving another issue's sprint within 60 seconds). Effort data quality: one with no work on it (0 h) is not
+     * offered, one the person added themself is "Self-added", and an unlinked lowercase Jira name gets capitals.
      */
     @Test
     void midSprintAdditionsSkipBulkEditsAndCountOncePerIssue() throws Exception
@@ -519,15 +523,72 @@ class EffortFormulasTest
         event(twice, "sprint_change", null, key, day + "T12:00:00+05:30", "Actor MS4");
         event(twice, "sprint_change", null, key, day + "T15:00:00+05:30", "Actor MS4b");
 
+        // not counted: added alone, but nothing was ever worked on it
+        String idle = looseIssue("MS-5", me);
+        event(idle, "sprint_change", null, key, day + "T16:00:00+05:30", "Actor MS5");
+
+        // counted, Self-added: the person put it into the sprint themself
+        String own = looseIssue("MS-6", me);
+        await(owner.execute("""
+                INSERT INTO issue_events (issue_id, occurred_at, kind, field, to_value, actor_id, actor_name, summary)
+                VALUES ($1::uuid, $2, 'sprint_change', 'sprint_change', $3, $4::uuid, 'Own Name', 'sprint_change')""",
+                Tuple.of(own, OffsetDateTime.parse(day + "T17:00:00+05:30"), key, me)));
+
+        // counted, the lowercase display name of an unlinked Jira account with capitals
+        String lower = looseIssue("MS-7", me);
+        event(lower, "sprint_change", null, key, day + "T18:00:00+05:30", "actor seven");
+
+        for (String issue : List.of(alone, bulkA, bulkB, twice, own, lower))
+        {
+            worklog(issue, me, day, 1);
+        }
+
         calc.invalidate(EffortFormulas.EXTRA_ITEMS);
 
         JsonArray found = (JsonArray) await(calc.get(EffortFormulas.DETECTED,
                 new JsonObject().put("person", me).put("period", "m:2026-10")));
 
-        List<String> added = found.stream().map(JsonObject.class::cast).filter(i -> "midsprint".equals(i.getString("kind")))
-                .map(i -> i.getString("ref")).filter(r -> r.startsWith("MS-")).sorted().toList();
+        Map<String, String> added = new java.util.TreeMap<>();
 
-        assertEquals(List.of("MS-1", "MS-4"), added);
+        found.stream().map(JsonObject.class::cast).filter(i -> "midsprint".equals(i.getString("kind")))
+                .filter(i -> i.getString("ref").startsWith("MS-")).forEach(i -> added.put(i.getString("ref"), i.getString("requestedBy")));
+
+        assertEquals(List.of("MS-1", "MS-4", "MS-6", "MS-7"), List.copyOf(added.keySet()));
+        assertEquals("Self-added", added.get("MS-6"));
+        assertEquals("Actor Seven · teammate", added.get("MS-7"));
+    }
+
+    /**
+     * Effort data quality: a Took over item the person reassigned to themself is "Self-picked" (left out of Who gives
+     * unplanned work), one another person reassigned names them.
+     */
+    @Test
+    void aTakeoverThePersonReassignedToThemselfIsSelfPicked() throws Exception
+    {
+        String me = people.get("am");
+
+        String day = "2026-10-06";
+
+        String own = looseIssue("TO-1", me);
+        event(own, "transition", "To Do", "In Progress", day + "T09:00:00+05:30", "Kiran Rao");
+        await(owner.execute("""
+                INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_id, actor_name, summary)
+                VALUES ($1::uuid, $2, 'assignee_change', 'assignee_change', $3, $4, $4::uuid, 'Own Name', 'assignee_change')""",
+                Tuple.of(own, OffsetDateTime.parse(day + "T10:00:00+05:30"), people.get("kr"), me)));
+
+        String given = looseIssue("TO-2", me);
+        event(given, "transition", "To Do", "In Progress", day + "T09:00:00+05:30", "Kiran Rao");
+        event(given, "assignee_change", people.get("kr"), me, day + "T14:00:00+05:30", "Actor TO2");
+
+        calc.invalidate(EffortFormulas.EXTRA_ITEMS);
+
+        Map<String, String> took = new java.util.TreeMap<>();
+
+        ((JsonArray) await(calc.get(EffortFormulas.DETECTED, new JsonObject().put("person", me).put("period", "m:2026-10"))))
+                .stream().map(JsonObject.class::cast).filter(i -> "takeover".equals(i.getString("kind")))
+                .filter(i -> i.getString("ref").startsWith("TO-")).forEach(i -> took.put(i.getString("ref"), i.getString("requestedBy")));
+
+        assertEquals(Map.of("TO-1", "Self-picked", "TO-2", "Actor TO2 · teammate"), took);
     }
 
     /** An issue outside any sprint, assigned to {@code assignee}. */
@@ -586,6 +647,18 @@ class EffortFormulasTest
 
         assertEquals(3.0, fallback.getDouble(Effort.FALLBACK_REACTIVE), 1e-9);
         assertEquals(1.5, fallback.getDouble(Effort.FALLBACK_TAKEOVER), 1e-9, "from the takeover day on");
+
+        // what the unplanned hours are, for the screen: each counted issue with its reason, hours, type and title
+        JsonArray counted = fallback.getJsonArray("issues");
+
+        assertEquals(List.of("FB-1", "FB-4"), counted.stream().map(o -> ((JsonObject) o).getString("key")).sorted().toList());
+
+        JsonObject reactive = counted.stream().map(o -> (JsonObject) o).filter(o -> "FB-1".equals(o.getString("key"))).findFirst().orElseThrow();
+
+        assertEquals(Effort.FALLBACK_REACTIVE, reactive.getString("reason"));
+        assertEquals(3.0, reactive.getDouble("hours"), 1e-9);
+        assertEquals("Bug", reactive.getString("issueType"));
+        assertEquals("FB-1", reactive.getString("title"));
         assertEquals(4.5, month.getDouble("unplanned"), 1e-9);
         assertEquals(Math.max(0, month.getDouble("logged") - 4.5 - month.getDouble("untracked") - month.getDouble("reviews")
                 - month.getDouble("visitH")), month.getDouble("planned"), 1e-9, "the story and the hand-over are planned");

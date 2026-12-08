@@ -394,8 +394,8 @@ public final class WorkIntervals
      * ({@link Workload#unestimatedDailyHours}, {@link Workload#sameDayHours}), so an open window never reads as a
      * whole working day of effort on one ticket:
      * <ul>
-     *   <li>an interval that starts and ends on the same day: its duration rounded to the half hour when 0.5 h to
-     *       6 h, else {@value Workload#SAME_DAY_DEFAULT_HOURS}, on that day once it has started (a working day of the
+     *   <li>an interval that starts and ends on the same day: its duration rounded to the half hour, at most
+     *       {@value Workload#SAME_DAY_MAX_HOURS} (under half an hour {@value Workload#SAME_DAY_DEFAULT_HOURS}), on that day once it has started (a working day of the
      *       person, from {@code from} to {@code to}, never after today);</li>
      *   <li>any other interval (over several days, or still open): the time it covers each day as {@link #hours}
      *       splits it, at most the issue type's daily hours (2 h for a Sub-task or Bug, else 3 h).</li>

@@ -84,7 +84,9 @@ public final class EffortFormulas implements FormulaModule
             SELECT x.id, x.detection_key AS "detectionKey", x.kind, x.ref, x.title, x.requested_by AS "requestedBy",
                    x.detection_note AS "detectionNote", x.evidence_source AS "evidenceSource", x.occurred_on AS "occurredOn",
                    x.hours, x.is_done AS "isDone", x.values_credited AS "valuesCredited", x.state,
-                   x.decided_at AS "decidedAt", x.version, x.person_id AS "personId"
+                   x.decided_at AS "decidedAt", x.version, x.person_id AS "personId",
+                   (SELECT i.html_url FROM issues i WHERE i.key = x.ref AND i.html_url IS NOT NULL
+                    ORDER BY i.updated_at DESC LIMIT 1) AS "url"
             FROM extra_items x
             """;
 
@@ -388,7 +390,8 @@ public final class EffortFormulas implements FormulaModule
                     SELECT DISTINCT ON (i.id)
                            i.key, i.summary, i.status, s.key AS "sprintKey", s.number, s.starts_on AS "sprintStart",
                            e.occurred_at AS "at",
-                           e.actor_name AS "actorName",
+                           coalesce((SELECT a.name FROM people a WHERE a.id = e.actor_id), e.actor_name) AS "actorName",
+                           e.actor_id::text AS "actorId",
                            coalesce((SELECT sum(w.hours) FROM worklogs_with_person w WHERE w.issue_id = i.id AND w.person_id = $1), 0) AS hours,
                            i.id::text AS "issueId", EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = i.id) AS tracked
                     FROM issue_events_with_actor e JOIN issues_with_assignee i ON i.id = e.issue_id
@@ -408,7 +411,9 @@ public final class EffortFormulas implements FormulaModule
             // never back to someone who held the issue before, never inside a bulk-edit burst, and once per issue
             Future<JsonArray> takeovers = WorkSql.rows(ctx, """
                     SELECT DISTINCT ON (i.id)
-                           i.key, i.summary, i.status, e.occurred_at AS "at", e.actor_name AS "actorName",
+                           i.key, i.summary, i.status, e.occurred_at AS "at",
+                           coalesce((SELECT a.name FROM people a WHERE a.id = e.actor_id), e.actor_name) AS "actorName",
+                           e.actor_id::text AS "actorId",
                            coalesce((SELECT name FROM people WHERE id::text = e.from_person), e.from_value) AS "fromName",
                            coalesce((SELECT sum(w.hours) FROM worklogs_with_person w WHERE w.issue_id = i.id AND w.person_id = $1), 0) AS hours,
                            i.id::text AS "issueId", EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = i.id) AS tracked
@@ -497,22 +502,36 @@ public final class EffortFormulas implements FormulaModule
 
                         for (JsonObject r : list(midSprint.result()))
                         {
+                            // no work logged or tracked on it: nothing absorbed, so no extra-mile candidate
+                            if (number(r, "hours") <= 0)
+                            {
+                                continue;
+                            }
+
+                            // the person put it in the sprint themself: not work given by anyone
+                            String by = person.toString().equals(r.getString("actorId")) ? Effort.SELF_ADDED
+                                    : requester(r.getString("actorName"), manager);
+
                             String sprint = calendar.result().sprintName(r.getString("sprintKey"));
 
                             found.add(Effort.midSprint(r, sprint == null ? "Sprint " + r.getInteger("number") : sprint,
                                     LocalDate.parse(r.getString("sprintStart")),
-                                    instant(r.getString("at")), requester(r.getString("actorName"), manager), number(r, "hours")));
+                                    instant(r.getString("at")), by, number(r, "hours")));
                         }
 
                         for (JsonObject r : list(takeovers.result()))
                         {
-                            found.add(Effort.takeover(r, r.getString("fromName"), name, instant(r.getString("at")),
-                                    requester(r.getString("actorName"), manager), number(r, "hours")));
+                            // the person reassigned it to themself: picked up, not given by anyone
+                            String by = person.toString().equals(r.getString("actorId")) ? Effort.SELF_PICKED
+                                    : requester(r.getString("actorName"), manager);
+
+                            found.add(Effort.takeover(r, r.getString("fromName"), name, instant(r.getString("at")), by,
+                                    number(r, "hours")));
                         }
 
                         for (JsonObject r : list(help.result()))
                         {
-                            found.add(Effort.help(r, first(name), first(r.getString("assignee")), (int) number(r, "commits"),
+                            found.add(Effort.help(r, first(name), r.getString("assignee"), (int) number(r, "commits"),
                                     LocalDate.parse(r.getString("day")), number(r, "hours")));
                         }
 
@@ -598,7 +617,7 @@ public final class EffortFormulas implements FormulaModule
                     WHERE iv.person_id = $1 AND iv.starts_at IS NOT NULL
                       AND iv.starts_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
                       AND (iv.ends_at IS NULL OR iv.ends_at > ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')))
-                SELECT i.id::text AS "issueId", i.key, i.issue_type AS "issueType",
+                SELECT i.id::text AS "issueId", i.key, i.issue_type AS "issueType", i.summary AS title, i.html_url AS url,
                        (SELECT min((c.occurred_at AT TIME ZONE 'Asia/Kolkata')::date) FROM issue_events c
                         WHERE c.issue_id = i.id AND c.kind = 'created') AS "createdOn",
                        (SELECT min((a.occurred_at AT TIME ZONE 'Asia/Kolkata')::date) FROM issue_events_with_actor a
@@ -653,16 +672,19 @@ public final class EffortFormulas implements FormulaModule
     // ------------------------------------------------------------------ helpers
 
     /**
-     * Who gave the work: the changelog author, marked as the person's manager or a teammate.
+     * Who gave the work: the changelog author (already the linked person's name where the Jira account maps to one,
+     * see the detection queries), marked as the person's manager or a teammate.
      */
-    private static String requester(String actor, String manager)
+    static String requester(String actor, String manager)
     {
         if (actor == null || actor.isBlank())
         {
             return "Self-initiated";
         }
 
-        return actor + " · " + (actor.equals(manager) ? "manager" : "teammate");
+        String name = Effort.displayName(actor);
+
+        return name + " · " + (name.equals(manager) ? "manager" : "teammate");
     }
 
     private static String first(String name)

@@ -600,20 +600,13 @@ final class BuildService
         return messages.isEmpty() ? null : new JsonObject().put("message", messages.get(0)[0]).put("from", messages.get(0)[1]);
     }
 
-    /** The author or their direct manager. */
+    /**
+     * The author only: their direct manager decides the dispute, and Keeps or Removes the build without one, so a
+     * dispute raised by the manager would land back on the manager.
+     */
     private Future<Boolean> mayDispute(JsonObject user, String author)
     {
-        if (author == null)
-        {
-            return Future.succeededFuture(false);
-        }
-
-        if (author.equals(user.getString("personId")))
-        {
-            return Future.succeededFuture(true);
-        }
-
-        return new BuildRepository(ctx.sql()).directManager(UUID.fromString(user.getString("id")), author);
+        return Future.succeededFuture(author != null && author.equals(user.getString("personId")));
     }
 
     /** The author's direct manager or an all.view holder (one's own PR is refused before this). */

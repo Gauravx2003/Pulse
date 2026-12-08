@@ -45,6 +45,12 @@ public final class Effort
 
     public static final String VISIT = "visit";
 
+    /** Given by of an Added mid-sprint item the person put into the sprint themself. */
+    public static final String SELF_ADDED = "Self-added";
+
+    /** Given by of a Took over item the person reassigned to themself. */
+    public static final String SELF_PICKED = "Self-picked";
+
     /**
      * Reviews for others earn their points per this many reviews.
      */
@@ -375,9 +381,10 @@ public final class Effort
      *       ({@code takenOverOn}), the hours from that day on.</li>
      * </ol>
      *
-     * @param issues {@code [{issueId, key, issueType, createdOn, takenOverOn}]}, dates or null
+     * @param issues {@code [{issueId, key, issueType, title, url, createdOn, takenOverOn}]}, dates, title and url or null
      * @param hours  issue id to the person's hours on it per day ({@code {"2026-11-04": 3.5}}) in the period
-     * @return {@code {hours, takeover, reactive, issues: [{key, reason, hours}]}}
+     * @return {@code {hours, takeover, reactive, issues: [{key, reason, hours, issueType, title, url}]}}, so the
+     *         screen can list what the unplanned hours are
      */
     public static JsonObject fallbackUnplanned(List<JsonObject> issues, Map<String, JsonObject> hours, LocalDate from,
                                                LocalDate to)
@@ -439,7 +446,9 @@ public final class Effort
 
                 byReason.merge(reason, issueHours, Double::sum);
 
-                counted.add(new JsonObject().put("key", issue.getString("key")).put("reason", reason).put("hours", issueHours));
+                counted.add(new JsonObject().put("key", issue.getString("key")).put("reason", reason).put("hours", issueHours)
+                        .put("issueType", issue.getString("issueType")).put("title", issue.getString("title"))
+                        .put("url", issue.getString("url")));
             }
         }
 
@@ -559,7 +568,10 @@ public final class Effort
 
     /**
      * "Who gives unplanned work": requesters of every item except untracked work and reviews, with
-     * their item count and hours, most hours first.
+     * their item count and hours, most hours first. Only work another person gave counts: an item the person added
+     * to the sprint themself ({@value #SELF_ADDED}) or took over themself ({@value #SELF_PICKED}) is left out. One person is one row: names are matched
+     * ignoring case, and a first name alone ("Asha · teammate", from older detections) joins the one full name
+     * that starts with it; the row shows the full name.
      */
     public static JsonArray requesters(List<JsonObject> items)
     {
@@ -569,16 +581,41 @@ public final class Effort
         {
             String kind = item.getString("kind");
 
-            if (UNTRACKED.equals(kind) || REVIEWS.equals(kind))
+            String requestedBy = item.getString("requestedBy");
+
+            if (UNTRACKED.equals(kind) || REVIEWS.equals(kind) || selfGiven(requestedBy))
             {
                 continue;
             }
 
-            JsonObject row = by.computeIfAbsent(item.getString("requestedBy"),
-                    k -> new JsonObject().put("by", k).put("items", 0).put("hours", 0.0));
+            JsonObject row = by.computeIfAbsent(requesterName(requestedBy).toLowerCase(java.util.Locale.ROOT),
+                    k -> new JsonObject().put("by", displayName(requesterName(requestedBy))
+                            + requestedBy.substring(requestedBy.indexOf(" · ") < 0 ? requestedBy.length() : requestedBy.indexOf(" · ")))
+                            .put("items", 0).put("hours", 0.0));
 
             row.put("items", row.getInteger("items") + 1)
                     .put("hours", row.getDouble("hours") + Workload.orZero(Workload.number(item, "hours")));
+        }
+
+        // a first name alone joins the single full name that starts with it
+        for (String key : new ArrayList<>(by.keySet()))
+        {
+            if (key.contains(" "))
+            {
+                continue;
+            }
+
+            List<String> full = by.keySet().stream().filter(k -> k.startsWith(key + " ")).toList();
+
+            if (full.size() == 1)
+            {
+                JsonObject from = by.remove(key);
+
+                JsonObject into = by.get(full.get(0));
+
+                into.put("items", into.getInteger("items") + from.getInteger("items"))
+                        .put("hours", into.getDouble("hours") + from.getDouble("hours"));
+            }
         }
 
         List<JsonObject> rows = new ArrayList<>(by.values());
@@ -586,6 +623,48 @@ public final class Effort
         rows.sort(Comparator.comparingDouble((JsonObject r) -> r.getDouble("hours")).reversed());
 
         return new JsonArray(new ArrayList<>(rows));
+    }
+
+    /** Whether nobody else gave the work: {@value #SELF_ADDED}, {@value #SELF_PICKED}, or no requester at all. */
+    public static boolean selfGiven(String requestedBy)
+    {
+        return requestedBy == null || requestedBy.isBlank() || SELF_ADDED.equals(requestedBy) || SELF_PICKED.equals(requestedBy);
+    }
+
+    /** The name part of a requester ("Asha Verma" of "Asha Verma · teammate"). */
+    static String requesterName(String requestedBy)
+    {
+        int dot = requestedBy.indexOf(" · ");
+
+        return (dot < 0 ? requestedBy : requestedBy.substring(0, dot)).strip();
+    }
+
+    /**
+     * A Jira actor's name as shown: an all-lowercase name of an account not linked to a person ("ravi joshi")
+     * gets capitals ("Ravi Joshi"); any other name is kept as written.
+     */
+    public static String displayName(String name)
+    {
+        String n = name.strip().replaceAll("\\s+", " ");
+
+        if (!n.equals(n.toLowerCase(java.util.Locale.ROOT)))
+        {
+            return n;
+        }
+
+        StringBuilder out = new StringBuilder();
+
+        for (String part : n.split(" "))
+        {
+            if (!out.isEmpty())
+            {
+                out.append(' ');
+            }
+
+            out.append(part.isEmpty() ? part : Character.toUpperCase(part.charAt(0)) + part.substring(1));
+        }
+
+        return out.toString();
     }
 
     /**
@@ -627,13 +706,14 @@ public final class Effort
     }
 
     /**
-     * Helped on another's issue: commits by this person on an issue assigned to someone else.
+     * Helped on another's issue: commits by this person on an issue assigned to someone else. Given by carries the
+     * assignee's full name, so the requester ranking shows one row per person; the note keeps the first name.
      */
     public static JsonObject help(JsonObject issue, String helper, String assignee, int commits, LocalDate day, double hours)
     {
         return item(HELP, issue.getString("key"), issue.getString("summary"), assignee + " · teammate",
                 "GitHub: " + commits + " commit" + (commits == 1 ? "" : "s") + " by " + helper + " on branch "
-                        + issue.getString("key") + " (assignee " + assignee + ")",
+                        + issue.getString("key") + " (assignee " + assignee.strip().split("\\s+")[0] + ")",
                 "GitHub", day, hours, true);
     }
 

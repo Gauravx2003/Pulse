@@ -87,7 +87,9 @@ final class MentoringService
                 boolean blocker = body.getBoolean("blocker", false);
 
                 // TODO(21.2): a blocker also adds a High Do-today item for 5 days (action provider).
-                return answered.compose(v -> repo.insertSession(id, body, UUID.fromString(user.getString("id"))))
+                // the session answers every open request of the trainee, so none stays in Pending for you
+                return answered.compose(v -> repo.handleOpenRequests(id, today))
+                        .compose(n -> repo.insertSession(id, body, UUID.fromString(user.getString("id"))))
                         .compose(row -> AuditService.record(tx, AuditService.entry(user, SESSION_LOGGED, "training_assignment", id.toString(),
                                 new JsonObject().put("blocker", blocker))))
                         .compose(v -> assignments.notifyUser(tx, a.getString("personUserId"), uid -> NotificationTriggers.mentorSessionLogged(uid,

@@ -85,6 +85,39 @@ public final class TrainingLifecycle
         return COMPLETED.equals(stage) || NOT_COMPLETED.equals(stage);
     }
 
+    /**
+     * True while a training rating rests only on check-ins and reviews, with neither the assessment nor a
+     * checkpoint review scored (calc reads a missing part as {"notApplicable": true}): the screens then show no score ("awaiting checkpoint/assessment"), so one
+     * verified check-in does not read as 5.0 / 5. The calc rating itself is unchanged.
+     */
+    public static boolean awaitingEvidence(JsonObject rating)
+    {
+        if (rating == null)
+        {
+            return true;
+        }
+
+        for (Object o : rating.getJsonArray("parts", new JsonArray()))
+        {
+            JsonObject part = (JsonObject) o;
+
+            if (("Assessment".equals(part.getString("part")) || "Checkpoint reviews".equals(part.getString("part"))) && part.getValue("value") instanceof Number)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** The feedback items of an assignment its trainee has not acknowledged yet. */
+    public static long unacknowledged(JsonObject assignment, JsonArray checkIns)
+    {
+        JsonObject acks = assignment.getValue("acknowledgements") instanceof JsonObject o ? o : new JsonObject();
+
+        return feedbackKeys(assignment, checkIns).stream().filter(k -> !acks.containsKey((String) k)).count();
+    }
+
     /** A plan version's average hours per week (all module hours over its weeks). */
     public static double weeklyHours(JsonObject plan)
     {

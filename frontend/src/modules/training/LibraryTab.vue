@@ -30,7 +30,7 @@
     <FormModal
       :open="planOpen"
       :title="editing ? `Edit plan · ${editing.name}` : 'New training plan'"
-      intro="Modules: one per line as week | type | hours | title | link (type: Course, Reading, Hands-on task, Shadowing, Meeting or Assessment)."
+      size="lg"
       :fields="planFields"
       :initial="planInitial"
       :submit-label="editing ? 'Save as new version' : 'Create plan'"
@@ -55,6 +55,7 @@
 // library; assignments keep running).
 import { ref } from 'vue';
 import { api } from '@/api/client.js';
+import { CULTURE_VALUES } from '@/kit/index.js';
 import { PlAlert, PlCard, PlConfirm, PlLoading, PlTable, showToast } from '@/ui/index.js';
 import FormModal from './FormModal.vue';
 import { rating } from './presentation.js';
@@ -94,12 +95,12 @@ const planFields = [
   { key: 'audience', label: 'Audience', maxlength: 120 },
   { key: 'weeks', label: 'Weeks', type: 'number', required: true },
   { key: 'description', label: 'Description', type: 'textarea', maxlength: 1000 },
-  { key: 'values', label: 'Culture values it builds (comma separated)', maxlength: 400 },
-  { key: 'checkpoints', label: 'Checkpoint days (comma separated)', maxlength: 40 },
+  { key: 'values', label: 'Culture values it builds', type: 'checks', options: CULTURE_VALUES },
+  { key: 'checkpoints', label: 'Checkpoint days', type: 'days', weeksFrom: 'weeks' },
   { key: 'cadence', label: 'Check-in cadence', type: 'select', options: ['Daily', 'Weekly', 'Monthly'].map((c) => ({ value: c, label: c })) },
   { key: 'assessmentType', label: 'Assessment type', maxlength: 60 },
   { key: 'passMark', label: 'Pass mark %', type: 'number' },
-  { key: 'modules', label: 'Modules', type: 'textarea', maxlength: 8000 },
+  { key: 'modules', label: 'Modules', type: 'modules', weeksFrom: 'weeks' },
 ];
 
 function hours(plan) {
@@ -111,32 +112,28 @@ function openPlan(plan) {
   planInitial.value = plan
     ? {
         ...plan,
-        values: (plan.values ?? []).join(', '),
-        checkpoints: (plan.checkpoints ?? []).join(', '),
-        modules: (plan.modules ?? []).map((m) => [m.week, m.type, m.hours, m.title, m.link ?? ''].join(' | ')).join('\n'),
       }
     : { weeks: '4', cadence: 'Weekly', passMark: '70', assessmentType: 'Practical task' };
   planOpen.value = true;
 }
 
-function list(text) {
-  return (text ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
+// The editor's rows as the API takes them: an untouched blank row is dropped, a row without a title is an
+// error under the Modules field. A row keeps its module id, so reordering keeps the trainees' progress.
+function modules(rows) {
+  const filled = (rows ?? []).filter((r) => r.title.trim() || r.link.trim() || r.hours !== '');
 
-function modules(text, keep) {
-  return (text ?? '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((line, i) => {
-      const [week, type, hrs, title, link] = line.split('|').map((s) => s.trim());
-      const id = keep?.[i]?.id;
+  if (filled.some((r) => !r.title.trim())) {
+    throw Object.assign(new Error('Every module needs a title.'), { field: 'modules' });
+  }
 
-      return { ...(id ? { id } : {}), week: Number(week), type, hours: Number(hrs), title, link: link ?? '' };
-    });
+  return filled.map((r) => ({
+    ...(r.id ? { id: r.id } : {}),
+    week: Number(r.week),
+    type: r.type,
+    hours: Number(r.hours) || 0,
+    title: r.title.trim(),
+    link: r.link.trim(),
+  }));
 }
 
 async function savePlan(v) {
@@ -145,12 +142,12 @@ async function savePlan(v) {
     audience: v.audience ?? '',
     weeks: v.weeks,
     description: v.description ?? '',
-    values: list(v.values),
-    checkpoints: list(v.checkpoints),
+    values: v.values,
+    checkpoints: v.checkpoints.map(String), // the API takes checkpoint days as text
     cadence: v.cadence,
     assessmentType: v.assessmentType,
     passMark: v.passMark,
-    modules: modules(v.modules, editing.value?.modules),
+    modules: modules(v.modules),
   };
 
   if (editing.value) {

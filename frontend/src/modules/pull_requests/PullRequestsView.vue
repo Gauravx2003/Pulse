@@ -11,7 +11,7 @@
 // Person tabs show one line per such repo, and while every repo is off the comment classes, mix and rubber-stamps are
 // hidden. Task 6.4: the Build health tab (BuildHealthTab), for everyone who opens this page. Task 6.5: `?pr=<id>`
 // (with `section=build`) opens the PR detail, at its build section, as the Action center's dispute item does.
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
@@ -41,8 +41,11 @@ const TEAM_COLUMNS = [
   { key: 'stamps', label: 'Rubber-stamp', num: true },
 ];
 
+/** A period table's Period column sorts by the server's order of the periods, not by the label's text. */
+const PERIOD_COLUMN = { key: 'short', label: 'Period', sortBy: 'order' };
+
 const TEAM_HISTORY = [
-  { key: 'short', label: 'Period' },
+  PERIOD_COLUMN,
   { key: 'prs', label: 'PRs', num: true },
   { key: 'merged', label: 'Merged', num: true },
   { key: 'comp', label: 'PR standard', num: true },
@@ -51,7 +54,7 @@ const TEAM_HISTORY = [
 ];
 
 const PERSON_HISTORY = [
-  { key: 'short', label: 'Period' },
+  PERIOD_COLUMN,
   { key: 'prs', label: 'PRs', num: true },
   { key: 'merged', label: 'Merged', num: true },
   { key: 'comp', label: 'PR standard', num: true },
@@ -62,16 +65,18 @@ const PERSON_HISTORY = [
 
 const PR_COLUMNS = [
   { key: 'pr', label: 'PR' },
+  { key: 'repo', label: 'Repo' },
   { key: 'title', label: 'Title' },
-  { key: 'created', label: 'Created' },
-  { key: 'lines', label: 'Size', num: true },
+  { key: 'created', label: 'Created', sortBy: 'createdAt' },
+  { key: 'lines', label: 'Size', num: true, sortBy: 'size' },
   { key: 'approvals', label: 'Approvals', num: true },
   { key: 'status', label: 'Status' },
-  { key: 'checks', label: 'Standard checks' },
+  { key: 'checks', label: 'Standard checks', num: true, sortBy: 'passed' },
 ];
 
 const REVIEW_COLUMNS = [
   { key: 'pr', label: 'PR' },
+  { key: 'repo', label: 'Repo' },
   { key: 'title', label: 'Title' },
   { key: 'vote', label: 'Vote' },
   { key: 'comments', label: 'Comments', num: true },
@@ -135,6 +140,22 @@ const error = ref('');
 const detailId = ref(null);
 const detailSection = ref(null);
 
+/** The person Build health opens on (the Person tab's Build / pipeline check), cleared once applied. */
+const buildFocus = ref(null);
+
+/** "Prit's" for the Build / pipeline link, "their" without a name. */
+const personFirst = computed(() => {
+  const first = person.value?.person?.name?.split(' ')[0];
+
+  return first ? `${first}'s` : 'their';
+});
+
+/** The Build / pipeline check of the Person tab: Build health, on this person's failed PR builds of the period. */
+function openBuilds() {
+  buildFocus.value = { id: personId.value, name: person.value?.person?.name ?? null };
+  tab.value = BUILD_HEALTH;
+}
+
 /** Bumped when a build decision changes, so the Build health tab reads its figures again. */
 const buildRevision = ref(0);
 
@@ -147,14 +168,19 @@ const standardOpen = ref(false);
 /** The Person tab's release filter: a pill of the period ('' lists every PR). */
 const release = ref('');
 
-/** The period's PR count of the person, kept while the list is filtered by release. */
-const periodPrCount = ref(0);
+/**
+ * The person's PRs the figures are over: the server's own count (`stats.mine`), which leaves out drafts and Abandoned
+ * PRs as the Team tab's PRs column does. The PR list still shows those, and the release filter does not change it.
+ */
+const periodPrCount = computed(() => (val(person.value?.stats)?.mine ?? []).length);
 
 let request = 0;
 
 // another person or period has other pills, so the filter starts over
 watch([personId, periodKey], () => {
   release.value = '';
+  prQuery.value = '';
+  checkFilter.value = '';
 });
 
 watch([tab, personId, periodKey, release], load, { immediate: true });
@@ -179,10 +205,6 @@ async function load() {
         team.value = body;
       } else {
         person.value = body;
-
-        if (!val(body.release)) {
-          periodPrCount.value = (val(body.view)?.prs ?? []).length;
-        }
       }
     }
   } catch (e) {
@@ -244,7 +266,8 @@ const teamRows = computed(() =>
 );
 
 const teamHistory = computed(() =>
-  (team.value?.history ?? []).map((h) => ({
+  (team.value?.history ?? []).map((h, i) => ({
+    order: i,
     period: h.period,
     short: h.short,
     prs: num(h.prs, 0),
@@ -281,6 +304,8 @@ const belowRows = computed(() =>
     release: d.pr.release,
     targetBranch: d.pr.targetBranch,
     created: formatDate(val(d.pr.openedAt)),
+    createdAt: timestamp(d.pr.openedAt),
+    passed: passedChecks(d.checks, d.pr.isDraft),
     approvals: approvals(d),
     status: d.pr.status,
     checks: d.checks,
@@ -288,6 +313,45 @@ const belowRows = computed(() =>
 );
 
 // ------------------------------------------------------------------ detail
+
+/** A PR row's sort key for its Created column: the opening time in ms, or null. */
+function timestamp(value) {
+  const ms = Date.parse(val(value) ?? '');
+
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** A PR row's sort key for its checks: how many it passes; none for a draft, which is not scored. */
+function passedChecks(checks, draft) {
+  return draft || !Array.isArray(checks) ? null : checks.filter((c) => c.state === 'pass').length;
+}
+
+/** The PR searches of the Team and Person tabs: a PR matches on its number, repo, title, release or target branch. */
+const belowQuery = ref('');
+const prQuery = ref('');
+
+/**
+ * The Person tab's check filter: a standard check's key ('' for none) and whether its PRs that failed or passed it are
+ * listed. A draft is never scored, so it is left out while a check is chosen; a pending or N/A check is neither.
+ */
+const checkFilter = ref('');
+const checkResult = ref('fail');
+
+function checkMatches(row) {
+  if (!checkFilter.value) {
+    return true;
+  }
+
+  return !row.draft && (row.checks ?? []).some((c) => c.k === checkFilter.value && c.state === checkResult.value);
+}
+
+function matches(row, query) {
+  const q = query.trim().toLowerCase().replace(/^[#!]/, '');
+
+  return !q || [row.pr, row.repo, row.title, row.release, row.targetBranch].some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
+}
+
+const belowShown = computed(() => belowRows.value.filter((row) => matches(row, belowQuery.value)));
 
 /** Opens a PR's detail; `section: 'build'` scrolls to its build section. */
 function openDetail(id, section = null) {
@@ -346,9 +410,11 @@ function source(p) {
   return {
     pr: p.number,
     tool: p.tool,
+    repo: val(p.repo) ?? '—',
     url: val(p.url),
     draft: Boolean(p.isDraft),
     lines: size.text,
+    size: Number(p.sizeApproximate ? p.filesChanged : p.linesChanged) || 0,
     approximate: size.approximate,
   };
 }
@@ -362,6 +428,8 @@ function prRow(p) {
     targetBranch: p.targetBranch,
     suggested: val(p.suggestedTitle),
     created: formatDate(val(p.openedAt)),
+    createdAt: timestamp(p.openedAt),
+    passed: passedChecks(p.checks, p.isDraft),
     approvals: num(p.approvals, 0),
     status: p.status,
     checks: p.checks,
@@ -369,15 +437,58 @@ function prRow(p) {
 }
 
 const prGroups = computed(() => {
-  if (all.value && person.value?.groups) {
-    return person.value.groups.map((g) => ({ label: g.month, rows: g.prs.map(prRow) }));
+  const groups =
+    all.value && person.value?.groups
+      ? person.value.groups.map((g) => ({ label: g.month, rows: g.prs.map(prRow) }))
+      : [{ label: '', rows: (view.value.prs ?? []).map(prRow) }];
+
+  if (!prQuery.value.trim() && !checkFilter.value) {
+    return groups;
   }
 
-  return [{ label: '', rows: (view.value.prs ?? []).map(prRow) }];
+  return groups
+    .map((g) => ({ ...g, rows: g.rows.filter((row) => matches(row, prQuery.value) && checkMatches(row)) }))
+    .filter((g) => g.rows.length);
 });
 
+/** The checks the filter offers: those of the Standard checks card, in its order. */
+const checkOptions = computed(() => (view.value.checkShare ?? []).map((c) => ({ key: c.k, label: c.l })));
+
+/** "No pull requests failed “Linked work item” and match “abc”." when the filters leave nothing. */
+const prFilterEmpty = computed(() => {
+  const parts = [];
+
+  if (checkFilter.value) {
+    const label = checkOptions.value.find((c) => c.key === checkFilter.value)?.label ?? checkFilter.value;
+
+    parts.push(`${checkResult.value === 'fail' ? 'failed' : 'passed'} “${label}”`);
+  }
+
+  if (prQuery.value.trim()) {
+    parts.push(`match “${prQuery.value.trim()}”`);
+  }
+
+  return `No pull requests ${parts.join(' and ')}.`;
+});
+
+/** The Pull requests card, scrolled to when a check of the Standard checks card is clicked. */
+const prsCard = ref(null);
+
+/** A click on a check of the Standard checks card: list the PRs that failed it, and scroll to them. */
+async function showCheck(key) {
+  checkFilter.value = key;
+  checkResult.value = 'fail';
+  await nextTick();
+
+  const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  (prsCard.value?.$el ?? prsCard.value)?.scrollIntoView?.({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+}
+
+
 const personHistory = computed(() =>
-  (person.value?.history ?? []).map((h) => ({
+  (person.value?.history ?? []).map((h, i) => ({
+    order: i,
     period: h.period,
     short: h.short,
     prs: num(h.prs, 0),
@@ -390,7 +501,7 @@ const personHistory = computed(() =>
 );
 
 const reviewRows = computed(() =>
-  (view.value.reviews ?? []).map((r) => ({ id: r.id, pr: `${r.number} · ${r.tool}`, title: r.title, vote: r.vote ?? '—', comments: num(r.comments, 0) })),
+  (view.value.reviews ?? []).map((r) => ({ id: r.id, pr: `${r.number} · ${r.tool}`, repo: val(r.repo) ?? '—', title: r.title, vote: r.vote ?? '—', comments: num(r.comments, 0) })),
 );
 
 const prCount = computed(() => (view.value.prs ?? []).length);
@@ -442,12 +553,12 @@ const stampShort = computed(() => notEnoughText(stats.value.stampSample));
         </template>
       </PlKpiRow>
 
-      <PlCard :title="`People · ${periodLabel}`" subtitle="Signals for 1:1s, not a ranking · click a person to open them">
-        <PlTable :columns="teamColumns" :rows="teamRows" row-key="id" label="People and their pull requests" clickable empty-text="No pull requests in this period." @row-click="openPerson" />
+      <PlCard :title="`People · ${periodLabel}`" subtitle="Signals for 1:1s, not a ranking · click a column to sort, a person to open them">
+        <PlTable :columns="teamColumns" :rows="teamRows" row-key="id" label="People and their pull requests" sortable clickable empty-text="No pull requests in this period." @row-click="openPerson" />
       </PlCard>
 
       <PlCard :title="historyTitle">
-        <PlTable :columns="TEAM_HISTORY" :rows="teamHistory" row-key="period" label="Team pull requests by period" empty-text="No periods yet." />
+        <PlTable :columns="TEAM_HISTORY" :rows="teamHistory" row-key="period" label="Team pull requests by period" sortable empty-text="No periods yet." />
       </PlCard>
 
       <div class="pl-grid two">
@@ -484,8 +595,20 @@ const stampShort = computed(() => notEnoughText(stats.value.stampSample));
         </PlCard>
       </div>
 
-      <PlCard title="Merged without meeting the standard" subtitle="Lowest first · click a PR for its checks" :empty="!belowRows.length" empty-text="Every merged PR met the standard.">
-        <PlTable :columns="PR_COLUMNS" :rows="belowRows" row-key="id" label="PRs merged below the standard" clickable @row-click="openDetail($event.id)">
+      <PlCard title="Merged without meeting the standard" subtitle="Lowest first · click a column to sort, a PR for its checks" :empty="!belowRows.length" empty-text="Every merged PR met the standard.">
+        <template #actions>
+          <input v-model="belowQuery" class="pl-input is-sm search" type="search" placeholder="Search PR, repo, title or release" aria-label="Search PRs merged below the standard" data-test="below-search" />
+        </template>
+        <PlTable
+          :columns="PR_COLUMNS"
+          :rows="belowShown"
+          row-key="id"
+          label="PRs merged below the standard"
+          sortable
+          clickable
+          :empty-text="`No PRs match “${belowQuery.trim()}”.`"
+          @row-click="openDetail($event.id)"
+        >
           <template #cell-title="{ row }">
             <div>{{ row.title }} <ReleasePill :pr="row" /></div>
           </template>
@@ -524,10 +647,29 @@ const stampShort = computed(() => notEnoughText(stats.value.stampSample));
       </PlKpiRow>
 
       <div class="pl-grid two">
-        <PlCard :title="`Standard checks · ${periodLabel}`" subtitle="Share of their PRs passing each check · in-review checks are left out" :empty="!(view.checkShare ?? []).length" empty-text="No PRs in this period.">
+        <PlCard :title="`Standard checks · ${periodLabel}`" subtitle="Share of their PRs passing each check · in-review checks are left out · click a check to list the PRs that failed it" :empty="!(view.checkShare ?? []).length" empty-text="No PRs in this period.">
           <ul class="bars">
             <li v-for="c in view.checkShare ?? []" :key="c.k">
-              <span>{{ c.l }}</span>
+              <button
+                v-if="c.k === 'build'"
+                type="button"
+                class="check-link"
+                data-test="check-build-link"
+                :title="`See ${personFirst} PR builds in Build health`"
+                @click="openBuilds"
+              >
+                {{ c.l }} <span aria-hidden="true">→</span><span class="pl-sr-only">: see {{ personFirst }} failed PR builds in Build health</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="check-link"
+                data-test="check-filter-link"
+                :title="`List the PRs that failed “${c.l}”`"
+                @click="showCheck(c.k)"
+              >
+                {{ c.l }}<span class="pl-sr-only">: list the PRs that failed it</span>
+              </button>
               <span class="pl-meter" aria-hidden="true"><span class="pl-meter-fill" :style="{ width: `${val(c.pct) ?? 0}%` }" /></span>
               <span class="pl-mono">{{ pct(c.pct) }}</span>
             </li>
@@ -564,24 +706,37 @@ const stampShort = computed(() => notEnoughText(stats.value.stampSample));
       </div>
 
       <PlCard v-if="!all" :title="historyTitle">
-        <PlTable :columns="PERSON_HISTORY" :rows="personHistory" row-key="period" label="Pull requests by period" empty-text="No periods yet." />
+        <PlTable :columns="PERSON_HISTORY" :rows="personHistory" row-key="period" label="Pull requests by period" sortable empty-text="No periods yet." />
       </PlCard>
 
       <PlCard
+        ref="prsCard"
+        class="prs-card"
+        data-test="person-prs"
         :title="`Pull requests · ${periodLabel}`"
-        subtitle="Click a PR for its checks, reviewers and comments"
+        subtitle="Click a column to sort, a PR for its checks, reviewers and comments"
         :empty="!prCount"
         :empty-text="release ? `No pull requests for ${release} in this period.` : 'No pull requests in this period.'"
       >
-        <template v-if="releaseOptions.length || release" #actions>
-          <select v-model="release" class="pl-input is-sm" aria-label="Release" data-test="release-filter">
+        <template #actions>
+          <input v-model="prQuery" class="pl-input is-sm search" type="search" placeholder="Search PR, repo, title or release" aria-label="Search pull requests" data-test="pr-search" />
+          <select v-if="releaseOptions.length || release" v-model="release" class="pl-input is-sm" aria-label="Release" data-test="release-filter">
             <option value="">All releases</option>
             <option v-for="r in releaseOptions" :key="r" :value="r">→ {{ r }}</option>
           </select>
+          <select v-if="checkOptions.length" v-model="checkFilter" class="pl-input is-sm" aria-label="Standard check" data-test="check-filter">
+            <option value="">All checks</option>
+            <option v-for="c in checkOptions" :key="c.key" :value="c.key">{{ c.label }}</option>
+          </select>
+          <select v-if="checkFilter" v-model="checkResult" class="pl-input is-sm" aria-label="Check result" data-test="check-result">
+            <option value="fail">Failed</option>
+            <option value="pass">Passed</option>
+          </select>
         </template>
+        <p v-if="!prGroups.length" class="pl-caption" data-test="pr-search-empty">{{ prFilterEmpty }}</p>
         <div v-for="g in prGroups" :key="g.label" class="group">
           <div v-if="g.label" class="pl-eyebrow">{{ g.label }}</div>
-          <PlTable :columns="PR_COLUMNS" :rows="g.rows" row-key="id" :label="`Pull requests ${g.label}`" clickable @row-click="openDetail($event.id)">
+          <PlTable :columns="PR_COLUMNS" :rows="g.rows" row-key="id" :label="`Pull requests ${g.label}`" sortable clickable @row-click="openDetail($event.id)">
             <template #cell-title="{ row }">
               <div>{{ row.title }} <ReleasePill :pr="row" /></div>
               <div v-if="row.suggested" class="pl-caption">Try: <span class="pl-mono">{{ row.suggested }}</span></div>
@@ -600,12 +755,20 @@ const stampShort = computed(() => notEnoughText(stats.value.stampSample));
       </PlCard>
 
       <PlCard :title="`Reviews given · ${periodLabel}`" subtitle="Counts toward Collaboration" :empty="!reviewRows.length" empty-text="No reviews given in this period.">
-        <PlTable :columns="REVIEW_COLUMNS" :rows="reviewRows" row-key="id" label="Reviews given" clickable @row-click="openDetail($event.id)" />
+        <PlTable :columns="REVIEW_COLUMNS" :rows="reviewRows" row-key="id" label="Reviews given" sortable clickable @row-click="openDetail($event.id)" />
       </PlCard>
     </template>
 
     <!-- build health -->
-    <BuildHealthTab v-if="buildHealth" :range="buildRange" :period-label="buildPeriodLabel" :revision="buildRevision" @open-pr="openDetail($event, 'build')" />
+    <BuildHealthTab
+      v-if="buildHealth"
+      :range="buildRange"
+      :period-label="buildPeriodLabel"
+      :revision="buildRevision"
+      :focus="buildFocus"
+      @open-pr="openDetail($event, 'build')"
+      @focused="buildFocus = null"
+    />
 
     <PrDetailModal :pr-id="detailId" :section="detailSection" @close="closeDetail" @changed="changed" />
     <PrStandardModal :open="standardOpen" :standard="standard" @close="standardOpen = false" />
@@ -637,6 +800,27 @@ const stampShort = computed(() => notEnoughText(stats.value.stampSample));
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
+}
+
+.prs-card {
+  /* clear of the sticky page header when scrolled to */
+  scroll-margin-top: var(--space-6, 24px);
+}
+
+.check-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+
+.check-link:hover,
+.check-link:focus-visible {
+  text-decoration: underline;
 }
 
 .legend li {
@@ -674,6 +858,11 @@ const stampShort = computed(() => notEnoughText(stats.value.stampSample));
 
 .rewrite {
   overflow-wrap: anywhere;
+}
+
+.search {
+  width: 220px;
+  max-width: 100%;
 }
 
 .group {

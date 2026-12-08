@@ -31,3 +31,17 @@ export function state(item) {
 
   return STATES[item.state] ?? { label: item.state, tone: '' };
 }
+
+/**
+ * An item's giver as a caption: "Given by Asha Verma · teammate", or the bare "Self-added" /
+ * "Self-picked" / "Self-initiated" when nobody else gave it (never "Given by <themself>").
+ */
+export function givenBy(requestedBy) {
+  const by = String(requestedBy ?? '').trim();
+
+  if (!by) {
+    return '';
+  }
+
+  return by.startsWith('Self-') ? by : `Given by ${by}`;
+}

@@ -20,6 +20,7 @@ import { hours, identityCaption, num, pct, val } from '../work/presentation.js';
 import { useViewedPerson } from '../work/useViewedPerson.js';
 import EvidenceModal from './EvidenceModal.vue';
 import ExtraItems from './ExtraItems.vue';
+import UnplannedIssues from './UnplannedIssues.vue';
 
 const PEOPLE_COLUMNS = [
   { key: 'name', label: 'Person' },
@@ -137,7 +138,7 @@ const title = computed(() => {
 const caption = computed(() => {
   const label = current.value?.period?.short ?? '';
 
-  return tab.value === 'team' ? `Jira worklogs + GitHub activity · ${label}` : identityCaption(person.value?.person);
+  return tab.value === 'team' ? `Jira worklogs and work intervals + GitHub activity · ${label}` : identityCaption(person.value?.person);
 });
 
 // ------------------------------------------------------------------ team
@@ -176,6 +177,9 @@ function openPerson(row) {
 // ------------------------------------------------------------------ person
 
 const effort = computed(() => person.value?.effort ?? {});
+
+/** Outside a sprint, the Jira issues behind the unplanned hours (work.effort's fallback), most hours first. */
+const fallbackIssues = computed(() => [...(effort.value.unplannedFallback?.issues ?? [])].sort((a, b) => (b.hours ?? 0) - (a.hours ?? 0)));
 
 const self = computed(() => !!personId.value && personId.value === selfId.value);
 
@@ -304,8 +308,8 @@ async function confirmAll() {
         />
       </PlKpiRow>
 
-      <PlCard :title="`People · ${team.period.short}`" subtitle="Click a person to open their daily log">
-        <PlTable :columns="PEOPLE_COLUMNS" :rows="peopleRows" row-key="id" label="People of the team" clickable empty-text="Nobody to show." @row-click="openPerson" />
+      <PlCard :title="`People · ${team.period.short}`" subtitle="Click a column to sort, a person to open their daily log">
+        <PlTable :columns="PEOPLE_COLUMNS" :rows="peopleRows" row-key="id" label="People of the team" sortable clickable empty-text="Nobody to show." @row-click="openPerson" />
       </PlCard>
 
       <div class="pl-grid two">
@@ -356,7 +360,7 @@ async function confirmAll() {
       </PlAlert>
 
       <PlKpiRow :columns="5" :label="`Effort · ${person.period.short}`">
-        <StatTile eyebrow="Hours logged" :value="num(effort.logged)" unit="h" :foot="`Jira worklogs · ${person.period.short}`" />
+        <StatTile eyebrow="Hours logged" :value="num(effort.logged)" unit="h" :foot="`Jira worklogs and work intervals · ${person.period.short}`" />
         <StatTile
           eyebrow="Days worked"
           :value="num(effort.daysWorked)"
@@ -367,7 +371,7 @@ async function confirmAll() {
           eyebrow="Active days"
           :value="num(effort.active, 0)"
           :unit="`/ ${num(effort.work, 0)}${effort.weekend ? ` +${effort.weekend} wknd` : ''}`"
-          :foot="effort.codeOnly ? 'with no worklog' : 'Worklog or Git activity'"
+          :foot="effort.codeOnly ? 'commits with no Jira hours' : 'Jira hours or Git activity'"
           :badge="effort.codeOnly ? `${effort.codeOnly} code-only` : 'All logged'"
           :badge-tone="effort.codeOnly ? 'info' : 'ok'"
         />
@@ -388,7 +392,7 @@ async function confirmAll() {
       </PlKpiRow>
 
       <div class="pl-grid two">
-        <PlCard title="Where the time went" :subtitle="`Jira worklogs + GitHub · ${person.period.short}`">
+        <PlCard title="Where the time went" :subtitle="`Jira worklogs and work intervals + GitHub · ${person.period.short}`">
           <div class="stack" role="img" :aria-label="segments.map((s) => `${s.label} ${num(s.hours)} h`).join(', ')">
             <span v-for="s in segments" :key="s.key" :style="{ width: s.width, background: s.color }" />
           </div>
@@ -422,12 +426,18 @@ async function confirmAll() {
               <b aria-hidden="true">{{ d.label }}</b>
             </span>
           </div>
-          <p class="pl-caption legend-line">Code = commits with no worklog · Hol = holiday · colours show the day against {{ num(person.dailyLog?.dayHours) }} h</p>
+          <p class="pl-caption legend-line">Code = commits with no Jira hours · Hol = holiday · colours show the day against {{ num(person.dailyLog?.dayHours) }} h</p>
         </PlCard>
       </div>
 
-      <PlCard title="Unplanned & extra work" subtitle="Click an item for how it was detected" :empty="!(effort.items ?? []).length" empty-text="No unplanned or extra work in this period.">
+      <PlCard
+        title="Unplanned & extra work"
+        subtitle="Click an item for how it was detected"
+        :empty="!(effort.items ?? []).length && !fallbackIssues.length"
+        empty-text="No unplanned or extra work in this period."
+      >
         <ExtraItems
+          v-if="(effort.items ?? []).length"
           :items="effort.items ?? []"
           :can-confirm="person.canConfirm && !self"
           :busy="busy"
@@ -435,6 +445,15 @@ async function confirmAll() {
           @confirm="decide($event, 'confirm')"
           @reject="decide($event, 'reject')"
         />
+        <section v-if="fallbackIssues.length" class="fallback" aria-labelledby="unplanned-fallback" data-test="unplanned-fallback">
+          <h3 id="unplanned-fallback" class="pl-h3">Counted as unplanned · {{ hours(effort.unplannedFallback.hours) }}</h3>
+          <p class="pl-caption">
+            {{ person.period.short }} has no single sprint to tell planned from unplanned, so Pulse counts bugs, defects,
+            support and incidents created in the period, and issues taken over while in progress. Not extra-mile items:
+            nothing to confirm.
+          </p>
+          <UnplannedIssues :issues="fallbackIssues" :period="person.period.short" />
+        </section>
       </PlCard>
 
       <div class="pl-grid two">
@@ -456,6 +475,19 @@ async function confirmAll() {
 </template>
 
 <style scoped>
+.fallback {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.fallback:not(:first-child) {
+  margin-top: var(--space-4);
+}
+
+.fallback p {
+  margin: 0;
+}
+
 .pl-grid.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

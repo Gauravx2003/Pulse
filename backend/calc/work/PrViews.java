@@ -366,6 +366,9 @@ public final class PrViews
             {
                 JsonArray dots = new JsonArray();
 
+                // an Abandoned PR is listed with its dots but, as in PrStandard.person, counts toward no share
+                boolean counted = !"Abandoned".equals(pr.getString("status"));
+
                 for (Object item : PrStandard.checks(pr, rules))
                 {
                     JsonObject check = (JsonObject) item;
@@ -378,7 +381,7 @@ public final class PrViews
 
                     int[] counts = share.computeIfAbsent(key, k -> new int[2]);
 
-                    if (ok != null)
+                    if (ok != null && counted)
                     {
                         counts[1]++;
 

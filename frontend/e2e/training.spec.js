@@ -166,6 +166,241 @@ test.describe('Training screens', () => {
     await page.keyboard.press('Escape');
   });
 
+  test('A plan’s values are picked, checkpoints chosen by day and modules edited as rows', async ({ page }) => {
+    const name = `Vertx basics ${Date.now()}`;
+    await open(page, DEMO.manager, 'library');
+
+    await page.getByRole('button', { name: 'New plan' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New training plan' });
+    await dialog.getByLabel(/^Name\*?$/).fill(name);
+    await dialog.getByLabel(/^Weeks\*?$/).fill('3');
+
+    // culture values are checkboxes of the 11; checkpoint days are chips: every week end in one click, or any day
+    await dialog.getByRole('checkbox', { name: 'Adaptability' }).check();
+    await dialog.getByRole('checkbox', { name: 'Problem Solving' }).check();
+    const days = dialog.getByRole('group', { name: 'Checkpoint days picked' });
+    await dialog.getByRole('button', { name: 'Add end-of-week checkpoints' }).click();
+    await expect(days).toHaveText(/Day 7.*Day 14.*Day 21/);
+    await expect(dialog.getByRole('button', { name: 'Add end-of-week checkpoints' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Remove day 14' }).click();
+    await dialog.getByLabel(/another day/).fill('30');
+    await dialog.getByRole('button', { name: 'Add day' }).click();
+    await expect(dialog).toContainText('A checkpoint is a day within the plan (1 to 21).');
+    await dialog.getByLabel(/another day/).fill('10');
+    await dialog.getByRole('button', { name: 'Add day' }).click();
+    await expect(days.getByRole('button', { name: /^Remove day/ })).toHaveCount(3);
+    await expect(days).toHaveText(/^\s*Day 7\s*×\s*Day 10\s*×\s*Day 21\s*×\s*$/);
+
+    // the week choice runs 1 to the plan's weeks
+    await dialog.getByRole('button', { name: '+ Add module' }).click();
+    await expect(dialog.getByLabel('Module 1 week').locator('option')).toHaveText(['1', '2', '3']);
+    await dialog.getByLabel('Module 1 type').selectOption('Course');
+    await dialog.getByLabel('Module 1 hours').fill('4');
+    await dialog.getByLabel('Module 1 title').fill('Async programming');
+
+    // a row without a title is refused under the Modules field
+    await dialog.getByRole('button', { name: '+ Add module' }).click();
+    await dialog.getByLabel('Module 2 hours').fill('6');
+    await dialog.getByRole('button', { name: 'Create plan' }).click();
+    await expect(dialog).toContainText('Every module needs a title.');
+
+    await dialog.getByLabel('Module 2 week').selectOption('3');
+    await dialog.getByLabel('Module 2 type').selectOption('Hands-on task');
+    await dialog.getByLabel('Module 2 title').fill('Vertx Web REST API');
+    await expect(dialog).toContainText('2 modules · 10 h');
+    await dialog.getByRole('button', { name: 'Create plan' }).click();
+    await expect(dialog).toBeHidden();
+
+    const row = card(page, 'Plan library').getByRole('row').filter({ hasText: name });
+    await expect(row).toContainText('3 w · 2 modules · 10 h');
+    await expect(row).toContainText('Problem Solving, Adaptability');
+
+    // Edit opens the rows as saved; reordering keeps them
+    await row.getByRole('button', { name: 'Edit' }).click();
+    const edit = page.getByRole('dialog', { name: `Edit plan · ${name}` });
+    await expect(edit.getByLabel('Module 2 title')).toHaveValue('Vertx Web REST API');
+    await expect(edit.getByLabel('Module 2 type')).toHaveValue('Hands-on task');
+    await expect(edit.getByRole('checkbox', { name: 'Adaptability' })).toBeChecked();
+    await expect(edit.getByRole('checkbox', { name: 'Collaboration' })).not.toBeChecked();
+    await expect(edit.getByRole('group', { name: 'Checkpoint days picked' }).getByRole('button')).toHaveCount(3);
+    await page.keyboard.press('Escape');
+
+    await row.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete plan' }).click();
+    await expect(row).toHaveCount(0);
+  });
+
+  test('Assign asks only for person, plan, mentor, start and meetings, and shows what the plan sets', async ({ page }) => {
+    await open(page, DEMO.manager, 'trainees');
+
+    await page.getByRole('button', { name: 'Assign plan' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Assign training plan' });
+
+    // the five fields; the cadence and the window wait under "Customize schedule"
+    for (const label of [/^Person\*?$/, /^Plan\*?$/, /^Mentor\*?$/, /^Start date\*?$/, /^Mentor meetings$/]) {
+      await expect(dialog.getByLabel(label)).toBeVisible();
+    }
+    await expect(dialog.getByLabel('Check-in cadence')).toBeHidden();
+    await expect(dialog.getByLabel('Working days for the assessment')).toHaveCount(0);
+    await expect(dialog.getByLabel(/^Mentor\*?$/).locator('option', { hasText: 'Sara Khan' })).toHaveText(/active trainees?$/);
+
+    // Ownership & decision making: 4 weeks, 18 h, weekly check-ins, checkpoints on day 14 and 28
+    await dialog.getByLabel(/^Plan\*?$/).selectOption({ label: 'Ownership & decision making · 4 weeks' });
+    const plan = dialog.getByRole('group', { name: 'From the plan' });
+    await expect(plan).toContainText('4 weeks');
+    await expect(plan).toContainText('18 h total · 4.5 h/wk');
+    await expect(plan).toContainText('Weekly check-ins');
+    await expect(plan).toContainText('Checkpoints day 14, 28');
+    await expect(plan).toContainText('Pass mark 70%');
+    await expect(plan.locator('.pl-badge')).toHaveCount(0);
+
+    // from Mon 5 Oct the period ends Sun 1 Nov and the assessment is due 3 working days later
+    await dialog.getByLabel(/^Start date\*?$/).fill('2026-10-05');
+    const dates = dialog.getByRole('group', { name: 'Schedule' });
+    await expect(dates).toContainText('Training ends 1 Nov 2026');
+    await expect(dates).toContainText('Assessment due 4 Nov 2026 (3 working days after)');
+
+    await dialog.getByText('Customize schedule (optional)').click();
+    await expect(dialog.getByLabel('Check-in cadence')).toBeVisible();
+    await dialog.getByLabel('Assessment window (working days)').fill('5');
+    await expect(dates).toContainText('Assessment due 6 Nov 2026 (5 working days after)');
+    await page.keyboard.press('Escape');
+
+    // a plan over the weekly load shows the warning
+    const heavy = `Crash course ${Date.now()}`;
+    await page.getByRole('tab', { name: 'Plan library' }).click();
+    await page.getByRole('button', { name: 'New plan' }).click();
+    const create = page.getByRole('dialog', { name: 'New training plan' });
+    await create.getByLabel(/^Name\*?$/).fill(heavy);
+    await create.getByLabel(/^Weeks\*?$/).fill('1');
+    await create.getByRole('button', { name: '+ Add module' }).click();
+    await create.getByLabel('Module 1 hours').fill('30');
+    await create.getByLabel('Module 1 title').fill('Everything');
+    await create.getByRole('button', { name: 'Create plan' }).click();
+    await expect(create).toBeHidden();
+
+    await page.getByRole('tab', { name: 'Trainees & assignments' }).click();
+    await page.getByRole('button', { name: 'Assign plan' }).click();
+    await dialog.getByLabel(/^Plan\*?$/).selectOption({ label: `${heavy} · 1 weeks` });
+    await expect(dialog.getByRole('group', { name: 'From the plan' })).toContainText('30 h total · 30 h/wk');
+    await expect(dialog.getByRole('group', { name: 'From the plan' })).toContainText('Over 16 h/wk');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('tab', { name: 'Plan library' }).click();
+    const row = card(page, 'Plan library').getByRole('row').filter({ hasText: heavy });
+    await row.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete plan' }).click();
+    await expect(row).toHaveCount(0);
+  });
+
+  test('Edit assignment changes the cadence and the assessment window later', async ({ page }) => {
+    await open(page, DEMO.manager, 'trainees');
+
+    // Kiran's Ownership & decision making runs weekly; the edit is put back at the end
+    await card(page, 'Trainees & assignments').getByRole('row').filter({ hasText: 'Kiran Rao' }).first().click();
+    await page.getByRole('button', { name: 'Edit assignment' }).click();
+    const dialog = page.getByRole('dialog', { name: /^Edit assignment · Kiran Rao/ });
+    await expect(dialog.getByLabel('Check-in cadence')).toHaveValue('Weekly');
+    await expect(dialog.getByLabel('Assessment window (working days)')).toHaveValue('3');
+
+    await dialog.getByLabel('Check-in cadence').selectOption('Daily');
+    await dialog.getByLabel('Assessment window (working days)').fill('5');
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Assignment updated')).toBeVisible();
+    await expect(card(page, 'Daily check-ins')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Edit assignment' }).click();
+    await expect(dialog.getByLabel('Assessment window (working days)')).toHaveValue('5');
+    await dialog.getByLabel('Check-in cadence').selectOption('Weekly');
+    await dialog.getByLabel('Assessment window (working days)').fill('3');
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card(page, 'Weekly check-ins')).toBeVisible();
+  });
+
+  test('A mentor sees every mentee and opens their plan with nothing pending', async ({ page }) => {
+    await open(page, SARA, 'mentor');
+
+    // Sara mentors Anjali on the Software Engineer onboarding
+    const mentees = card(page, 'Your mentees');
+    const anjali = mentees.getByRole('row').filter({ hasText: 'Anjali Nair' }).filter({ hasText: 'Software Engineer onboarding' });
+    await expect(anjali).toHaveCount(1);
+
+    await anjali.click();
+    await expect(card(page, 'Software Engineer onboarding')).toContainText('Anjali Nair');
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('A trainee’s feedback to acknowledge is waiting for them, and a rating awaits the assessment', async ({ page }) => {
+    // Rohit's Jira discipline refresher (daily, 21 Sep – 2 Oct): one reviewed check-in with a comment, not acknowledged
+    sql(`UPDATE training_assignments SET acknowledgements = '{}'::jsonb WHERE external_id = 'ta390n'`);
+    await open(page, ROHIT);
+    await page.getByRole('tab', { name: /Jira discipline refresher/ }).click();
+
+    const tile = (eyebrow) => page.locator('.pl-stat').filter({ has: page.locator('.pl-eyebrow', { hasText: new RegExp(`^${eyebrow}$`) }) });
+    const waiting = async () => Number(await tile('Waiting for you').locator('.pl-stat-value').innerText());
+    const navBadge = page.getByRole('navigation', { name: 'Main' }).getByLabel(/need action$/);
+
+    const feedback = card(page, 'Feedback');
+    await expect(feedback.getByRole('button', { name: 'Acknowledge' })).toHaveCount(1);
+    const before = await waiting();
+    expect(before).toBeGreaterThanOrEqual(1);
+    await expect(tile('Waiting for you')).toContainText('Open the plan');
+    await expect(navBadge.first()).toHaveText(String(before));
+
+    // one verified check-in, no assessment or checkpoint: no score yet
+    await expect(tile('Training rating')).toContainText('—');
+    await expect(tile('Training rating')).toContainText('Provisional');
+    await expect(tile('Training rating')).toContainText('awaiting checkpoint/assessment');
+    await expect(tile('Training rating')).not.toContainText('/ 5');
+    // the check-in tile names every period of the plan: the working days 21 Sep – 2 Oct, the 2 Oct holiday left out
+    await expect(tile('Check-ins')).toContainText('9 total');
+    await expect(card(page, 'Mentoring sessions')).toContainText(/Mentor Sara Khan · \w+ · \d+ \/ \d+ this week/);
+
+    await feedback.getByRole('button', { name: 'Acknowledge' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Acknowledge' }).click();
+    await expect(page.getByText('Feedback acknowledged')).toBeVisible();
+    await expect.poll(waiting).toBe(before - 1);
+
+    sql(`UPDATE training_assignments SET acknowledgements = '{}'::jsonb WHERE external_id = 'ta390n'`);
+  });
+
+  test('A trainee with one plan sees it once, without the plan picker', async ({ page }) => {
+    await open(page, 'kiran@pulse.demo');
+
+    await expect(page.getByRole('tablist', { name: 'My training plans' })).toHaveCount(0);
+    await expect(card(page, 'Ownership & decision making')).toBeVisible();
+  });
+
+  test('A mentor answers a session request from Pending for you, and it closes', async ({ page }) => {
+    const note = `Can we go over the on-call runbook? ${Date.now()}`;
+
+    // Rohit asks Priya, his onboarding mentor
+    await open(page, ROHIT);
+    await page.getByRole('tab', { name: /Software Engineer onboarding/ }).click();
+    await page.getByRole('button', { name: 'Ask for a session' }).click();
+    await page.getByRole('dialog').getByLabel(/^What would you like to go over\?\*?$/).fill(note);
+    await page.getByRole('dialog').getByRole('button', { name: 'Send request' }).click();
+    await expect(page.getByText('Request sent to your mentor')).toBeVisible();
+
+    await open(page, 'priya@pulse.demo', 'mentor');
+    const pending = card(page, 'Pending for you');
+    await pending.getByRole('row').filter({ hasText: 'Session requested' }).filter({ hasText: note }).click();
+
+    // Log session opens with the request as the topic
+    const dialog = page.getByRole('dialog', { name: 'Log mentoring session · Rohit Kulkarni' });
+    await expect(dialog.getByLabel(/^Topics\*?$/)).toHaveValue(note);
+    await dialog.getByLabel(/^Date\*?$/).fill('2026-09-28');
+    await dialog.getByRole('button', { name: 'Log session' }).click();
+    await expect(page.getByText('Session logged')).toBeVisible();
+
+    await expect(pending.getByRole('row').filter({ hasText: 'Session requested' }).filter({ hasText: 'Rohit Kulkarni' })).toHaveCount(0);
+    const sessions = card(page, 'Mentoring sessions');
+    await expect(sessions).not.toContainText('Session requested');
+    // the mentor sees the meeting cadence and this week's sessions, not their own name
+    await expect(sessions).toContainText(/Cadence: \w[\w ]* · [1-9]\d* \/ \d+ this week/);
+    await expect(sessions).not.toContainText('Mentor Priya');
+  });
+
   test('An employee without a plan or mentees sees an empty My training', async ({ page }) => {
     await open(page, DEMO.employee);
 

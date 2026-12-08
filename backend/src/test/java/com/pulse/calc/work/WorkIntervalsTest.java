@@ -287,12 +287,15 @@ class WorkIntervalsTest
     }
 
     @Test
-    void aSameDayWindowCountsItsDurationOrTwoHours()
+    void aSameDayWindowCountsItsDurationAtMostSixHoursOrTwoHours()
     {
         assertEquals(new JsonObject().put(MON.toString(), 1.5),
                 effort(list(typed("Bug", "Done", "2026-09-21T10:00+05:30", "2026-09-21T11:20+05:30"))), "1 h 20 m rounds to 1.5 h");
-        assertEquals(new JsonObject().put(MON.toString(), 2.0),
-                effort(list(typed("Task", "Done", "2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30"))), "8 h is not a real duration: 2 h");
+        assertEquals(new JsonObject().put(MON.toString(), 6.0),
+                effort(list(typed("Task", "Done", "2026-09-21T10:00+05:30", "2026-09-21T18:00+05:30"))), "8 h: one focus day, 6 h");
+        assertEquals(new JsonObject().put(MON.toString(), 6.0),
+                effort(list(typed("Task", "Done", "2026-09-21T10:40+05:30", "2026-09-21T21:00+05:30"))),
+                "a longer window never counts less than a shorter one");
         assertEquals(new JsonObject().put(MON.toString(), 2.0),
                 effort(list(typed("Task", "Done", "2026-09-21T00:00+05:30", "2026-09-21T00:00+05:30"))), "dates without a time: 2 h");
         assertEquals(new JsonObject(),

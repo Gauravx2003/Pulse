@@ -2,6 +2,9 @@
 // (TrainingLifecycle, calc/people); nothing here decides them.
 import { formatDate } from '@/ui/format.js';
 
+/** The module types a plan offers (PlanService.MODULE_TYPES). */
+export const MODULE_TYPES = ['Course', 'Reading', 'Hands-on task', 'Shadowing', 'Meeting', 'Assessment'];
+
 const STAGE_TONES = {
   'Not started': '',
   'In training': 'info',

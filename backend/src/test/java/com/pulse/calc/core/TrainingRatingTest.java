@@ -283,6 +283,15 @@ class TrainingRatingTest
         assertEquals(TrainingRating.DUE, wp.getJsonObject(0).getString("status"));
         assertEquals(2, weekly.getInteger("missed"));
 
+        // Weekly from a Saturday: the week it falls in has no training day, so the first period is the next
+        // week (Saturday 5 Dec, 3 weeks, seen on Monday 7 Dec: only the week of 7 Dec, Due).
+        JsonObject fromSaturday = TrainingRating.checkIns(assignment("2026-12-05", 3, "Weekly"), Set.of(), LocalDate.parse("2026-12-07"));
+
+        assertEquals(1, fromSaturday.getInteger("total"));
+        assertEquals(0, fromSaturday.getInteger("missed"));
+        assertEquals("2026-12-07", fromSaturday.getJsonArray("periods").getJsonObject(0).getString("key"));
+        assertEquals(TrainingRating.DUE, fromSaturday.getJsonArray("periods").getJsonObject(0).getString("status"));
+
         // Daily over a holiday week: Friday 2 Oct is left out; the plan ends on 4 Oct.
         LocalDate later = LocalDate.parse("2026-10-09");
 

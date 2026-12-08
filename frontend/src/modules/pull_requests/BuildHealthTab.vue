@@ -5,6 +5,7 @@
 //   person (a pie; a slice filters Failed PR builds) and each break, linking to its PR (the server lists only the PRs
 //   the user can see).
 // - Passed PR builds: a KPI (passed and the pass rate of judged builds) and the Passed chip of the PR builds table.
+// - The passed, counted and excluded KPIs each read " / N": N is every PR build that ran (passed + counted + excluded).
 // - People · Build health: one row per author the user may see, most own breaks first, with their passed and judged PR
 //   builds, excluded failures and open disputes. A row filters the PR builds table to that person ("Person: <name> ×").
 // - PR builds table: Failed (default), Passed or All, with counts; the title follows the chip.
@@ -30,9 +31,14 @@ const props = defineProps({
   periodLabel: { type: String, default: '' },
   /** Changes when a build decision was made elsewhere on the page: the figures are read again. */
   revision: { type: Number, default: 0 },
+  /**
+   * `{id, name}` to open on (the Person tab's Build / pipeline check): once read, the PR builds table shows that
+   * person's failed builds and scrolls into view; `focused` tells the page it was applied.
+   */
+  focus: { type: Object, default: null },
 });
 
-const emit = defineEmits(['open-pr']);
+const emit = defineEmits(['open-pr', 'focused']);
 
 /**
  * Team-level breakdowns (counted breaks by person, People · Build health) are for managers (team.view or all.view, as
@@ -91,6 +97,10 @@ async function load() {
 
     if (mine === request) {
       data.value = body;
+
+      if (props.focus?.id) {
+        await openOn(props.focus);
+      }
     }
   } catch (e) {
     if (mine === request) {
@@ -229,6 +239,10 @@ function passRate(passed, judged) {
 /** Passed PR builds over the period: `{passed, judged, builds}` (judged = passed + counted breaks). */
 const passedBuilds = computed(() => data.value?.passedBuilds ?? { passed: 0, judged: 0, builds: [] });
 
+/** Every PR build that ran in the period: passed + counted breaks + excluded failures, shown as " / N" on the KPIs. */
+const totalBuilds = computed(() => count(passedBuilds.value.passed) + count(own.value?.counted) + count(own.value?.excluded));
+const ofTotal = computed(() => ` / ${num(totalBuilds.value, 0)}`);
+
 const passedFoot = computed(() => {
   const judged = count(passedBuilds.value.judged);
 
@@ -264,6 +278,15 @@ async function filterPerson(row) {
   }
 }
 
+/** Opens the PR builds table on one person's failed builds (from the Person tab), scrolled into view. */
+async function openOn(person) {
+  personFilter.value = null;
+  buildFilter.value = 'failed';
+  buildQuery.value = '';
+  await filterPerson({ id: person.id, name: person.name ?? 'this person' });
+  emit('focused');
+}
+
 function buildRow(b) {
   const passed = b.attribution === 'passed';
 
@@ -284,10 +307,25 @@ function buildRow(b) {
 
 const mine = (b) => !personFilter.value || val(b.authorId) === personFilter.value.id;
 
-/** Newest first: the server lists each oldest first. */
-const failedRows = computed(() => [...breaks.value].reverse().filter(mine).map(buildRow));
+/** The PR builds search: a build matches on its PR number, title, author, category or attribution. */
+const buildQuery = ref('');
 
-const passedRows = computed(() => [...(passedBuilds.value.builds ?? [])].reverse().filter(mine).map(buildRow));
+function found(row) {
+  const q = buildQuery.value.trim().toLowerCase().replace(/^[#!]/, '');
+
+  if (!q) {
+    return true;
+  }
+
+  const fields = [row.number, row.title, row.author, row.category, ATTRIBUTIONS[row.attribution]?.label ?? row.attribution];
+
+  return fields.some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
+}
+
+/** Newest first: the server lists each oldest first. The tab counts follow the search. */
+const failedRows = computed(() => [...breaks.value].reverse().filter(mine).map(buildRow).filter(found));
+
+const passedRows = computed(() => [...(passedBuilds.value.builds ?? [])].reverse().filter(mine).map(buildRow).filter(found));
 
 const breakRows = computed(() => {
   if (buildFilter.value === 'passed') {
@@ -311,6 +349,10 @@ const buildTitle = computed(() => BUILD_TITLES[buildFilter.value]);
 
 const buildEmpty = computed(() => {
   const what = buildTitle.value.charAt(0).toLowerCase() + buildTitle.value.slice(1);
+
+  if (buildQuery.value.trim()) {
+    return `No ${what} match “${buildQuery.value.trim()}”${personFilter.value ? ` for ${personFilter.value.name}` : ''}.`;
+  }
 
   return personFilter.value ? `No ${what} for ${personFilter.value.name} in this period.` : `No ${what} in this period.`;
 });
@@ -434,9 +476,9 @@ const NO_RANGE = {
     <template v-if="data">
       <h2 class="pl-h2">Own PR breaks</h2>
       <PlKpiRow :columns="4" label="Own PR breaks">
-        <StatTile eyebrow="Passed PR builds" :value="num(passedBuilds.passed, 0)" :foot="passedFoot" />
-        <StatTile eyebrow="Counted breaks" :value="num(own?.counted, 0)" :foot="categoryFoot" />
-        <StatTile eyebrow="Excluded failures" :value="num(own?.excluded, 0)" :foot="reasonFoot" />
+        <StatTile eyebrow="Passed PR builds" :value="num(passedBuilds.passed, 0)" :unit="ofTotal" :foot="passedFoot" />
+        <StatTile eyebrow="Counted breaks" :value="num(own?.counted, 0)" :unit="ofTotal" :foot="categoryFoot" />
+        <StatTile eyebrow="Excluded failures" :value="num(own?.excluded, 0)" :unit="ofTotal" :foot="reasonFoot" />
         <StatTile
           eyebrow="Open disputes"
           :value="num(own?.openDisputes, 0)"
@@ -504,8 +546,17 @@ const NO_RANGE = {
         :title="`${buildTitle} · ${periodLabel}`"
         :subtitle="BUILD_SUBTITLES[buildFilter]"
       >
-        <template v-if="personFilter" #actions>
+        <template #actions>
+          <input
+            v-model="buildQuery"
+            class="pl-input is-sm search"
+            type="search"
+            placeholder="Search PR, title, author"
+            aria-label="Search PR builds"
+            data-test="builds-search"
+          />
           <button
+            v-if="personFilter"
             type="button"
             class="filter-pill"
             data-test="person-filter"
@@ -667,6 +718,11 @@ const NO_RANGE = {
 
 .chips {
   margin-bottom: var(--space-3);
+}
+
+.search {
+  width: 220px;
+  max-width: 100%;
 }
 
 .failed-builds {

@@ -17,6 +17,7 @@ import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -88,12 +89,62 @@ final class AssignmentService
 
         return policy.scope(user, PolicyService.DOMAIN_TRAINING)
                 .compose(scope -> new AssignmentRepository(ctx.sql()).list(scope, personId == null ? null : UUID.fromString(personId))
-                        .map(rows ->
+                        .compose(rows ->
                         {
                             rows.forEach(row -> decorate((JsonObject) row, user, scope, today));
 
-                            return rows;
+                            return withAcknowledgements(rows);
                         }));
+    }
+
+    /**
+     * Puts {@code toAcknowledge} (feedback items not acknowledged yet) on the caller's own assignments, so
+     * "Waiting for you" and the menu badge count them as the Feedback list shows them.
+     */
+    private Future<JsonArray> withAcknowledgements(JsonArray rows)
+    {
+        List<UUID> own = new ArrayList<>();
+
+        for (Object o : rows)
+        {
+            JsonObject a = (JsonObject) o;
+
+            if (a.getJsonArray("roles").contains("trainee"))
+            {
+                own.add(UUID.fromString(a.getString("id")));
+            }
+        }
+
+        if (own.isEmpty())
+        {
+            return Future.succeededFuture(rows);
+        }
+
+        return new AssignmentRepository(ctx.sql()).checkInsOf(own.toArray(new UUID[0])).map(checkIns ->
+        {
+            for (Object o : rows)
+            {
+                JsonObject a = (JsonObject) o;
+
+                if (!a.getJsonArray("roles").contains("trainee"))
+                {
+                    continue;
+                }
+
+                JsonArray mine = new JsonArray();
+
+                checkIns.forEach(c -> {
+                    if (a.getString("id").equals(((JsonObject) c).getString("assignmentId")))
+                    {
+                        mine.add(c);
+                    }
+                });
+
+                a.put("toAcknowledge", TrainingLifecycle.unacknowledged(a, mine));
+            }
+
+            return rows;
+        });
     }
 
     /** One assignment with its stage, actions, check-in periods, sessions, requests and feedback keys. */
@@ -109,12 +160,30 @@ final class AssignmentService
 
                     Set<LocalDate> holidays = WorkingDays.holidays(all.resultAt(3), null);
 
+                    LocalDate today = today();
+
+                    JsonArray sessions = all.resultAt(1);
+
+                    JsonObject rating = all.resultAt(4);
+
+                    LocalDate monday = today.with(DayOfWeek.MONDAY);
+
+                    long thisWeek = sessions.stream().map(x -> LocalDate.parse(((JsonObject) x).getString("heldOn")))
+                            .filter(d -> !d.isBefore(monday) && !d.isAfter(monday.plusDays(6))).count();
+
+                    LocalDate end = TrainingLifecycle.end(a, a.getInteger("weeks"));
+
                     return a.put("checkIns", checkIns)
-                            .put("periods", periods(a, checkIns, holidays, today()).getJsonArray("periods"))
-                            .put("sessions", all.resultAt(1))
+                            .put("periods", periods(a, checkIns, holidays, today).getJsonArray("periods"))
+                            // every period of the training, for "1 / 1 verified · 3 in the plan"
+                            .put("periodsTotal", periods(a, new JsonArray(), holidays, end).getJsonArray("periods").size())
+                            .put("sessions", sessions)
+                            .put("sessionsThisWeek", thisWeek)
+                            .put("sessionsPerWeek", TrainingActionProvider.expected(a, monday, monday.plusDays(6), holidays))
                             .put("requests", all.resultAt(2))
                             .put("feedbackKeys", TrainingLifecycle.feedbackKeys(a, checkIns))
-                            .put("rating", (JsonObject) all.resultAt(4));
+                            .put("toAcknowledge", a.getJsonArray("roles").contains("trainee") ? TrainingLifecycle.unacknowledged(a, checkIns) : 0)
+                            .put("rating", rating == null ? null : rating.copy().put("awaiting", TrainingLifecycle.awaitingEvidence(rating)));
                 }));
     }
 
@@ -250,7 +319,7 @@ final class AssignmentService
                         .put("cadence", body.getString("cadence", plan.getString("cadence")))
                         .put("startOn", body.getString("startOn"))
                         .put("endOn", body.getString("endOn"))
-                        .put("assessmentWindowDays", body.getInteger("assessmentWindowDays", 3)));
+                        .put("assessmentWindowDays", body.getInteger("assessmentWindowDays", DEFAULT_ASSESSMENT_WINDOW_DAYS)));
 
                 if (hours > weeklyHours)
                 {
@@ -289,6 +358,54 @@ final class AssignmentService
             // assignment in their Pending list and the Mentoring tab.
             return chain.map(v -> new JsonObject().put("assigned", assigned).put("skipped", skipped).put("warnings", warnings));
         }).onSuccess(v -> changed());
+    }
+
+    /** The assessment window when an assignment names none: working days after the training period. */
+    static final int DEFAULT_ASSESSMENT_WINDOW_DAYS = 3;
+
+    /**
+     * What an assignment of this plan from {@code startOn} would look like, for the Assign form before it is
+     * sent: {@code {weeks, endOn, assessmentWindowDays, assessmentDueOn, weeklyHours, weeklyHoursLimit,
+     * heavy}}. The end is the plan length (start + weeks × 7 − 1) and the assessment is due the given working
+     * days after it (default {@value #DEFAULT_ASSESSMENT_WINDOW_DAYS}, weekends and holidays skipped), as the
+     * assessment-due reminder counts them.
+     */
+    Future<JsonObject> schedule(UUID planId, LocalDate startOn, Integer windowDays)
+    {
+        AssignmentRepository repo = new AssignmentRepository(ctx.sql());
+
+        int window = windowDays == null ? DEFAULT_ASSESSMENT_WINDOW_DAYS : windowDays;
+
+        return Future.all(repo.plans(new UUID[] {planId}), repo.holidays(), thresholds()).compose(all ->
+        {
+            JsonArray plans = all.resultAt(0);
+
+            if (plans.isEmpty())
+            {
+                return Future.failedFuture(PolicyService.notFound());
+            }
+
+            JsonObject plan = plans.getJsonObject(0);
+
+            int weeks = plan.getInteger("weeks");
+
+            LocalDate end = startOn.plusDays(weeks * 7L - 1);
+
+            LocalDate due = TrainingReminders.addWorkingDays(end, window, WorkingDays.holidays(all.resultAt(1), null));
+
+            double weekly = TrainingLifecycle.weeklyHours(plan);
+
+            double limit = all.<JsonObject>resultAt(2).getDouble("trainingWeeklyHours");
+
+            return Future.succeededFuture(new JsonObject()
+                    .put("weeks", weeks)
+                    .put("endOn", end.toString())
+                    .put("assessmentWindowDays", window)
+                    .put("assessmentDueOn", due.toString())
+                    .put("weeklyHours", Math.round(weekly * 10) / 10.0)
+                    .put("weeklyHoursLimit", limit)
+                    .put("heavy", weekly > limit));
+        });
     }
 
     /** Edits mentor, dates, assessment window, cadence or meetings of an open assignment (managers). */
@@ -789,7 +906,30 @@ final class AssignmentService
     Future<JsonObject> overall(JsonObject user, String personId)
     {
         return policy.requireVisible(user, personId, PolicyService.DOMAIN_TRAINING)
-                .compose(scope -> ctx.calc().getObject("people.trainingOverall", new JsonObject().put("person", personId)));
+                .compose(scope -> Future.all(ctx.calc().getObject("people.trainingOverall", new JsonObject().put("person", personId)),
+                        ctx.calc().get("people.trainingPlans", new JsonObject().put("person", personId))))
+                .map(all ->
+                {
+                    JsonObject overall = all.resultAt(0);
+
+                    if (overall == null)
+                    {
+                        return null;
+                    }
+
+                    // no score on any plan from the assessment or a checkpoint yet: the screens show "—"
+                    boolean awaiting = true;
+
+                    if (all.resultAt(1) instanceof JsonArray plans)
+                    {
+                        for (Object o : plans)
+                        {
+                            awaiting &= TrainingLifecycle.awaitingEvidence(((JsonObject) o).getJsonObject("rating"));
+                        }
+                    }
+
+                    return overall.copy().put("awaiting", awaiting);
+                });
     }
 
     /** The person's onboarding plan while on one (people.onboarding), else {@code notApplicable}. */

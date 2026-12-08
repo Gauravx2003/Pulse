@@ -1,11 +1,32 @@
 <template>
-  <PlModal :open="open" :title="title" @close="emit('close')">
+  <PlModal :open="open" :title="title" :size="size" @close="emit('close')">
     <p v-if="intro" class="pl-caption">{{ intro }}</p>
     <template v-for="f in fields" :key="f.key">
       <label v-if="f.type === 'checkbox'" class="row">
         <input v-model="values[f.key]" type="checkbox" />
         {{ f.label }}
       </label>
+      <ModulesEditor
+        v-else-if="f.type === 'modules'"
+        v-model="values[f.key]"
+        :label="f.label"
+        :weeks="Number(values[f.weeksFrom]) || 1"
+        :error="errors[f.key] ?? ''"
+      />
+      <ChoiceList
+        v-else-if="f.type === 'checks'"
+        v-model="values[f.key]"
+        :label="f.label"
+        :options="f.options ?? []"
+        :error="errors[f.key] ?? ''"
+      />
+      <DaysPicker
+        v-else-if="f.type === 'days'"
+        v-model="values[f.key]"
+        :label="f.label"
+        :weeks="Number(values[f.weeksFrom]) || 1"
+        :error="errors[f.key] ?? ''"
+      />
       <PlField
         v-else
         v-model="values[f.key]"
@@ -32,12 +53,21 @@
 // a server error naming a field shows under that field, any other under the form.
 import { reactive, ref, watch } from 'vue';
 import { PlField, PlFormError, PlModal } from '@/ui/index.js';
+import ChoiceList from './ChoiceList.vue';
+import DaysPicker from './DaysPicker.vue';
+import ModulesEditor from './ModulesEditor.vue';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   title: { type: String, required: true },
   intro: { type: String, default: '' },
-  /** [{ key, label, type?: text|textarea|number|date|select|checkbox, options?, required?, maxlength?, hint? }] */
+  /** md or lg (PlModal) */
+  size: { type: String, default: 'md' },
+  /**
+   * [{ key, label, type?: text|textarea|number|date|select|checkbox|checks|days|modules, options?, required?, maxlength?,
+   * hint?, weeksFrom? }]. checks: an array picked from options (strings); days: an array of day numbers; modules: an
+   * array of module rows. days and modules are bounded by the weeks in the field weeksFrom names.
+   */
   fields: { type: Array, required: true },
   initial: { type: Object, default: () => ({}) },
   submitLabel: { type: String, default: 'Save' },
@@ -60,7 +90,13 @@ function reset() {
   for (const f of props.fields) {
     const v = props.initial[f.key];
 
-    values[f.key] = f.type === 'checkbox' ? !!v : v === undefined || v === null ? '' : String(v);
+    if (f.type === 'checks' || f.type === 'days') {
+      values[f.key] = [...(v ?? [])];
+    } else if (f.type === 'modules') {
+      values[f.key] = (v ?? []).map((m, i) => ({ ...m, key: m.id ?? `row${i}`, hours: m.hours ?? '', link: m.link ?? '' }));
+    } else {
+      values[f.key] = f.type === 'checkbox' ? !!v : v === undefined || v === null ? '' : String(v);
+    }
   }
 
   for (const k of Object.keys(errors)) {
@@ -95,6 +131,8 @@ async function submit() {
 
     if (f.type === 'checkbox') {
       out[f.key] = !!v;
+    } else if (f.type === 'checks' || f.type === 'days' || f.type === 'modules') {
+      out[f.key] = v;
     } else if (v === '' || v === undefined) {
       continue;
     } else {

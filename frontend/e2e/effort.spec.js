@@ -41,6 +41,21 @@ test('Rahul reviews the team: KPIs, people, requesters and the items to confirm'
   const people = card(page, 'People · Sep 2026');
 
   await expect(people.locator('tbody tr')).toHaveCount(8);
+
+  // a header sorts the people: numbers largest first, a second click reverses
+  const hoursHeader = people.locator('th').filter({ hasText: 'Hours' });
+  const hoursOf = async () => (await people.locator('tbody tr td:nth-child(2)').allInnerTexts()).map((t) => parseFloat(t) || 0);
+
+  await hoursHeader.getByRole('button').click();
+  await expect(hoursHeader).toHaveAttribute('aria-sort', 'descending');
+  const down = await hoursOf();
+  expect(down).toEqual([...down].sort((a, b) => b - a));
+
+  await hoursHeader.getByRole('button').click();
+  await expect(hoursHeader).toHaveAttribute('aria-sort', 'ascending');
+  const up = await hoursOf();
+  expect(up).toEqual([...up].sort((a, b) => a - b));
+
   await expect(card(page, 'Who gives unplanned work').locator('li')).not.toHaveCount(0);
 
   const review = card(page, 'Review extra-mile points');
@@ -67,6 +82,83 @@ test('Rahul reviews the team: KPIs, people, requesters and the items to confirm'
   await people.locator('tbody tr').filter({ hasText: 'Priya Shah' }).click();
   await expect(h1(page, 'Priya Shah')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Person' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the evidence modal opens a synced issue in Jira, and has no link without one', async ({ page }) => {
+  // the demo issues have no Jira URL: one item gets one, as a synced issue's html_url
+  await page.route(/\/api\/v1\/effort\/team(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+
+    json.review = (json.review ?? []).map((i) => ({ ...i, url: i.ref === 'SUP-8822' ? 'https://jira.example.local/browse/SUP-8822' : null }));
+    await route.fulfill({ response: res, json });
+  });
+
+  await signIn(page, DEMO.manager);
+  await page.goto('/effort');
+  await chooseMonth(page, 'm:2026-09');
+
+  const review = card(page, 'Review extra-mile points');
+  const modal = page.getByRole('dialog');
+
+  await review.locator('li').filter({ hasText: 'SUP-8822' }).getByRole('button').first().click();
+
+  const link = modal.locator('[data-test="evidence-jira"]');
+
+  await expect(link).toHaveText(/Open in Jira/);
+  await expect(link).toHaveAttribute('href', 'https://jira.example.local/browse/SUP-8822');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+
+  await review.locator('li').filter({ hasNotText: 'SUP-8822' }).first().getByRole('button').first().click();
+  await expect(modal).toContainText('How it was detected');
+  await expect(modal.locator('[data-test="evidence-jira"]')).toHaveCount(0);
+});
+
+test('a month lists the Jira issues behind its unplanned hours when there are no extra items', async ({ page }) => {
+  // anonymized: a month without extra items whose unplanned hours are the fallback's (bugs created in the month)
+  await page.route(/\/api\/v1\/effort\/people\/[^/?]+(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+
+    json.effort = {
+      ...json.effort,
+      items: [],
+      unplanned: 16,
+      unplannedFallback: {
+        hours: 16,
+        reactive: 16,
+        takeover: 0,
+        issues: [
+          { key: 'PROJ-2', reason: 'reactive', hours: 4, issueType: 'Bug', title: 'Export fails on long windows', url: null },
+          { key: 'PROJ-1', reason: 'reactive', hours: 12, issueType: 'Bug', title: 'Login loops on expired token', url: 'https://jira.example.local/browse/PROJ-1' },
+        ],
+      },
+    };
+    await route.fulfill({ response: res, json });
+  });
+
+  await signIn(page, DEMO.employee);
+  await page.goto('/effort');
+  await chooseMonth(page, 'm:2026-09');
+
+  const unplanned = card(page, 'Unplanned & extra work');
+  const fallback = unplanned.locator('[data-test="unplanned-fallback"]');
+
+  await expect(unplanned).not.toContainText('No unplanned or extra work in this period.');
+  await expect(fallback.getByRole('heading')).toHaveText('Counted as unplanned · 16 h');
+  await expect(fallback).toContainText('Sep 2026 has no single sprint');
+
+  // most hours first, each with why it counts and its hours
+  const rows = fallback.locator('[data-test="unplanned-issue"]');
+
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('PROJ-1');
+  await expect(rows.nth(0)).toContainText('Login loops on expired token');
+  await expect(rows.nth(0)).toContainText('Bug created in Sep 2026');
+  await expect(rows.nth(0)).toContainText('12 h');
+  await expect(rows.nth(0).getByRole('link', { name: /Open in Jira/ })).toHaveAttribute('href', 'https://jira.example.local/browse/PROJ-1');
+  await expect(rows.nth(1).getByRole('link')).toHaveCount(0);
 });
 
 test('Priya sees her own effort without the Team tab or confirm buttons', async ({ page }) => {

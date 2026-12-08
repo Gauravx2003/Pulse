@@ -173,7 +173,7 @@ class BuildRoutesTest
 
         JsonObject manager = get(API + "/prs/" + prA + "/build", RoleMatrix.MANAGER);
 
-        assertTrue(manager.getBoolean("canDispute"));
+        assertFalse(manager.getBoolean("canDispute"), "only the author disputes; the manager decides");
         assertTrue(manager.getBoolean("canDecide"));
 
         assertEquals(403, api.get(API + "/prs/00000000-0000-0000-0000-000000000000/build",
@@ -211,7 +211,8 @@ class BuildRoutesTest
         JsonObject reason = new JsonObject().put("reason", "test is flaky on the shared agent");
 
         assertEquals(403, post(dispute, RoleMatrix.PEER, reason).statusCode(), "a peer cannot see it");
-        assertEquals(403, post(dispute, RoleMatrix.ADMIN, reason).statusCode(), "all.view is not the author's manager");
+        assertEquals(403, post(dispute, RoleMatrix.ADMIN, reason).statusCode(), "all.view is not the author");
+        assertEquals(403, post(dispute, RoleMatrix.MANAGER, reason).statusCode(), "the direct manager decides, never disputes");
         assertEquals(400, post(dispute, RoleMatrix.EMPLOYEE, new JsonObject().put("reason", "flaky")).statusCode());
 
         HttpResponse<Buffer> raised = post(dispute, RoleMatrix.EMPLOYEE, reason);
@@ -219,7 +220,7 @@ class BuildRoutesTest
         assertEquals(200, raised.statusCode(), raised.bodyAsString());
         assertEquals("disputed", raised.bodyAsJsonObject().getJsonObject("check").getString("attribution"));
         assertEquals("open", raised.bodyAsJsonObject().getJsonObject("decision").getString("state"));
-        assertEquals(409, post(dispute, RoleMatrix.MANAGER, reason).statusCode(), "already disputed");
+        assertEquals(409, post(dispute, RoleMatrix.EMPLOYEE, reason).statusCode(), "already disputed");
 
         // the manager reads the reason where the break is listed on Build health
         JsonObject listed = get(API + "/build-health?from=2026-09-01&to=2026-09-30", RoleMatrix.MANAGER).getJsonObject("ownBreaks")

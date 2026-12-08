@@ -108,3 +108,32 @@ test('Rahul sees the team: KPIs, people, the period table and the pools', async 
   await expect(page.locator('main')).not.toContainText(ATTRIBUTION);
   await expectNoHorizontalScroll(page);
 });
+
+test('the team\'s Bugs people table sorts by column', async ({ page }) => {
+  await signIn(page, DEMO.manager);
+  await page.goto('/bugs-support');
+
+  const people = page.getByRole('table', { name: 'Bugs by person' });
+  const names = people.locator('tbody tr td:first-child');
+  const opens = people.locator('tbody tr td:nth-child(2)');
+
+  await expect(names).not.toHaveCount(0);
+
+  await people.getByRole('button', { name: 'Person' }).click();
+  await expect(people.getByRole('columnheader', { name: 'Person' })).toHaveAttribute('aria-sort', 'ascending');
+
+  const sorted = async (cells, order) => {
+    const values = await cells.allTextContents();
+    const keys = order === 'text' ? values : values.map(Number);
+
+    return JSON.stringify(keys) === JSON.stringify([...keys].sort(order === 'text' ? (a, b) => a.localeCompare(b) : order === 'desc' ? (a, b) => b - a : (a, b) => a - b));
+  };
+
+  await expect.poll(() => sorted(names, 'text')).toBe(true);
+
+  // numbers sort largest first, and a second click reverses
+  await people.getByRole('button', { name: 'Open bugs' }).click();
+  await expect.poll(() => sorted(opens, 'desc')).toBe(true);
+  await people.getByRole('button', { name: 'Open bugs' }).click();
+  await expect.poll(() => sorted(opens, 'asc')).toBe(true);
+});

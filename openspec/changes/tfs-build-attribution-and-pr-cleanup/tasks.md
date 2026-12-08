@@ -104,7 +104,7 @@ Groups 1 to 8 need no VPN. Group 9 needs the live TFS server.
 
   Verify: route tests: the author and their manager get 200, a peer Employee gets 403, and a deleted build returns preview-only evidence marked "No evidence" or with the preview's errors.
 - [x] 4.2 Dispute, Keep and Remove (design decision 6):
-  - **Dispute:** `POST /api/v1/pull-requests/{id}/build-disputes`, by the author or their direct manager, only on an own break, reason of 10 or more characters.
+  - **Dispute:** `POST /api/v1/pull-requests/{id}/build-disputes`, by the author only, only on an own break, reason of 10 or more characters.
   - **Keep or Remove:** `POST /api/v1/pull-requests/{id}/build-decision` `{decision, removed_as?, reason}`, by the direct manager or all.view, never on their own PR (422). Remove needs `removed_as`.
   - All calls are audited.
 

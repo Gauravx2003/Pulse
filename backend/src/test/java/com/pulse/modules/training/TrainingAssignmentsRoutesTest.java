@@ -180,6 +180,129 @@ class TrainingAssignmentsRoutesTest
         assertTrue(res.bodyAsJsonObject().getJsonArray("warnings").encode().contains("more than 16"), res.bodyAsString());
     }
 
+    @Test
+    void theScheduleShowsTheEndTheAssessmentDueDayAndTheWeeklyLoad() throws Exception
+    {
+        // Ownership & decision making: 4 weeks, 18 h. From Mon 5 Oct the period ends Sun 1 Nov; the
+        // assessment is due 3 working days later, Wed 4 Nov, or Thu 5 Nov with a holiday on Tue 3 Nov.
+        String path = "/api/v1/training/schedule?planId=" + plan("tp4") + "&startOn=2026-10-05";
+
+        HttpResponse<Buffer> res = api.get(path, as(RoleMatrix.MANAGER));
+
+        assertEquals(200, res.statusCode(), res.bodyAsString());
+
+        JsonObject body = res.bodyAsJsonObject();
+
+        assertEquals(4, body.getInteger("weeks"));
+        assertEquals("2026-11-01", body.getString("endOn"));
+        assertEquals(3, body.getInteger("assessmentWindowDays"));
+        assertEquals("2026-11-04", body.getString("assessmentDueOn"));
+        assertEquals(4.5, body.getDouble("weeklyHours"));
+        assertEquals(16.0, body.getDouble("weeklyHoursLimit"));
+        assertEquals(false, body.getBoolean("heavy"));
+
+        api.exec("INSERT INTO holidays (holiday_on, name, external_id) VALUES ('2026-11-03', 'Schedule test', 'schedule-test')");
+
+        try
+        {
+            JsonObject withHoliday = api.get(path + "&assessmentWindowDays=1", as(RoleMatrix.MANAGER)).bodyAsJsonObject();
+
+            assertEquals("2026-11-02", withHoliday.getString("assessmentDueOn"));
+
+            assertEquals("2026-11-05", api.get(path, as(RoleMatrix.MANAGER)).bodyAsJsonObject().getString("assessmentDueOn"));
+        }
+        finally
+        {
+            api.exec("DELETE FROM holidays WHERE external_id = 'schedule-test'");
+        }
+
+        assertEquals("invalid_parameter", code(api.get(path + "&assessmentWindowDays=31", as(RoleMatrix.MANAGER))));
+        assertEquals("invalid_parameter", code(api.get("/api/v1/training/schedule?planId=" + plan("tp4"), as(RoleMatrix.MANAGER))));
+        assertEquals(404, api.get("/api/v1/training/schedule?planId=" + java.util.UUID.randomUUID() + "&startOn=2026-10-05",
+                as(RoleMatrix.MANAGER)).statusCode());
+    }
+
+    @Test
+    void feedbackToAcknowledgeIsWaitingAndTheRatingAwaitsTheAssessment() throws Exception
+    {
+        // Arjun on the Jira discipline refresher (2 weeks, daily check-ins), mentored by Priya, started 10 days ago
+        String id = assign("arjun@pulse.demo", "tp3", "priya@pulse.demo", TODAY.minusDays(10)).getJsonArray("assigned")
+                .getJsonObject(0).getString("id");
+
+        TestApi.Session arjun = as("arjun@pulse.demo");
+
+        TestApi.Session priya = as("priya@pulse.demo");
+
+        JsonObject a = detail(arjun, id);
+
+        assertTrue(a.getInteger("periodsTotal") >= a.getJsonArray("periods").size(), a.encode());
+        assertEquals(0, a.getInteger("sessionsThisWeek"));
+        assertTrue(a.getInteger("sessionsPerWeek") >= 1);
+        assertEquals(0, a.getInteger("toAcknowledge"));
+
+        String period = a.getJsonArray("periods").getJsonObject(0).getString("key");
+
+        assertEquals(200, post(arjun, "/assignments/" + id + "/checkins", new JsonObject().put("periodStart", period)
+                .put("done", "Updated every ticket before stand-up.").put("hours", 1).put("confidence", 4)).statusCode());
+
+        JsonObject submitted = detail(priya, id).getJsonArray("checkIns").getJsonObject(0);
+
+        assertEquals(200, post(priya, "/checkins/" + submitted.getString("id") + "/review", new JsonObject().put("decision", "Verified")
+                .put("comment", "Good start on the habit.").put("version", submitted.getInteger("version"))).statusCode());
+
+        // One verified check-in alone gives a score, but no assessment or checkpoint is scored: awaiting
+        a = detail(arjun, id);
+
+        assertEquals(true, a.getJsonObject("rating").getBoolean("awaiting"), a.getJsonObject("rating").encode());
+        assertEquals(1, a.getInteger("toAcknowledge"));
+
+        JsonObject overall = api.get("/api/v1/training/rating?personId=" + person("arjun@pulse.demo"), arjun).bodyAsJsonObject();
+
+        assertEquals(true, overall.getBoolean("awaiting"), overall.encode());
+
+        // The list and the Training badge count the feedback item to acknowledge
+        JsonObject row = null;
+
+        for (Object o : api.get("/api/v1/training/assignments?personId=" + person("arjun@pulse.demo"), arjun).bodyAsJsonObject().getJsonArray("items"))
+        {
+            row = id.equals(((JsonObject) o).getString("id")) ? (JsonObject) o : row;
+        }
+
+        assertEquals(1, row.getInteger("toAcknowledge"));
+        assertTrue(badge(arjun) >= 1);
+
+        int before = badge(arjun);
+
+        assertEquals(200, post(arjun, "/assignments/" + id + "/acknowledgements", new JsonObject().put("key", "ci:" + period)
+                .put("agree", "Agreed").put("version", a.getInteger("version"))).statusCode());
+
+        assertEquals(0, detail(arjun, id).getInteger("toAcknowledge"));
+        assertEquals(before - 1, badge(arjun));
+
+        // A logged session answers every open request and counts for this week
+        for (String note : new String[] {"Can we look at my overdue tickets?", "Also the sprint board, please."})
+        {
+            assertEquals(200, post(arjun, "/assignments/" + id + "/session-requests", new JsonObject().put("note", note)).statusCode());
+        }
+
+        assertEquals(200, post(priya, "/assignments/" + id + "/sessions", new JsonObject().put("heldOn", TODAY.toString()).put("durationMin", 30)
+                .put("mode", "In person").put("topics", "Overdue tickets and the sprint board.")).statusCode());
+
+        a = detail(priya, id);
+
+        assertTrue(a.getJsonArray("requests").stream().allMatch(r -> ((JsonObject) r).getValue("handledOn") != null), a.getJsonArray("requests").encode());
+        assertEquals(1, a.getInteger("sessionsThisWeek"));
+    }
+
+    private static int badge(TestApi.Session session) throws Exception
+    {
+        HttpResponse<Buffer> res = api.get("/api/v1/notifications/badges", session);
+
+        assertEquals(200, res.statusCode(), res.bodyAsString());
+
+        return res.bodyAsJsonObject().getJsonObject("badges").getInteger("training", 0);
+    }
+
     // ------------------------------------------------------------------ check-ins
 
     @Test

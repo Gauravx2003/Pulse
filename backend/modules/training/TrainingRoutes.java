@@ -13,8 +13,11 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.BiFunction;
 
 /**
@@ -50,6 +53,8 @@ import java.util.function.BiFunction;
  * GET    /mentors                               Mentors table (training.manage)
  * GET    /suggestions/onboarding                joiners under 3 months without a plan (training.manage)
  * GET    /mentor-options                        people in scope who can sign in, as mentor choices (training.manage)
+ * GET    /schedule?planId=&startOn=&assessmentWindowDays=   an assignment's end, assessment due day and weekly load
+ *                                                before it is made (training.manage)
  * GET    /onboarding?personId=                  a new joiner's onboarding plan (people.onboarding)
  * GET    /reminders                             the caller's training Action Center items (training.manage)
  * GET    /rating?personId=                      the overall training rating
@@ -314,6 +319,35 @@ public final class TrainingRoutes
                 .handler(rc -> mentoring.mentors(PolicyService.user(rc))
                         .onSuccess(items -> rc.json(new JsonObject().put("items", items))).onFailure(rc::fail));
 
+        // GET /api/v1/training/schedule?planId=&startOn=&assessmentWindowDays=: the Assign form's preview
+        router.get("/schedule").handler(policy.requires("training.manage")).handler(rc ->
+        {
+            UUID planId = Ids.parse(rc.queryParams().get("planId"));
+
+            LocalDate startOn = date(rc.queryParams().get("startOn"));
+
+            String window = rc.queryParams().get("assessmentWindowDays");
+
+            Integer days = window == null || window.isBlank() ? null : windowDays(window);
+
+            if (planId == null)
+            {
+                rc.fail(ApiException.badRequest("invalid_parameter", "Choose the plan.").field("planId"));
+            }
+            else if (startOn == null)
+            {
+                rc.fail(ApiException.badRequest("invalid_parameter", "Choose the start date.").field("startOn"));
+            }
+            else if (window != null && !window.isBlank() && days == null)
+            {
+                rc.fail(ApiException.badRequest("invalid_parameter", "The assessment window is 1 to 30 working days.").field("assessmentWindowDays"));
+            }
+            else
+            {
+                assignments.schedule(planId, startOn, days).onSuccess(rc::json).onFailure(rc::fail);
+            }
+        });
+
         router.get("/mentor-options").handler(policy.requires("training.manage"))
                 .handler(rc -> mentoring.mentorOptions(PolicyService.user(rc))
                         .onSuccess(items -> rc.json(new JsonObject().put("items", items))).onFailure(rc::fail));
@@ -412,6 +446,34 @@ public final class TrainingRoutes
             return rc.body() == null || rc.body().length() == 0 ? null : rc.body().asJsonObject();
         }
         catch (RuntimeException e)
+        {
+            return null;
+        }
+    }
+
+    /** A yyyy-MM-dd query value, or null. */
+    private static LocalDate date(String value)
+    {
+        try
+        {
+            return value == null ? null : LocalDate.parse(value);
+        }
+        catch (DateTimeParseException e)
+        {
+            return null;
+        }
+    }
+
+    /** An assessment window of 1 to 30 working days, or null. */
+    private static Integer windowDays(String value)
+    {
+        try
+        {
+            int n = Integer.parseInt(value.trim());
+
+            return n >= 1 && n <= 30 ? n : null;
+        }
+        catch (NumberFormatException e)
         {
             return null;
         }

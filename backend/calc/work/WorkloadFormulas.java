@@ -1319,8 +1319,8 @@ public final class WorkloadFormulas implements FormulaModule
      * Each issue's Dev window ({@link Planned}), from Start Time (Dev) to End Time (Dev) ({@code deadline_at}, V299),
      * weighted so an unestimated ticket never counts as a whole focus day:
      * <ul>
-     *   <li>Start and End on the same day: {@link Workload#sameDayHours} (the exact duration when 0.5 h to 6 h, else
-     *       {@value Workload#SAME_DAY_DEFAULT_HOURS}), left in full while that day is today or later and inside the
+     *   <li>Start and End on the same day: {@link Workload#sameDayHours} (the exact duration, at most
+     *       {@value Workload#SAME_DAY_MAX_HOURS}; under half an hour {@value Workload#SAME_DAY_DEFAULT_HOURS}), left in full while that day is today or later and inside the
      *       issue's sprint;</li>
      *   <li>over several days: {@link Workload#unestimatedDailyHours} (by issue type) per working day of the person,
      *       for {@code hours} over the whole window, for {@code left} from today (or Start Time (Dev), when later) to

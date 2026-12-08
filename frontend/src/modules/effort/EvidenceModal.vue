@@ -1,6 +1,6 @@
 <script setup>
 // Evidence modal (reference 7.4): kind, ref and title; Hours, Points, Status and Given by; how it was
-// detected; the culture values it credits.
+// detected; the culture values it credits; Open in Jira when the ref is a synced issue (its `url`).
 import { Badge } from '@/kit/index.js';
 import { formatDateWithYear } from '@/ui/format.js';
 import { PlModal } from '@/ui/index.js';
@@ -42,6 +42,9 @@ const emit = defineEmits(['close']);
       </div>
     </div>
     <template #actions>
+      <a v-if="item && item.url" class="pl-btn" :href="item.url" target="_blank" rel="noopener noreferrer" data-test="evidence-jira">
+        Open in Jira<span class="pl-sr-only"> {{ item.ref }}, opens in a new tab</span>
+      </a>
       <button type="button" class="pl-btn" @click="emit('close')">Close</button>
     </template>
   </PlModal>

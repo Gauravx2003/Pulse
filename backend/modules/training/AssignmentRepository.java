@@ -182,6 +182,16 @@ final class AssignmentRepository extends ScopedRepository
                 Tuple.of(assignmentId));
     }
 
+    /** The check-ins of several assignments, for their feedback keys: {@code [{assignmentId, periodStart, status, comment}]}. */
+    Future<JsonArray> checkInsOf(UUID[] assignmentIds)
+    {
+        return queryList("""
+                SELECT assignment_id AS "assignmentId", period_start AS "periodStart", status, comment
+                FROM training_checkins WHERE assignment_id = ANY($1) ORDER BY period_start
+                """,
+                Tuple.of((Object) assignmentIds));
+    }
+
     /** One check-in with its assignment id, or null. */
     Future<JsonObject> checkIn(UUID id)
     {

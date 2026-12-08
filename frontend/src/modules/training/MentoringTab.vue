@@ -21,31 +21,45 @@
       </PlTable>
     </PlCard>
 
-    <AssignmentDetail v-if="selectedId" :assignment-id="selectedId" @changed="load" />
+    <PlCard title="Your mentees" subtitle="Every plan you mentor · click a row to open it">
+      <PlTable :columns="menteeColumns" :rows="mentees" row-key="id" label="Your mentees" clickable empty-text="No mentees yet." @row-click="pickMentee($event)">
+        <template #cell-personName="{ row }"><b>{{ row.personName }}</b></template>
+        <template #cell-period="{ row }">{{ span(row.startOn, row.end) }}</template>
+        <template #cell-stage="{ row }"><Badge :text="row.stage" :tone="stageTone(row.stage)" /></template>
+        <template #cell-progress="{ row }">{{ progress(row) }}%</template>
+      </PlTable>
+    </PlCard>
+
+    <AssignmentDetail v-if="selectedId" :assignment-id="selectedId" :answer-request-id="requestId" @changed="load" />
   </template>
 </template>
 
 <script setup>
 // Mentoring (reference mentorDash): the mentor's Pending-for-you list and KPIs from GET
-// /training/mentoring/pending; an item opens that assignment's detail, where the mentor verifies
+// /training/mentoring/pending, and every plan they mentor (GET /training/assignments, the mentor
+// role) so a mentee can be opened before anything is pending; an item or a mentee opens the detail, where the mentor verifies
 // check-ins, logs sessions and writes reviews. Checkpoint ratings open the 360° form in Reviews.
 import { computed, ref } from 'vue';
 import { api } from '@/api/client.js';
-import { StatTile } from '@/kit/index.js';
+import { Badge, StatTile } from '@/kit/index.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlKpiRow, PlLoading, PlTable } from '@/ui/index.js';
 import AssignmentDetail from './AssignmentDetail.vue';
-import { rating } from './presentation.js';
+import { progress, rating, span, stageTone } from './presentation.js';
 
 const data = ref(null);
 const error = ref('');
 const selectedId = ref('');
+const requestId = ref('');
+const mentees = ref([]);
 
 async function load() {
   error.value = '';
 
   try {
-    const res = await api.get('/training/mentoring/pending');
+    const [res, list] = await Promise.all([api.get('/training/mentoring/pending'), api.get('/training/assignments')]);
+
+    mentees.value = list.items.filter((x) => x.roles.includes('mentor'));
 
     // PlTable needs a unique key per row.
     res.items = res.items.map((x, i) => ({ ...x, key: `${x.type}-${x.assignmentId}-${i}` }));
@@ -67,11 +81,28 @@ const columns = [
 
 const rowKey = 'key';
 
-const selectedName = computed(() => data.value.items.find((x) => x.assignmentId === selectedId.value)?.personName ?? null);
+function pickMentee(row) {
+  selectedId.value = row.id;
+  requestId.value = '';
+}
 
+const menteeColumns = [
+  { key: 'personName', label: 'Trainee' },
+  { key: 'planName', label: 'Plan' },
+  { key: 'period', label: 'Period' },
+  { key: 'stage', label: 'Stage' },
+  { key: 'progress', label: 'Progress', num: true },
+];
+
+const selectedName = computed(
+  () => mentees.value.find((x) => x.id === selectedId.value)?.personName ?? data.value.items.find((x) => x.assignmentId === selectedId.value)?.personName ?? null,
+);
+
+// A "Session requested" item opens the plan with Log session ready to answer it.
 function open(row) {
   if (!row.reviewRequestId) {
     selectedId.value = row.assignmentId;
+    requestId.value = row.requestId ?? '';
   }
 }
 </script>

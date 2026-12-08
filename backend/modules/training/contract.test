@@ -30,6 +30,7 @@ GET /api/v1/training/mentoring/pending => 200 200 200 200 200 200
 GET /api/v1/training/mentors => 200 200 403 403 403 403
 GET /api/v1/training/suggestions/onboarding => 200 200 403 403 403 403
 GET /api/v1/training/mentor-options => 200 200 403 403 403 403
+GET /api/v1/training/schedule?planId={id:training_plans.external_id=tp1}&startOn=2026-10-05 => 200 200 403 403 403 403
 GET /api/v1/training/onboarding?personId={person:anjali@pulse.demo} => 200 200 403 403 200 403
 GET /api/v1/training/reminders => 200 200 403 403 403 403
 GET /api/v1/training/rating?personId={person:anjali@pulse.demo} => 200 200 403 403 200 403

@@ -400,8 +400,8 @@ function saved() {
         <StatTile eyebrow="Unassigned bug pool" :value="num(teamKpis.unassigned, 0)" foot="Open bugs anyone can pick up" />
       </PlKpiRow>
 
-      <PlCard title="People" subtitle="Open bugs by assignee · resolved bugs by fixer · click a person to open them">
-        <PlTable :columns="BUG_PEOPLE_COLUMNS" :rows="peopleRows" row-key="id" label="Bugs by person" clickable empty-text="Nobody to show." @row-click="openPerson" />
+      <PlCard title="People" subtitle="Open bugs by assignee · resolved bugs by fixer · click a column to sort, a person to open them">
+        <PlTable :columns="BUG_PEOPLE_COLUMNS" :rows="peopleRows" row-key="id" label="Bugs by person" sortable clickable empty-text="Nobody to show." @row-click="openPerson" />
       </PlCard>
 
       <PlCard :title="historyTitle" subtitle="Bugs by the date they were created · fixes by the date they were resolved">

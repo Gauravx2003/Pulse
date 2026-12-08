@@ -177,7 +177,7 @@ async function saved() {
       </div>
 
       <div class="pl-caption">
-        {{ val(build.definitionName) ?? 'Build' }} · build {{ build.externalId }}
+        <template v-if="val(build.definitionName)">Pipeline <span class="pl-mono pipeline" data-test="build-pipeline">{{ val(build.definitionName) }}</span> · </template>build {{ build.externalId }}
         <template v-if="val(build.finishedAt) || val(build.startedAt)"> · {{ formatDate(val(build.finishedAt) ?? val(build.startedAt)) }}</template>
         <template v-if="build.policyBlocking === false"> · optional policy</template>
         <template v-if="build.stale"> · evaluation stale</template>
@@ -246,6 +246,10 @@ async function saved() {
 </template>
 
 <style scoped>
+.pipeline {
+  color: var(--ink);
+}
+
 .build {
   display: grid;
   gap: var(--space-2);

@@ -108,7 +108,7 @@ For a red run with new commits since the previous run, the system SHALL show the
 - **THEN** no commit range or pull request is shown for it
 
 ### Requirement: Disputing an own PR break
-The author of a pull request, or their direct manager, SHALL be able to dispute an own PR break with a written reason of 10 or more characters. A disputed break SHALL keep counting until a manager decides it. Raising a dispute SHALL be audited.
+The author of a pull request, and only the author, SHALL be able to dispute an own PR break with a written reason of 10 or more characters; their direct manager decides it, or Keeps or Removes the build without a dispute. A disputed break SHALL keep counting until a manager decides it. Raising a dispute SHALL be audited.
 
 #### Scenario: Author disputes
 - **WHEN** an author disputes a `test` break with the reason "test is flaky on the shared agent"

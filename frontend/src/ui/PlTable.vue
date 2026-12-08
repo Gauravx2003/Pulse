@@ -13,9 +13,9 @@
             :key="col.key"
             scope="col"
             :class="{ num: col.num }"
-            :aria-sort="sortable && sort.key === col.key ? (sort.desc ? 'descending' : 'ascending') : undefined"
+            :aria-sort="canSort(col) && sort.key === col.key ? (sort.desc ? 'descending' : 'ascending') : undefined"
           >
-            <button v-if="sortable" type="button" class="pl-sort" :class="{ 'is-active': sort.key === col.key }" @click="sortBy(col)">
+            <button v-if="canSort(col)" type="button" class="pl-sort" :class="{ 'is-active': sort.key === col.key }" @click="sortBy(col)">
               {{ col.label }}<span class="pl-sort-arrow" aria-hidden="true">{{ arrow(col) }}</span>
             </button>
             <template v-else>{{ col.label }}</template>
@@ -45,13 +45,14 @@
 // scrolls sideways; numbers right-aligned in mono; clickable rows open on click or Enter. A missing
 // value shows "—", never null or undefined. With `sortable`, a click on a header sorts by that column (numbers
 // largest first, text A to Z; a second click reverses); missing values always go last. Numbers are read from shown
-// text too ("3.5 h"), so rows need no extra fields.
+// text too ("3.5 h"), so rows need no extra fields; a column whose shown text does not sort well names the row field to
+// sort by (`sortBy`), and a column that cannot be sorted says `sortable: false`. Numbers go before text in one column.
 import { computed, reactive } from 'vue';
 import PlEmpty from './PlEmpty.vue';
 import PlLoading from './PlLoading.vue';
 
 const props = defineProps({
-  /** [{ key, label, num? }] */
+  /** [{ key, label, num?, sortBy?, sortable? }] */
   columns: { type: Array, required: true },
   rows: { type: Array, default: () => [] },
   /** Accessible name of the table and its scroll region. */
@@ -81,6 +82,10 @@ function onKey(event, row) {
 }
 
 const sort = reactive({ key: '', desc: false });
+
+function canSort(col) {
+  return props.sortable && col.sortable !== false;
+}
 
 function sortBy(col) {
   if (sort.key === col.key) {
@@ -121,10 +126,11 @@ const shownRows = computed(() => {
   }
 
   const sign = sort.desc ? -1 : 1;
+  const field = props.columns.find((c) => c.key === sort.key)?.sortBy || sort.key;
 
   return [...props.rows].sort((a, b) => {
-    const x = sortValue(a[sort.key]);
-    const y = sortValue(b[sort.key]);
+    const x = sortValue(a[field]);
+    const y = sortValue(b[field]);
 
     if (x === null || y === null) {
       return x === y ? 0 : x === null ? 1 : -1;
@@ -132,6 +138,10 @@ const shownRows = computed(() => {
 
     if (typeof x === 'number' && typeof y === 'number') {
       return sign * (x - y);
+    }
+
+    if (typeof x !== typeof y) {
+      return typeof x === 'number' ? -1 : 1;
     }
 
     return sign * String(x).localeCompare(String(y));

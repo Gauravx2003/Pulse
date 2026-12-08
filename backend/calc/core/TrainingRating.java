@@ -81,7 +81,7 @@ public final class TrainingRating
     /**
      * {@code periods}: the check-in periods from the start to the end of the training period or today,
      * latest first. Daily periods are working days (weekends and holidays left out); weekly periods run
-     * Monday to Friday, the first one from the start; monthly periods are calendar months, the first one
+     * Monday to Friday, the first one from the start (a weekend start begins with the next week); monthly periods are calendar months, the first one
      * from the start.
      *
      * @return {@code [{key, label, from, to, current}]}; {@code current} when the period has not ended
@@ -111,8 +111,13 @@ public final class TrainingRating
             {
                 LocalDate to = m.plusDays(4);
 
-                out.add(period(m.toString(), "Week of " + CalendarFormat.date(m), m.isBefore(start) ? start : m, to,
-                        !to.isBefore(today)));
+                LocalDate from = m.isBefore(start) ? start : m;
+
+                // a start on a Saturday or Sunday leaves that Monday-to-Friday week without a training day
+                if (!from.isAfter(to))
+                {
+                    out.add(period(m.toString(), "Week of " + CalendarFormat.date(m), from, to, !to.isBefore(today)));
+                }
 
                 m = m.plusDays(7);
             }

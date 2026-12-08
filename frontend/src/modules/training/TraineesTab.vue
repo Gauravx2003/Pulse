@@ -44,13 +44,11 @@
       </PlTable>
     </PlCard>
 
-    <FormModal
+    <AssignPlanModal
       :open="assignOpen"
-      title="Assign training plan"
-      :fields="assignFields"
+      :plans="plans"
+      :people="options"
       :initial="assignInitial"
-      submit-label="Assign"
-      :save="assign"
       @close="assignOpen = false"
       @saved="onAssigned"
     />
@@ -61,14 +59,14 @@
 // Trainees & assignments (reference trTrainees): every visible assignment, the Assign plan modal
 // (POST /training/assignments: people already on a plan are skipped, a heavy load is a warning), the
 // onboarding suggestions and the Mentors table. A row opens the plan detail with the manager's actions.
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import { api } from '@/api/client.js';
 import { Badge } from '@/kit/index.js';
 import { refreshNotifications } from '@/shell/notifications.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlLoading, PlTable, showToast } from '@/ui/index.js';
 import AssignmentDetail from './AssignmentDetail.vue';
-import FormModal from './FormModal.vue';
+import AssignPlanModal from './AssignPlanModal.vue';
 import { progress, rating, span, stageTone } from './presentation.js';
 
 const items = ref(null);
@@ -123,58 +121,17 @@ const mentorColumns = [
   { key: 'lastSessionOn', label: 'Last session' },
 ];
 
-const assignFields = computed(() => [
-  { key: 'personId', label: 'Person', type: 'select', required: true, options: options.value.map((o) => ({ value: o.personId, label: o.name })) },
-  { key: 'planId', label: 'Plan', type: 'select', required: true, options: plans.value.map((p) => ({ value: p.id, label: `${p.name} · ${p.weeks} weeks` })) },
-  {
-    key: 'mentorId',
-    label: 'Mentor',
-    type: 'select',
-    required: true,
-    options: options.value.map((o) => ({ value: o.id, label: `${o.name}${o.title ? ` · ${o.title}` : ''} · mentoring ${o.mentoring}` })),
-  },
-  { key: 'startOn', label: 'Start date', type: 'date', required: true },
-  { key: 'cadence', label: 'Check-in cadence', type: 'select', options: ['Daily', 'Weekly', 'Monthly'].map((c) => ({ value: c, label: c })) },
-  { key: 'meetingFrequency', label: 'Mentor meetings', type: 'select', options: ['Daily', 'Twice a week', 'Weekly'].map((c) => ({ value: c, label: c })) },
-  { key: 'assessmentWindowDays', label: 'Working days for the assessment', type: 'number' },
-]);
-
 function openAssign(suggestion) {
   const onboarding = plans.value.find((p) => /onboarding/i.test(p.name));
 
-  assignInitial.value = {
-    personId: suggestion?.id ?? '',
-    planId: suggestion && onboarding ? onboarding.id : '',
-    cadence: 'Weekly',
-    meetingFrequency: 'Weekly',
-    assessmentWindowDays: '3',
-  };
-
+  assignInitial.value = { personId: suggestion?.id ?? '', planId: suggestion && onboarding ? onboarding.id : '' };
   assignOpen.value = true;
 }
 
-let lastResult = null;
-
-async function assign(v) {
-  lastResult = await api.post(
-    '/training/assignments',
-    {
-      personIds: [v.personId],
-      planIds: [v.planId],
-      mentorId: v.mentorId,
-      startOn: v.startOn,
-      cadence: v.cadence,
-      meetingFrequency: v.meetingFrequency,
-      assessmentWindowDays: v.assessmentWindowDays,
-    },
-    { quiet: true },
-  );
-}
-
-async function onAssigned() {
+async function onAssigned(result) {
   assignOpen.value = false;
 
-  const r = lastResult ?? {};
+  const r = result ?? {};
   const made = (r.assigned ?? []).length;
   const skipped = (r.skipped ?? []).map((s) => `${s.personName}: ${s.reason ?? 'skipped'}`);
   const warn = (r.warnings ?? []).map((w) => w.message ?? w).join(' ');

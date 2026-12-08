@@ -177,7 +177,30 @@ class PrViewsTest
         assertFalse(passDot.containsKey("why"));
     }
 
-    private static JsonObject dot(JsonObject row, String key)
+    /** An Abandoned PR is listed with its dots, but its checks count toward no share, as the figures leave it out. */
+    @Test
+    void anAbandonedPrIsListedButLeftOutOfTheCheckShares()
+    {
+        JsonObject rules = RuleCatalogue.defaults();
+
+        JsonObject failing = pr("1", "fixed stuff", "master");
+
+        JsonObject abandoned = pr("2", "Product 8.2.10 | ABC-124 | NCM | Fix restore", "master").put("status", "Abandoned");
+
+        JsonObject view = PrViews.person("a", List.of(failing, abandoned), rules, Set.of(), new JsonObject());
+
+        assertEquals(2, view.getJsonArray("prs").size());
+        assertEquals("pass", dot(view.getJsonArray("prs").getJsonObject(1), "title").getString("state"));
+
+        JsonObject title = view.getJsonArray("checkShare").stream().map(c -> (JsonObject) c)
+                .filter(c -> "title".equals(c.getString("k"))).findFirst().orElseThrow();
+
+        assertEquals(0, title.getInteger("passed"));
+        assertEquals(1, title.getInteger("judged"));
+        assertEquals(0, title.getInteger("pct"));
+    }
+
+        private static JsonObject dot(JsonObject row, String key)
     {
         return row.getJsonArray("checks").stream().map(c -> (JsonObject) c).filter(c -> key.equals(c.getString("k"))).findFirst().orElseThrow();
     }

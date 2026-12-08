@@ -7,3 +7,11 @@ POST /api/v1/roadmap/milestones/{milestone:Lead a cross-team epic (tenant rate l
 PUT /api/v1/roadmap/people/{person:priya@pulse.demo}/skills {"skill":"System design","current":9,"needed":4} => 400 400 403 403 403 403
 # removing is idempotent: a skill that is not there succeeds with nothing to remove
 DELETE /api/v1/roadmap/people/{person:priya@pulse.demo}/skills/00000000-0000-0000-0000-000000000000 => 204 204 403 403 403 403
+# milestone completion (change roadmap-milestone-completion): every viewer may update or request Done (the service checks the person or manager)
+PATCH /api/v1/roadmap/milestones/{milestone:Lead a cross-team epic (tenant rate limiting)} {"version":"x"} => 400 400 400 400 400 400
+POST /api/v1/roadmap/milestones/{milestone:Lead a cross-team epic (tenant rate limiting)}/request-done {"version":"x"} => 400 400 400 400 400 400
+POST /api/v1/roadmap/milestones/{milestone:Lead a cross-team epic (tenant rate limiting)}/complete {"version":"x"} => 400 400 403 403 403 403
+POST /api/v1/roadmap/milestones/{milestone:Lead a cross-team epic (tenant rate limiting)}/send-back {"version":"x"} => 400 400 403 403 403 403
+PUT /api/v1/roadmap/people/{person:priya@pulse.demo}/promotion-target {"targetLevel":"L7","targetTitle":"Senior Engineer","targetOn":"2027-04"} => 400 400 403 403 403 403
+# clearing is idempotent: Arjun has no promotion target, so nothing is removed
+DELETE /api/v1/roadmap/people/{person:arjun@pulse.demo}/promotion-target => 204 204 403 403 403 403

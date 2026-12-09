@@ -26,7 +26,9 @@ const emit = defineEmits(['open', 'confirm', 'reject']);
           <span v-if="showPerson" class="pl-caption">· {{ item.personName }}</span>
         </span>
         <span class="title">{{ item.title }}</span>
-        <span class="pl-caption">{{ givenBy(item.requestedBy) }} · {{ num(item.hours) }} h</span>
+        <span class="pl-caption">
+          {{ givenBy(item.requestedBy) }} · {{ num(item.hours) }} h<template v-if="item.hoursAll != null"> in period · {{ num(item.hoursAll) }} h in all</template>
+        </span>
       </button>
       <span class="side">
         <span class="pl-mono points">+{{ num(item.points, 2) }}</span>

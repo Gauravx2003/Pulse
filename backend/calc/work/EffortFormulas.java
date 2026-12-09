@@ -90,6 +90,33 @@ public final class EffortFormulas implements FormulaModule
             FROM extra_items x
             """;
 
+    /**
+     * Untracked useful work ({@code $1} person, {@code $2}..{@code $3} the period): the person's PRs merged in the
+     * period with no work item key, oldest first. Detection makes one item of each; the Person tab lists them.
+     */
+    static final String UNTRACKED_PRS = """
+            SELECT p.number, p.title, p.tool, p.repo, p.url, (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date AS merged
+            FROM pull_requests_with_people p
+            WHERE p.author_id = $1 AND p.status = 'Completed' AND coalesce(p.work_item_key, '') = ''
+              AND p.merged_at IS NOT NULL
+              AND (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+            ORDER BY p.merged_at, p.number""";
+
+    /**
+     * Reviews for others ({@code $1} person, {@code $2}..{@code $3} the period): one row per review by the person
+     * on a PR someone else authored and opened in the period, with the PR's first-review turnaround
+     * ({@code hours}). Detection counts them into one item; the Person tab lists them.
+     */
+    static final String REVIEWS_FOR_OTHERS = """
+            SELECT p.number, p.title, p.tool, p.repo, p.url, a.name AS author, r.vote,
+                   (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date AS opened,
+                   (r.reviewed_at AT TIME ZONE 'Asia/Kolkata')::date AS reviewed, p.first_review_hours AS hours
+            FROM pr_reviews_with_people r JOIN pull_requests_with_people p ON p.id = r.pull_request_id
+            LEFT JOIN people a ON a.id = p.author_id
+            WHERE r.reviewer_id = $1 AND p.author_id IS DISTINCT FROM $1
+              AND (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+            ORDER BY p.opened_at, p.number""";
+
     @Override
     public String id()
     {
@@ -129,6 +156,11 @@ public final class EffortFormulas implements FormulaModule
             Future<JsonArray> items = WorkSql.rows(ctx, ITEM_ROW + " WHERE x.person_id = $1 AND x.occurred_on BETWEEN $2 AND $3 "
                     + "ORDER BY x.occurred_on, x.id", Tuple.of(person, from(period), to(period)));
 
+            // an item stores its issue's hours over all time (a ticket carried in from earlier sprints brings them all):
+            // the period counts only the hours worked on it inside the period
+            Future<Map<String, Double>> inPeriod = items.compose(rows -> itemHoursInPeriod(ctx, person, from(period), to(period),
+                    list(rows)));
+
             Future<Object> visits = ctx.optional("people.visitPointsByRef", new JsonObject().put("person", person.toString()));
 
             // a sprint period has a start, so its items tell planned from unplanned; any other period falls back
@@ -136,13 +168,20 @@ public final class EffortFormulas implements FormulaModule
 
             Future<JsonObject> fallback = sprint ? Future.succeededFuture(null) : fallbackUnplanned(ctx, person, period);
 
-            return Future.all(work, items, visits, fallback).map(all ->
+            // work with no hours to show: listed and counted on the Person tab, never a share of the hour bar
+            Tuple range = Tuple.of(person, from(period), to(period));
+
+            Future<JsonArray> untracked = WorkSql.rows(ctx, UNTRACKED_PRS, range);
+
+            Future<JsonArray> reviews = WorkSql.rows(ctx, REVIEWS_FOR_OTHERS, range);
+
+            return Future.all(List.of(work, items, inPeriod, visits, fallback, untracked, reviews)).map(all ->
             {
                 JsonObject time = (JsonObject) work.result();
 
                 JsonObject visitPoints = visits.result() instanceof JsonObject v ? v : null;
 
-                List<JsonObject> list = list(items.result());
+                List<JsonObject> list = Effort.inPeriod(list(items.result()), inPeriod.result());
 
                 JsonObject totals = Effort.totals(list, time.getDouble("logged"), ctx.rules(), visitPoints);
 
@@ -162,7 +201,9 @@ public final class EffortFormulas implements FormulaModule
                 return (Object) time.copy().mergeIn(totals)
                         .put("items", withPoints)
                         .put("planning", Effort.planningSignal(totals.getInteger("share"), ctx.rules()))
-                        .put("requesters", Effort.requesters(list));
+                        .put("requesters", Effort.requesters(list))
+                        .put("untrackedPrs", untracked.result())
+                        .put("reviewsForOthers", reviews.result());
             });
         });
     }
@@ -447,18 +488,9 @@ public final class EffortFormulas implements FormulaModule
                     WHERE c.person_id = $1 AND c.commit_date BETWEEN $2 AND $3 AND i.assignee_id <> $1
                     GROUP BY i.id, i.key, i.summary, a.name""", range);
 
-            Future<JsonArray> untracked = WorkSql.rows(ctx, """
-                    SELECT p.number, p.title, p.tool, (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date AS merged
-                    FROM pull_requests_with_people p
-                    WHERE p.author_id = $1 AND p.status = 'Completed' AND coalesce(p.work_item_key, '') = ''
-                      AND p.merged_at IS NOT NULL
-                      AND (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
+            Future<JsonArray> untracked = WorkSql.rows(ctx, UNTRACKED_PRS, range);
 
-            Future<JsonArray> reviews = WorkSql.rows(ctx, """
-                    SELECT p.first_review_hours AS hours
-                    FROM pr_reviews_with_people r JOIN pull_requests_with_people p ON p.id = r.pull_request_id
-                    WHERE r.reviewer_id = $1 AND p.author_id IS DISTINCT FROM $1
-                      AND (p.opened_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3""", range);
+            Future<JsonArray> reviews = WorkSql.rows(ctx, REVIEWS_FOR_OTHERS, range);
 
             // the person's tickets with the same hours Bugs & support and utilization show (work.supportTickets)
             Future<Object> support = ctx.get(WorkloadFormulas.SUPPORT_TICKETS, new JsonObject().put("person", person.toString()));
@@ -628,6 +660,81 @@ public final class EffortFormulas implements FormulaModule
                                      ORDER BY t.occurred_at DESC LIMIT 1)) IN (%s)) AS "takenOverOn"
                 FROM issues i WHERE i.id IN (SELECT issue_id FROM worked)""".formatted(started), range);
 
+        Future<Map<String, JsonObject>> hours = issueHoursInPeriod(ctx, person, from, to);
+
+        return Future.all(issues, hours).map(all -> Effort.fallbackUnplanned(list(issues.result()), hours.result(), from, to));
+    }
+
+    /**
+     * The hours the person worked inside {@code from}..{@code to} on the issues behind the given items, by issue key
+     * ({@link #issueHoursInPeriod}). Only an item whose ref is an issue with tracked time (any worklog, or a work interval
+     * of the person) is in the map, at 0 when none of that time falls in the period; untracked PRs, reviews and visits,
+     * and refs that are no issue, never are and keep their stored hours.
+     */
+    private static Future<Map<String, Double>> itemHoursInPeriod(CalcContext ctx, UUID person, LocalDate from, LocalDate to,
+                                                                 List<JsonObject> items)
+    {
+        Set<String> refs = new HashSet<>();
+
+        for (JsonObject item : items)
+        {
+            if (Effort.issueBacked(item))
+            {
+                refs.add(item.getString("ref"));
+            }
+        }
+
+        if (refs.isEmpty())
+        {
+            return Future.succeededFuture(Map.of());
+        }
+
+        Future<JsonArray> issues = WorkSql.rows(ctx, """
+                SELECT i.key, i.id::text AS "issueId"
+                FROM issues i
+                WHERE i.key = ANY($2::text[])
+                  AND (EXISTS (SELECT 1 FROM worklogs w WHERE w.issue_id = i.id)
+                       OR EXISTS (SELECT 1 FROM issue_work_intervals_with_person iv
+                                  WHERE iv.issue_id = i.id AND iv.person_id = $1 AND iv.starts_at IS NOT NULL))""",
+                Tuple.of(person, (Object) refs.toArray(String[]::new)));
+
+        Future<Map<String, JsonObject>> hours = issueHoursInPeriod(ctx, person, from, to);
+
+        return Future.all(issues, hours).map(all ->
+        {
+            Map<String, Double> out = new HashMap<>();
+
+            for (JsonObject issue : list(issues.result()))
+            {
+                double sum = 0;
+
+                JsonObject days = hours.result().get(issue.getString("issueId"));
+
+                if (days != null)
+                {
+                    for (String day : days.fieldNames())
+                    {
+                        sum += Workload.orZero(Workload.number(days, day));
+                    }
+                }
+
+                out.merge(issue.getString("key"), sum, Double::sum);
+            }
+
+            return out;
+        });
+    }
+
+    /**
+     * The person's hours per issue and day inside {@code from}..{@code to}: their worklogs on those days, or, on an
+     * issue without any worklog, their work intervals cut to the period ({@link WorkIntervals#issueEffort}).
+     *
+     * @return issue id to {@code {day: hours}}
+     */
+    private static Future<Map<String, JsonObject>> issueHoursInPeriod(CalcContext ctx, UUID person, LocalDate from, LocalDate to)
+    {
+        Tuple range = Tuple.of(person, from, to);
+
         Future<JsonArray> worklogs = WorkSql.rows(ctx, """
                 SELECT issue_id::text AS "issueId", work_date AS day, sum(hours) AS hours FROM worklogs_with_person
                 WHERE person_id = $1 AND work_date BETWEEN $2 AND $3 GROUP BY issue_id, work_date""", range);
@@ -645,7 +752,7 @@ public final class EffortFormulas implements FormulaModule
 
         Future<WorkloadFormulas.Days> days = WorkloadFormulas.days(ctx, person);
 
-        return Future.all(issues, worklogs, intervals, days).map(all ->
+        return Future.all(worklogs, intervals, days).map(all ->
         {
             Map<String, JsonObject> hours = new HashMap<>();
 
@@ -665,7 +772,7 @@ public final class EffortFormulas implements FormulaModule
             byIssue.forEach((issue, rows) -> hours.put(issue, WorkIntervals.issueEffort(rows, from, to, days.result().person(),
                     ctx.rules(), ctx.today(), ctx.now())));
 
-            return Effort.fallbackUnplanned(list(issues.result()), hours, from, to);
+            return hours;
         });
     }
 

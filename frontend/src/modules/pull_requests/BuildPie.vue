@@ -6,6 +6,7 @@
 //   beside the ring always shows every label and count, so nothing depends on colour or hover alone.
 // - A slice with an `id` is clickable (Enter too) and emits `select`.
 // - Parts with a zero count stay in the legend and get no slice.
+// - `format` writes a count and the total (hours as "12.5 h"); whole counts are shown as they are by default.
 import { computed, ref } from 'vue';
 
 const props = defineProps({
@@ -17,6 +18,8 @@ const props = defineProps({
   unit: { type: String, default: '' },
   /** Shown instead of the ring while every count is zero. */
   emptyText: { type: String, default: 'Nothing in this period.' },
+  /** Writes a count or the total, e.g. hours as "12.5 h". */
+  format: { type: Function, default: (n) => String(n) },
 });
 
 const emit = defineEmits(['select']);
@@ -95,7 +98,7 @@ function pick(slice) {
 }
 
 function text(slice) {
-  return `${slice.label}: ${slice.count} (${slice.share}%)`;
+  return `${slice.label}: ${props.format(slice.count)} (${slice.share}%)`;
 }
 </script>
 
@@ -124,13 +127,13 @@ function text(slice) {
           />
         </svg>
         <div class="centre" aria-hidden="true">
-          <span class="total pl-mono">{{ total }}</span>
+          <span class="total pl-mono">{{ format(total) }}</span>
           <span v-if="unit" class="pl-caption">{{ unit }}</span>
         </div>
         <div v-if="tip" class="tip" role="status" data-test="pie-tip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">
           <span class="key" :class="`s${tip.slice.slot % 8}`" aria-hidden="true" />
           <b>{{ tip.slice.label }}</b>
-          <span class="pl-mono">{{ tip.slice.count }} · {{ tip.slice.share }}%</span>
+          <span class="pl-mono">{{ format(tip.slice.count) }} · {{ tip.slice.share }}%</span>
         </div>
       </div>
 
@@ -144,7 +147,7 @@ function text(slice) {
         >
           <span class="key" :class="`s${i.slot % 8}`" aria-hidden="true" />
           <span class="name">{{ i.label }}</span>
-          <span class="pl-mono">{{ i.count }}</span>
+          <span class="pl-mono">{{ format(i.count) }}</span>
         </li>
       </ul>
     </template>

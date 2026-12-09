@@ -204,6 +204,37 @@ class BuildHealthTest
         assertFalse(summary.getJsonArray("builds").getJsonObject(0).containsKey("reviewerIds"));
     }
 
+    /**
+     * Every PR build row names its repo, build definition and Jira key, so Build health can tell apart the PRs raised
+     * for one ticket in several repos: a break takes its failed build's definition, a pass the PR's latest PR build's.
+     */
+    @Test
+    void buildRowsCarryRepoDefinitionAndJiraKey()
+    {
+        JsonObject failed = pr("f1", build("test", null).put("definitionName", "Server PR"))
+                .put("workItemKey", "ABC-12").put("buildDefinition", "Older definition");
+        JsonObject other = pr("f2", build("test", null)).put("repo", "ui").put("workItemKey", "ABC-12").put("buildDefinition", "UI PR");
+        JsonObject passed = pr("p1", null).put("buildState", "passed").put("repo", "agent").put("workItemKey", "ABC-12")
+                .put("buildDefinition", "Agent PR");
+
+        List<JsonObject> breaks = BuildHealth.breaks(List.of(failed, other, passed), new JsonObject());
+
+        assertEquals("core", breaks.get(0).getString("repo"));
+        assertEquals("Server PR", breaks.get(0).getString("definitionName"), "the failed build's own definition");
+        assertEquals("ABC-12", breaks.get(0).getString("workItemKey"));
+        assertEquals("UI PR", breaks.get(1).getString("definitionName"), "else the PR's latest PR build");
+        assertEquals("ui", breaks.get(1).getString("repo"));
+
+        JsonObject pass = BuildHealth.passed(List.of(failed, other, passed), new JsonObject()).get(0);
+
+        assertEquals("agent", pass.getString("repo"));
+        assertEquals("Agent PR", pass.getString("definitionName"));
+        assertEquals("ABC-12", pass.getString("workItemKey"));
+        assertEquals("ABC-12", BuildHealth.ownBreaks(breaks).getJsonArray("breaks").getJsonObject(1).getString("workItemKey"),
+                "the summary keeps them for the table");
+        assertNull(BuildHealth.breaks(List.of(pr("n1", build("test", null))), new JsonObject()).get(0).getString("workItemKey"));
+    }
+
     /** A disputed break carries the dispute's reason, who raised it and when; a break without a dispute carries null. */
     @Test
     void aDisputedBreakCarriesItsReason()

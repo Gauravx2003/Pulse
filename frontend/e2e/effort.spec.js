@@ -175,6 +175,21 @@ test('Priya sees her own effort without the Team tab or confirm buttons', async 
   await expect(page.getByRole('group', { name: 'Effort · Sep 2026' }).locator('.pl-stat')).toHaveCount(5);
 
   await expect(card(page, 'Where the time went')).toContainText('Planned sprint work');
+
+  // untracked PRs and reviews show counts, not 0 h; a non-zero count opens the PRs behind it
+  const counts = page.getByRole('list', { name: 'Work with no hours logged' });
+
+  await expect(counts.locator('li[data-kind="untracked"]')).not.toContainText('0 h');
+  await expect(counts.locator('li[data-kind="untracked"]').getByRole('button')).toHaveCount(0);
+  await expect(counts.locator('li[data-kind="reviews"]')).toContainText(/\d+ reviews/);
+
+  await counts.getByRole('button', { name: /Reviews for others/ }).click();
+
+  const reviews = page.getByRole('dialog', { name: 'Reviews for others · Sep 2026' });
+
+  await expect(reviews.locator('[data-test="pr-list"] li')).not.toHaveCount(0);
+  await reviews.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await expect(reviews).toHaveCount(0);
   await expect(card(page, 'Daily log · Sep 2026').locator('.day')).toHaveCount(30);
 
   const items = card(page, 'Unplanned & extra work');

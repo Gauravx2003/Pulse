@@ -120,12 +120,60 @@ public final class WorkloadFormulas implements FormulaModule
     public static final Set<String> COUNTED_ACTIVITY = Set.of("transition", "worklog", "comment", "commit", "pull_request");
 
     /**
+     * The assignee's latest pull request activity on issue {@code i} (a timestamp, null for none): the times a PR they
+     * authored was opened or merged, and the comments and replies they wrote on it (TFS keeps no PR "last updated"
+     * time; Pulse's own row times only say when a sync touched it). A PR is the issue's when its work item is the
+     * issue's key or its title names the key anywhere, a spaced key ("ABC - 123") too. Drafts and abandoned PRs
+     * count: they are work on the issue all the same. Only PRs a connector synced count (not seed rows, and
+     * {@code synced_at} set): the demo seed's PRs keep the seeded figures, and the reference prototype they are
+     * checked against, as they were.
+     */
+    static final String PR_ACTIVITY = """
+            (SELECT max(a.at) FROM pull_requests_with_people p
+             CROSS JOIN LATERAL (SELECT p.opened_at AS at
+                                 UNION ALL SELECT p.merged_at
+                                 UNION ALL SELECT c.commented_at FROM pr_comments_with_people c
+                                           WHERE c.pull_request_id = p.id AND c.author_id = p.author_id) a
+             WHERE p.author_id = i.assignee_id AND p.source <> 'seed' AND p.synced_at IS NOT NULL
+               AND (upper(p.work_item_key) = upper(i.key)
+                    -- the key's number in the title first: a cheap test that spares the pattern most titles
+                    OR (strpos(p.title, split_part(i.key, '-', 2)) > 0
+                        AND EXISTS (SELECT 1 FROM regexp_matches(p.title, '\\y([A-Z][A-Z0-9]+)[ \\t]*-[ \\t]*([0-9]+)\\y', 'g') m
+                                    WHERE upper(m[1] || '-' || m[2]) = upper(i.key)))))""";
+
+    /**
+     * The latest counted activity ({@code $1} kinds, by anyone but a bot) on the child issues of Epic {@code i} (a
+     * timestamp, null for none or when {@code i} is no Epic). Pulse keeps no parent column: an Epic's children are
+     * read from its own {@code Epic Child} events, where Jira records an added child as the new value and a removed
+     * one as the old value, so a child counts while its latest such event on the Epic adds it. Children are matched
+     * by key within the Epic's source.
+     */
+    static final String EPIC_CHILD_ACTIVITY = """
+            CASE WHEN lower(i.issue_type) = 'epic' THEN
+                (SELECT max(ce.occurred_at)
+                 FROM (SELECT DISTINCT ON (m.child) m.child, m.added
+                       FROM issue_events ee
+                       CROSS JOIN LATERAL (SELECT coalesce(nullif(ee.to_value, ''), ee.from_value) AS child,
+                                                  coalesce(ee.to_value, '') <> '' AS added) m
+                       WHERE ee.issue_id = i.id AND ee.field = 'Epic Child' AND m.child IS NOT NULL
+                       ORDER BY m.child, ee.occurred_at DESC) k
+                 JOIN issues c ON c.key = k.child AND c.source = i.source
+                 JOIN issue_events_with_actor ce ON ce.issue_id = c.id
+                 WHERE k.added AND NOT ce.is_bot AND ce.kind = ANY($1::text[]))
+            END""";
+
+    /**
      * One issue row with its sprint, release and last activity. Issues are read through the view
      * {@code issues_with_assignee} (V290): seed rows keep their stored assignee, live rows take the person
      * linked to their tool account, or none while it is unmatched; activity comes from
      * {@code issue_events_with_actor} (V292), whose live authors are matched the same way. No formula changes
      * with them. Each row carries its {@code source} (seed, jira) and the tool link {@code htmlUrl} (null for
      * seed rows).
+     *
+     * <p>{@code lastActivity} is the assignee's latest counted event on the issue or, when later, their latest
+     * {@linkplain #PR_ACTIVITY pull request activity} for it; without either, the issue's creation or (re)assignment,
+     * else its start. An Epic's also takes the latest {@linkplain #EPIC_CHILD_ACTIVITY counted activity on its child
+     * issues}, so it shows when work inside the Epic last moved. Stale and the idle days read it.
      */
     static final String ISSUE_ROW = """
             SELECT i.id, i.key, i.summary, i.status, i.issue_type AS "issueType", i.assignee_id AS "assigneeId",
@@ -135,9 +183,12 @@ public final class WorkloadFormulas implements FormulaModule
                    i.reopened, s.key AS "sprintKey", s.work_ends_on AS "sprintWorkEnd", r.key AS "releaseKey",
                    i.source, i.html_url AS "htmlUrl", i.waiting, i.status_name AS "statusName",
                    to_char(coalesce(
-                       (SELECT max(e.occurred_at) FROM issue_events_with_actor e
-                        WHERE e.issue_id = i.id AND e.actor_id = i.assignee_id AND NOT e.is_bot
-                          AND e.kind = ANY($1::text[])) AT TIME ZONE 'Asia/Kolkata',
+                       greatest(
+                           (SELECT max(e.occurred_at) FROM issue_events_with_actor e
+                            WHERE e.issue_id = i.id AND e.actor_id = i.assignee_id AND NOT e.is_bot
+                              AND e.kind = ANY($1::text[])),
+                           """ + PR_ACTIVITY + ",\n" + EPIC_CHILD_ACTIVITY + """
+                       ) AT TIME ZONE 'Asia/Kolkata',
                        (SELECT max(e.occurred_at) FROM issue_events_with_actor e
                         WHERE e.issue_id = i.id AND e.kind IN ('created', 'assignee_change')) AT TIME ZONE 'Asia/Kolkata',
                        coalesce(i.started_on, s.starts_on, i.created_at::date)::timestamp),
@@ -187,12 +238,13 @@ public final class WorkloadFormulas implements FormulaModule
     }
 
     /**
-     * The topics of {@code work.issue}, {@code work.liveSprint} and {@code work.openIssues}: the calendar, issues and
-     * worklogs. A sync or a calendar change refreshes everything that reads them.
+     * The topics of {@code work.issue}, {@code work.liveSprint} and {@code work.openIssues}: the calendar, issues,
+     * worklogs and pull requests (a PR resets an issue's last activity). A sync or a calendar change refreshes
+     * everything that reads them.
      */
     static Set<String> workTopics()
     {
-        return union(calendarTopics(), Set.of(ISSUES, WORKLOGS));
+        return union(calendarTopics(), Set.of(ISSUES, WORKLOGS, PrFormulas.PULL_REQUESTS));
     }
 
     /**

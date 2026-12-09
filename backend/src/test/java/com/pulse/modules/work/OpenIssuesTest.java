@@ -1,6 +1,7 @@
 package com.pulse.modules.work;
 
 import com.pulse.calc.core.CalcService;
+import com.pulse.calc.core.Discipline;
 import com.pulse.calc.core.FormulaRegistry;
 import com.pulse.calc.core.PulseClock;
 import com.pulse.calc.core.ResultGuard;
@@ -60,7 +61,6 @@ class OpenIssuesTest
 
     private static final String ARJUN = "arjun.oi";
 
-    private static final String QUARTER = "q:2026-Q4";
 
     private static TestApi api;
 
@@ -70,8 +70,6 @@ class OpenIssuesTest
 
     /** Priya's Discipline and index before the live issues were added. */
     private static Object disciplineBefore;
-
-    private static Object indexBefore;
 
     @BeforeAll
     static void start() throws Exception
@@ -83,8 +81,6 @@ class OpenIssuesTest
         arjun = api.queryOne("SELECT id::text AS id FROM people WHERE source = 'seed' AND external_id = 'am'").getString("id");
 
         disciplineBefore = get("core.discipline", person());
-
-        indexBefore = get("core.index", person().put("period", QUARTER));
 
         api.exec("INSERT INTO external_accounts (tool, tool_account_id, login, person_id) VALUES ('jira', '" + ARJUN + "', '"
                 + ARJUN + "', '" + arjun + "')");
@@ -237,18 +233,42 @@ class OpenIssuesTest
                 "no stale item for dormant issues only");
     }
 
+    /**
+     * Discipline rule b counts the stale tickets Open issues flags, in any sprint or none (Priya's OI-STALE and
+     * OI-STALE2 are in no sprint), never a dormant one; the rest of Discipline is as before.
+     */
     @Test
-    void disciplineAndIndexAreUnchanged() throws Exception
+    void disciplineCountsTheStaleOpenIssues() throws Exception
     {
         JsonObject discipline = ((JsonObject) get("core.discipline", person())).copy();
 
+        JsonObject metrics = discipline.getJsonObject("metrics");
+
+        JsonObject before = ((JsonObject) disciplineBefore).getJsonObject("metrics").copy();
+
         // rule i (jira-hygiene-and-slippage) reads Priya's Jira hygiene now that she has Jira data; her live issues
-        // are no unexcused violations, so it costs nothing and the rest of Discipline is as before
-        JsonObject jira = (JsonObject) discipline.getJsonObject("metrics").remove("jira");
+        // are no unexcused violations, so it costs nothing
+        JsonObject jira = (JsonObject) metrics.remove("jira");
 
         assertEquals(0, jira.getInteger("unexcused"), "no hygiene adjustment");
-        assertEquals(disciplineBefore, discipline, "Discipline keeps the active sprint only");
-        assertEquals(indexBefore, get("core.index", person().put("period", QUARTER)), "the index keeps the active sprint only");
+
+        JsonObject open = (JsonObject) get(WorkloadFormulas.OPEN_ISSUES, person());
+
+        int stale = open.getJsonObject("counts").getInteger("stale");
+
+        assertTrue(stale > before.getInteger("stale"), "the off-sprint stale issues count: " + stale);
+        assertEquals(stale, metrics.getInteger("stale"), "Discipline counts what Open issues flags Stale");
+
+        for (String key : List.of("days", "updated", "compliance", "base", "replan", "status", "process"))
+        {
+            assertEquals(before.getValue(key), metrics.getValue(key), key + " is unchanged");
+        }
+
+        // rule b costs 0.5 from 3 stale tickets, or from any at a base of 5
+        boolean costs = stale >= Discipline.STALE_LIMIT || metrics.getInteger("base") == 5;
+
+        assertEquals(costs, metrics.getJsonArray("adjustments").stream().map(JsonObject.class::cast)
+                .anyMatch(a -> "b".equals(a.getString("rule"))), stale + " stale: " + metrics.getJsonArray("adjustments"));
     }
 
     /**

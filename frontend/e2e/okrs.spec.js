@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DEMO, distinctIp, expectNoHorizontalScroll, signIn } from './helpers.js';
+import { DEMO, distinctIp, expectNoHorizontalScroll, pickPerson, signIn } from './helpers.js';
 
 /**
  * Task 14.4: the OKR screens against the real backend (demo seed, today pinned to 28 Sep 2026),
@@ -100,7 +100,7 @@ test("Rahul opens Priya's OKRs and may change them", async ({ page }) => {
   await signIn(page, DEMO.manager);
   await page.goto('/okrs');
 
-  await page.getByRole('combobox', { name: 'Person' }).selectOption({ label: 'Priya Shah' });
+  await pickPerson(page, 'Priya Shah');
 
   await expect(h1(page, 'Priya Shah · OKRs')).toBeVisible();
 

@@ -1,9 +1,9 @@
 <script setup>
 // Work items (reference 7.2 "Screen detail — Work items", spec work/work-items). The live sprint shows
-// four KPIs, the issue list with filter chips and counts, search and sort, Nudge on Slack, and the daily
+// four KPIs, the issue list with filter chips and counts, search, Nudge on Slack, and the daily
 // load; a closed sprint, month or release shows the history KPIs, the release card, the sprints of the
-// period and the issue list with its own filters. A row opens the issue drawer. The server filters,
-// searches and sorts (GET /work/people/:id/work-items). Once live Jira rows exist (task 25.2), each row
+// period and the issue list with its own filters. A row opens the issue drawer. The server filters and
+// searches (GET /work/people/:id/work-items) and gives the default order; a click on a column header sorts in the page. Once live Jira rows exist (task 25.2), each row
 // shows its source (Seed / Jira), a Jira row links to the issue in Jira, and a source filter appears.
 // The Open issues view (change jira-open-issue-flags, ?view=open) lists every issue of the person that is not
 // Done, in any sprint or none, with Overdue, Stale and Dormant; it does not follow the period picker.
@@ -24,9 +24,7 @@ import PushPill from './PushPill.vue';
 import { patchPushes, pushedSplit } from './push.js';
 import {
   HISTORY_FILTERS,
-  HISTORY_SORTS,
   LIVE_FILTERS,
-  LIVE_SORTS,
   OPEN_FILTERS,
   SOURCES,
   VIEWS,
@@ -52,30 +50,41 @@ import {
 } from './presentation.js';
 import { useViewedPerson } from './useViewedPerson.js';
 
+// the live sprint's list sorts by column in the page: the key by project then number, Due by its date (soonest
+// first), Last activity by the working days idle (longest first), Signals by how many (most first)
 const LIVE_COLUMNS = [
-  { key: 'key', label: 'Key' },
+  { key: 'key', label: 'Key', sortBy: 'keyOrder' },
   { key: 'summary', label: 'Summary' },
   { key: 'status', label: 'Status' },
   { key: 'remaining', label: 'Remaining', num: true },
-  { key: 'due', label: 'Due' },
-  { key: 'last', label: 'Last activity' },
-  { key: 'signals', label: 'Signals' },
+  { key: 'due', label: 'Due', sortBy: 'dueAt' },
+  { key: 'last', label: 'Last activity', num: true, sortBy: 'idleDays' },
+  { key: 'signals', label: 'Signals', num: true, sortBy: 'signalCount' },
 ];
 
 // the open view adds the sprint: its issues come from any sprint, or none
 const OPEN_COLUMNS = [...LIVE_COLUMNS.slice(0, 3), { key: 'sprint', label: 'Sprint' }, ...LIVE_COLUMNS.slice(3)];
 
+// the Issues card sorts by column in the page: the key by project then number (ABC-99 before ABC-100), the estimate
+// by its hours, Resolved by its date
 const HISTORY_COLUMNS = [
-  { key: 'key', label: 'Key' },
+  { key: 'key', label: 'Key', sortBy: 'keyOrder' },
   { key: 'summary', label: 'Summary' },
   { key: 'type', label: 'Type' },
   { key: 'sprint', label: 'Sprint' },
   { key: 'release', label: 'Release' },
   { key: 'status', label: 'Status' },
-  { key: 'estimate', label: 'Estimate → Logged', num: true },
+  { key: 'estimate', label: 'Estimate → Logged', num: true, sortBy: 'estimateHours' },
   { key: 'cycle', label: 'Cycle', num: true },
-  { key: 'resolved', label: 'Resolved' },
+  { key: 'resolved', label: 'Resolved', num: true, sortBy: 'resolvedAt' },
 ];
+
+/** "ABC-123" as a sort key that orders by project, then by number: "abc-0000000123". */
+function keyOrder(key) {
+  const m = /^(.*?)(\d+)$/.exec(String(key ?? ''));
+
+  return m ? `${m[1].toLowerCase()}${m[2].padStart(10, '0')}` : String(key ?? '').toLowerCase();
+}
 
 const SPRINT_COLUMNS = [
   { key: 'sprint', label: 'Sprint' },
@@ -118,8 +127,10 @@ const loading = ref(false);
 const error = ref('');
 const filter = ref('all');
 const source = ref('all');
-const sort = ref('');
 const query = ref('');
+
+/** The Issues card's issue type filter ('' for every type); the page filters the loaded rows. */
+const typeFilter = ref('');
 const drawerKey = ref(null);
 const nudging = ref(false);
 
@@ -146,11 +157,11 @@ watch([personId, periodKey, view, onlyKeys], (now, before) => {
 
   filter.value = 'all';
   source.value = 'all';
-  sort.value = '';
+  typeFilter.value = '';
   load();
 }, { immediate: true });
 
-watch([filter, source, sort], load);
+watch([filter, source], load);
 
 watch(query, () => {
   clearTimeout(typing);
@@ -175,7 +186,6 @@ async function load() {
         filter: filter.value,
         source: source.value === 'all' ? null : source.value,
         q: query.value.trim() || null,
-        sort: sort.value || null,
         keys: onlyKeys.value,
       },
     });
@@ -247,10 +257,10 @@ const FILTERS = { open: OPEN_FILTERS, live: LIVE_FILTERS, history: HISTORY_FILTE
 
 const chips = computed(() => FILTERS[shown.value].map((f) => ({ ...f, count: data.value?.chips?.[f.key] ?? 0 })));
 
-const sorts = computed(() => (shown.value === 'history' ? HISTORY_SORTS : LIVE_SORTS));
 
 const openSubtitle = computed(
-  () => `Not done, in any sprint or none · Dormant: no activity by anyone for over ${num(data.value?.activityDays, 0)} days`,
+  () =>
+    `Not done, in any sprint or none · Dormant: no activity by anyone for over ${num(data.value?.activityDays, 0)} days · click a column to sort`,
 );
 
 // the source filter and badges appear once the person has live rows; seed-only lists look as before
@@ -268,8 +278,12 @@ const liveRows = computed(() =>
     statusTitle: statusTitle(i),
     remaining: hours(i.remainingHours),
     due: formatDate(val(i.dueOn)),
+    dueAt: val(i.dueOn) ? Date.parse(val(i.dueOn)) || null : null,
     last: idleText(i.idleDays),
+    idleDays: val(i.idleDays),
+    keyOrder: keyOrder(i.key),
     flags: flags(i),
+    signalCount: flags(i).length,
     dormant: !!i.dormant,
     sprint: val(i.sprintKey) ?? '—',
     source: sourceBadge(i.source),
@@ -290,6 +304,9 @@ const historyRows = computed(() =>
     statusTitle: statusTitle(i),
     // without Jira estimates and worklogs: planned (Start → End Time (Dev)) vs actual (Start/End Time so far)
     estimate: `${hours(estimateHours(i))} → ${hours(loggedHours(i))}`,
+    estimateHours: val(estimateHours(i)),
+    keyOrder: keyOrder(i.key),
+    resolvedAt: val(i.resolvedOn) ? Date.parse(val(i.resolvedOn)) || null : null,
     cycle: val(i.cycle) !== null ? `${num(i.cycle, 0)} d` : '—',
     resolved: formatDate(val(i.resolvedOn)),
     carried: !!i.carriedOver,
@@ -297,6 +314,28 @@ const historyRows = computed(() =>
     url: toolUrl(i),
   })),
 );
+
+/** The issue types of the Issues card, most issues first, each with its count. */
+const typeOptions = computed(() => {
+  const counts = new Map();
+
+  historyRows.value.forEach((row) => {
+    const type = val(row.type);
+
+    if (type) {
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+  });
+
+  // the chosen type stays offered when a chip or search leaves none of it
+  if (typeFilter.value && !counts.has(typeFilter.value)) {
+    counts.set(typeFilter.value, 0);
+  }
+
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([type, count]) => ({ type, count }));
+});
+
+const shownHistoryRows = computed(() => (typeFilter.value ? historyRows.value.filter((row) => row.type === typeFilter.value) : historyRows.value));
 
 // a sprint period would list only itself: the breakdown is for months and releases
 const isSprintPeriod = computed(() => data.value?.period?.kind === 'sprint');
@@ -445,16 +484,13 @@ function closeDrawer() {
             <select v-if="showSource" v-model="source" class="pl-input is-sm" aria-label="Source">
               <option v-for="s in sourceOptions" :key="s.key" :value="s.key">{{ s.label }} ({{ s.count }})</option>
             </select>
-            <select v-model="sort" class="pl-input is-sm" aria-label="Sort by">
-              <option value="">Sort: default</option>
-              <option v-for="s in sorts" :key="s.key" :value="s.key">Sort: {{ s.label }}</option>
-            </select>
           </div>
           <PlTable
             :columns="OPEN_COLUMNS"
             :rows="liveRows"
             row-key="key"
             label="Open issues"
+            sortable
             clickable
             :loading="loading"
             :flagged="(row) => row.flags.some((f) => f.text === 'Overdue' || f.text === 'Stale')"
@@ -509,7 +545,7 @@ function closeDrawer() {
           />
         </PlKpiRow>
 
-        <PlCard :title="data.period.short" subtitle="Synced from Jira">
+        <PlCard :title="data.period.short" subtitle="Synced from Jira · click a column to sort, an issue for its timeline">
           <template #actions>
             <button
               v-if="can('team.view', 'all.view')"
@@ -527,16 +563,13 @@ function closeDrawer() {
             <select v-if="showSource" v-model="source" class="pl-input is-sm" aria-label="Source">
               <option v-for="s in sourceOptions" :key="s.key" :value="s.key">{{ s.label }} ({{ s.count }})</option>
             </select>
-            <select v-model="sort" class="pl-input is-sm" aria-label="Sort by">
-              <option value="">Sort: default</option>
-              <option v-for="s in sorts" :key="s.key" :value="s.key">Sort: {{ s.label }}</option>
-            </select>
           </div>
           <PlTable
             :columns="LIVE_COLUMNS"
             :rows="liveRows"
             row-key="key"
             label="Work items of the sprint"
+            sortable
             clickable
             :loading="loading"
             :flagged="(row) => row.flags.length > 0"
@@ -650,27 +683,28 @@ function closeDrawer() {
           />
         </PlCard>
 
-        <PlCard :title="`Issues · ${data.period.short}`" subtitle="From Jira sprint history · click an issue for its timeline">
+        <PlCard :title="`Issues · ${data.period.short}`" subtitle="From Jira sprint history · click a column to sort, an issue for its timeline">
           <div class="controls">
             <div class="chips"><PlTabs v-model="filter" :tabs="chips" label="Filter issues" /></div>
             <input v-model="query" class="pl-input is-sm search" type="search" placeholder="Search key or summary" aria-label="Search key or summary" />
             <select v-if="showSource" v-model="source" class="pl-input is-sm" aria-label="Source">
               <option v-for="s in sourceOptions" :key="s.key" :value="s.key">{{ s.label }} ({{ s.count }})</option>
             </select>
-            <select v-model="sort" class="pl-input is-sm" aria-label="Sort by">
-              <option value="">Sort: default</option>
-              <option v-for="s in sorts" :key="s.key" :value="s.key">Sort: {{ s.label }}</option>
+            <select v-if="typeOptions.length || typeFilter" v-model="typeFilter" class="pl-input is-sm" aria-label="Issue type" data-test="type-filter">
+              <option value="">All types</option>
+              <option v-for="t in typeOptions" :key="t.type" :value="t.type">{{ t.type }} ({{ t.count }})</option>
             </select>
           </div>
           <PlTable
             :columns="HISTORY_COLUMNS"
-            :rows="historyRows"
+            :rows="shownHistoryRows"
             row-key="key"
             label="Issues of the period"
+            sortable
             clickable
             :loading="loading"
             :flagged="(row) => row.carried"
-            empty-text="No issues match."
+            :empty-text="typeFilter ? `No ${typeFilter} issues match.` : 'No issues match.'"
             @row-click="drawerKey = $event.key"
           >
             <template #cell-key="{ row }">

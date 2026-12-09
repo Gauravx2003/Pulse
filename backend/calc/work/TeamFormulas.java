@@ -68,7 +68,8 @@ public final class TeamFormulas implements FormulaModule
     @Override
     public List<Formula> formulas()
     {
-        Set<String> topics = Set.of(WorkloadFormulas.ISSUES, WorkloadFormulas.WORKLOGS, CalcService.PEOPLE, CalcService.SPRINTS,
+        Set<String> topics = Set.of(WorkloadFormulas.ISSUES, WorkloadFormulas.WORKLOGS, PrFormulas.PULL_REQUESTS, CalcService.PEOPLE,
+                CalcService.SPRINTS,
                 WorkFormulas.HOLIDAYS, CalcService.importTopic("holidays"), CalcService.importTopic("attendance"),
                 CalcService.importTopic("visits"), SKILLS);
 

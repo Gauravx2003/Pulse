@@ -759,6 +759,54 @@ textarea.pl-input {
   z-index: 30;
 }
 
+/* Top-bar person selector: a searchable combobox over GET /people. */
+.pl-person-pick {
+  position: relative;
+  display: inline-flex;
+}
+
+.pl-person-pick .pl-input {
+  width: 200px;
+}
+
+.pl-person-list {
+  position: absolute;
+  left: 0;
+  top: 36px;
+  width: max(100%, 240px);
+  max-height: min(320px, 60vh);
+  overflow: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+  z-index: 30;
+}
+
+.pl-person-list li {
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.pl-person-list li.is-active {
+  background: var(--surface-sunken);
+}
+
+.pl-person-list li[aria-selected='true'] {
+  font-weight: 600;
+}
+
+.pl-person-list li.is-empty {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
 .pl-menu-btn {
   display: none;
 }

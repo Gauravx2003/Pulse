@@ -63,6 +63,25 @@ class RuleCatalogueTest
         assertEquals("advisory", RuleCatalogue.descMode(new JsonObject().put("prDescTfs", "advisory"), "TFS"));
     }
 
+    /** Change risk-appetite-rm-confirmation, task 1.2: "Confirmed early risk / POC", 1 point by default. */
+    @Test
+    void aConfirmedRiskItemEarnsOnePointByDefaultAlsoOnAnOlderRuleSet()
+    {
+        assertEquals(1, RuleCatalogue.defaults().getJsonObject("pts").getInteger("risk"));
+
+        JsonObject older = new JsonObject().put("pts", new JsonObject().put("midsprint", 2).put("proactivefix", 1.5));
+
+        JsonObject read = RuleCatalogue.withDefaults(older).getJsonObject("pts");
+
+        assertEquals(1, read.getInteger("risk"), "a rule version saved before the rule reads its default");
+        assertEquals(2, read.getInteger("midsprint"), "a saved value is kept");
+
+        JsonObject field = RuleCatalogue.field("pts.risk");
+
+        assertEquals("Confirmed early risk / POC", field.getString("label"));
+        assertTrue(field.getString("help").contains("Risk Appetite"));
+    }
+
     @Test
     void thePreviousTitleDefaultMovesAndACustomPatternIsKept()
     {

@@ -4,7 +4,7 @@
 // Confirm on a pending item; only done work can be confirmed. A row opens the evidence modal.
 import { Badge } from '@/kit/index.js';
 import { num } from '../work/presentation.js';
-import { givenBy, kind, state } from './presentation.js';
+import { givenBy, kind, kindLabel, state } from './presentation.js';
 
 defineProps({
   items: { type: Array, required: true },
@@ -21,7 +21,7 @@ const emit = defineEmits(['open', 'confirm', 'reject']);
     <li v-for="item in items" :key="item.id" class="item">
       <button type="button" class="open" @click="emit('open', item)">
         <span class="line">
-          <Badge :text="kind(item.kind).label" :tone="kind(item.kind).tone" />
+          <Badge :text="kindLabel(item)" :tone="kind(item.kind).tone" />
           <span class="pl-key">{{ item.ref }}</span>
           <span v-if="showPerson" class="pl-caption">· {{ item.personName }}</span>
         </span>

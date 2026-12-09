@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -130,12 +131,58 @@ class CultureDetailTest
             }
         }
 
-        assertTrue(how.getString("refactor_perf_prs").contains("refactor, perf or performance in the title or the linked Jira issue's labels"),
-                how.encode());
+        assertTrue(how.getString("refactor_perf_prs").contains("refactor or perf in the title that the manager confirmed"), how.encode());
+        assertFalse(how.getString("early_risks_raised").contains("“risk”"), how.encode());
         assertTrue(how.getString("automation_prs").contains("pipeline, ci, script, automation or infra in the title, source branch or repository"),
                 how.encode());
         assertTrue(how.getString("tests_templates_ci").contains("test, testing, junit, pytest or template"), how.encode());
         assertFalse(how.encode().contains("no work item"), how.encode());
+    }
+
+    /**
+     * Change risk-appetite-rm-confirmation, task 3.2 (spec culture/culture-values "Risk Appetite with nothing
+     * confirmed"): a seeded person with no confirmed Risk Appetite candidate (only pending ones, or none) has no Risk
+     * Appetite data score, so the value is the 360° rating plus the extra-mile bonus; Neha's confirmed POC (S241) gives
+     * her a data score.
+     */
+    @Test
+    void riskAppetiteWithNothingConfirmedIsThe360RatingPlusTheBonus() throws Exception
+    {
+        int checked = 0;
+
+        for (Object o : TestApi.await(api.sql().queryList("""
+                SELECT id::text AS id FROM people WHERE source = 'seed'""")))
+        {
+            JsonObject pp = new JsonObject().put("person", ((JsonObject) o).getString("id")).put("period", "q:2026-Q3")
+                    .put("value", "Risk Appetite");
+
+            boolean confirmed = TestApi.await(api.sql().queryOne("""
+                    SELECT count(*) AS n FROM extra_items WHERE person_id = $1::uuid AND kind = 'risk' AND state = 'confirmed'""",
+                    io.vertx.sqlclient.Tuple.of(pp.getString("person")))).getLong("n") > 0;
+
+            if (!(ResultGuard.unguard(TestApi.await(calc.get("people.cultureDetail", pp))) instanceof JsonObject d))
+            {
+                continue;
+            }
+
+            JsonObject p = d.getJsonObject("parts");
+
+            if (confirmed)
+            {
+                assertTrue(p.getValue("dataScore") instanceof Number, "a confirmed candidate gives data: " + d.encode());
+
+                continue;
+            }
+
+            assertNull(p.getValue("dataScore"), d.encode());
+
+            assertEquals(Math.round(Math.min(5, p.getDouble("rating360") + p.getDouble("bonus")) * 100) / 100.0, d.getDouble("score"),
+                    1e-9, d.encode());
+
+            checked++;
+        }
+
+        assertTrue(checked >= 5, "checked " + checked);
     }
 
     @Test

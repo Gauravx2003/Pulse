@@ -37,13 +37,16 @@ import static com.pulse.calc.work.WorkloadFormulas.uuid;
  *   <li>Bugs and support of the quarter ({@code work.bugStats}): {@code bugs_fixed_without_reopening},
  *       {@code others_bugs_fixed_proactively} and {@code support_tickets_resolved}.</li>
  *   <li>Jira of the quarter: {@code blocker_resolution_days} (Blocked and Waiting time, {@link PhaseDwell}),
- *       {@code spikes_pocs_delivered}, {@code early_risks_raised}, {@code cross_component_and_kudos} (with
+ *       {@code cross_component_and_kudos} (with
  *       {@code people.kudosReceived}); over 6 months, {@code areas_worked_in} (components and repositories).</li>
  *   <li>TFS pull requests ({@code work.prStats}): of the month of the quarter's last day, {@code median_pr_size},
  *       {@code pr_reviews_given}, {@code review_comments_standard} and {@code pr_review_turnaround_hours}; of the
- *       quarter, {@code clean_pr_builds}, {@code refactor_perf_prs}, {@code automation_prs} (with confirmed untracked
+ *       quarter, {@code clean_pr_builds}, {@code automation_prs} (with confirmed untracked
  *       items) and {@code tests_templates_ci} (with done issues labelled template or automation).</li>
  *   <li>The active sprint ({@code work.liveSprint}): {@code stale_share}, issues in QA or Waiting left out.</li>
+ *   <li>Manager-confirmed Risk Appetite candidates of the quarter by signal (change risk-appetite-rm-confirmation):
+ *       {@code spikes_pocs_delivered}, {@code early_risks_raised} and {@code refactor_perf_prs}; pending and rejected
+ *       ones never count.</li>
  *   <li>Done extra-mile items of the quarter, pending or confirmed (never rejected): {@code mid_sprint_work_absorbed} (mid-sprint and takeovers) and
  *       {@code helped_others} (help and takeovers); {@code mood_heavy_weeks} from the weekly pulse.</li>
  * </ul>
@@ -89,8 +92,8 @@ public final class WorkCultureFormulas implements FormulaModule
             "tests_templates_ci");
 
     /** The TFS parameters: missing with note "source" while no pull request is stored. */
-    static final List<String> TFS_KEYS = List.of("clean_pr_builds", "pr_review_turnaround_hours", "refactor_perf_prs",
-            "median_pr_size", "pr_reviews_given", "review_comments_standard");
+    static final List<String> TFS_KEYS = List.of("clean_pr_builds", "pr_review_turnaround_hours", "median_pr_size",
+            "pr_reviews_given", "review_comments_standard");
 
     /** The prototype's {@code SPRINTS.slice(1, 4)} and {@code slice(1, 7)}. */
     private static final int LAST_3 = 3;
@@ -113,21 +116,6 @@ public final class WorkCultureFormulas implements FormulaModule
     private static final String JIRA_COUNTS = """
             SELECT (SELECT count(*) FROM issues_with_assignee
                     WHERE assignee_id = $1 AND status = 'Done' AND resolved_on BETWEEN $2 AND $3
-                      AND (lower(issue_type) = ANY($5::text[])
-                           OR EXISTS (SELECT 1 FROM unnest(labels) x, lower(x) l WHERE {poc}))) AS spikes,
-                   (SELECT count(DISTINCT e.issue_id) FROM issue_events_with_actor e JOIN issues i ON i.id = e.issue_id
-                    WHERE e.actor_id = $1 AND NOT e.is_bot
-                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
-                      AND ((e.kind = 'created' AND $6 = ANY(SELECT lower(l) FROM unnest(i.labels) l))
-                           OR (e.kind = 'field_change' AND e.field = 'labels' AND lower(e.to_value) LIKE '%' || $6 || '%'
-                               AND lower(coalesce(e.from_value, '')) NOT LIKE '%' || $6 || '%'))) AS risks,
-                   (SELECT count(DISTINCT e.issue_id) FROM issue_events_with_actor e JOIN issues i ON i.id = e.issue_id
-                    WHERE e.actor_id = $1 AND NOT e.is_bot AND e.kind = 'transition' AND e.field = 'status'
-                      AND (lower(e.to_value) LIKE '%block%' OR lower(e.to_value) LIKE '%wait%')
-                      AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
-                      AND (i.due_on IS NULL OR (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date < i.due_on)) AS blockers,
-                   (SELECT count(*) FROM issues_with_assignee
-                    WHERE assignee_id = $1 AND status = 'Done' AND resolved_on BETWEEN $2 AND $3
                       AND EXISTS (SELECT 1 FROM unnest(labels) x, lower(x) l WHERE {template})) AS templates,
                    (SELECT count(*) FROM (
                         SELECT unnest(components) AS area FROM issues_with_assignee
@@ -144,7 +132,16 @@ public final class WorkCultureFormulas implements FormulaModule
                       AND lower(i.issue_type) IN ('bug', 'defect')
                       AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3) AS "unassignedBugs",
                    (SELECT count(*) FROM extra_items WHERE person_id = $1 AND kind = 'untracked' AND state = 'confirmed'
-                      AND occurred_on BETWEEN $2 AND $3) AS untracked""".replace("{poc}", JiraCulture.POC_LABEL).replace("{template}", JiraCulture.TEMPLATE_LABEL);
+                      AND occurred_on BETWEEN $2 AND $3) AS untracked""".replace("{template}", JiraCulture.TEMPLATE_LABEL);
+
+    /**
+     * The person's manager-confirmed Risk Appetite candidates of the quarter ($2..$3) by signal (change
+     * risk-appetite-rm-confirmation, design.md decision 3): {@code [{signal, n}]}. Pending and rejected ones never count.
+     */
+    private static final String CONFIRMED_RISKS = """
+            SELECT signal, count(*)::int AS n FROM extra_items
+            WHERE person_id = $1 AND kind = 'risk' AND state = 'confirmed' AND occurred_on BETWEEN $2 AND $3
+            GROUP BY signal""";
 
     /** Own live issues of the given sprints, and those whose estimate or dates changed after the sprint started. */
     private static final String CHURN = """
@@ -254,8 +251,9 @@ public final class WorkCultureFormulas implements FormulaModule
             Future<JsonArray> extra = WorkSql.rows(ctx, "SELECT kind FROM extra_items WHERE person_id = $1 AND is_done "
                     + "AND state <> 'rejected' AND occurred_on BETWEEN $2 AND $3", Tuple.of(person, from, to));
 
-            Future<JsonObject> counts = WorkSql.row(ctx, JIRA_COUNTS, Tuple.of(person, from, lastDay, sixMonths,
-                    JiraCulture.SPIKE_TYPES.toArray(String[]::new), JiraCulture.RISK_LABEL));
+            Future<JsonObject> counts = WorkSql.row(ctx, JIRA_COUNTS, Tuple.of(person, from, lastDay, sixMonths));
+
+            Future<JsonArray> risks = WorkSql.rows(ctx, CONFIRMED_RISKS, Tuple.of(person, from, to));
 
             Future<JsonArray> done = WorkSql.rows(ctx, DONE_COMPONENTS, Tuple.of(person, sixMonths, lastDay));
 
@@ -277,7 +275,7 @@ public final class WorkCultureFormulas implements FormulaModule
                     Tuple.of(person));
 
             List<Future<?>> pending = new ArrayList<>(List.of(bugs, prsMonth, prsQuarter, live, kudos, extra, counts, done, churn,
-                    blockers, waiting, pulses));
+                    blockers, waiting, pulses, risks));
 
             pending.addAll(metrics);
             pending.addAll(facts);
@@ -324,9 +322,7 @@ public final class WorkCultureFormulas implements FormulaModule
 
                 inputs.put("blocker_resolution_days", raw(blockers.result()));
 
-                inputs.put("spikes_pocs_delivered", raw(c.getInteger("spikes", 0)));
-
-                inputs.put("early_risks_raised", raw(c.getInteger("risks", 0) + c.getInteger("blockers", 0)));
+                riskInputs(inputs, list(risks.result()));
 
                 boolean anyComponents = c.getBoolean("anyComponents", false);
 
@@ -495,13 +491,27 @@ public final class WorkCultureFormulas implements FormulaModule
         inputs.put("clean_pr_builds", raw(judged == 0 ? null : Math.round(builds.getInteger("clean", 0) * 100.0 / judged))
                 .put("of", judged));
 
-        JsonObject kinds = quarter.getJsonObject("kinds", new JsonObject());
-
-        inputs.put("refactor_perf_prs", raw(kinds.getInteger("refactor", 0) + kinds.getInteger("perf", 0)));
-
         inputs.put("automation_prs", raw(quarter.getInteger("automation", 0) + untracked));
 
         inputs.put("tests_templates_ci", raw(quarter.getInteger("tests", 0) + templates));
+    }
+
+    /**
+     * The three Risk Appetite parameters from the quarter's confirmed candidates by signal (change
+     * risk-appetite-rm-confirmation): a signal with none is 0, which the parameters' zero policy shows as not
+     * applicable, so a person with nothing confirmed is scored on the 360° rating for Risk Appetite.
+     */
+    static void riskInputs(JsonObject inputs, List<JsonObject> confirmed)
+    {
+        JsonObject n = new JsonObject();
+
+        confirmed.forEach(r -> n.put(r.getString("signal"), r.getInteger("n", 0)));
+
+        inputs.put("spikes_pocs_delivered", raw(n.getInteger(Effort.SIGNAL_POC, 0)));
+
+        inputs.put("early_risks_raised", raw(n.getInteger(Effort.SIGNAL_BLOCKER, 0)));
+
+        inputs.put("refactor_perf_prs", raw(n.getInteger(Effort.SIGNAL_REFACTOR, 0)));
     }
 
     private static void extraInputs(JsonObject inputs, List<JsonObject> items)

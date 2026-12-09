@@ -56,6 +56,7 @@
         :error="detailError"
         @kudos="kudosOpen = true"
       />
+      <RiskCandidates v-if="VALUES[index] === 'Risk Appetite'" :person-id="personId" :period="period" @decided="refresh" />
 
       <PlCard title="Calculation rules for all 11 values" subtitle="Every value but Discipline also gets the extra-mile bonus · click a value to open it">
         <PlTable :columns="RULE_COLUMNS" :rows="ruleRows" row-key="value" label="Calculation rules" clickable :loading="!rules" @row-click="(r) => selectValue(r.index)">
@@ -121,6 +122,7 @@ import FormModal from '../training/FormModal.vue';
 // The person picked in the top-bar selector, else yourself (shared with the work screens).
 import { useViewedPerson } from '../work/useViewedPerson.js';
 import DisciplinePanel from './DisciplinePanel.vue';
+import RiskCandidates from './RiskCandidates.vue';
 import ValueDetail from './ValueDetail.vue';
 import { fixed, OVERRIDE_SCORES } from './presentation.js';
 import './culture.css';
@@ -218,6 +220,19 @@ async function load() {
   error.value = '';
   page.value = null;
 
+  try {
+    page.value = await api.get(`/culture/people/${personId.value}`, { query: { period: period.value }, quiet: true });
+  } catch (e) {
+    error.value = e.message || 'Could not load the culture values.';
+
+    return;
+  }
+
+  await loadDetail();
+}
+
+// after a Risk Appetite candidate is decided: the scores and the detail again, without blanking the page
+async function refresh() {
   try {
     page.value = await api.get(`/culture/people/${personId.value}`, { query: { period: period.value }, quiet: true });
   } catch (e) {

@@ -17,14 +17,11 @@ import java.util.Set;
  */
 public final class JiraCulture
 {
-    /** Issue type names counted by "POCs, spikes & R&D tasks delivered", lower case. */
+    /** Issue type names of a POC / spike Risk Appetite candidate (change risk-appetite-rm-confirmation), lower case. */
     public static final Set<String> SPIKE_TYPES = Set.of("spike", "poc", "r&d", "research");
 
-    /** The label of a risk ("Early risks & blockers raised"), lower case. */
-    public static final String RISK_LABEL = "risk";
-
     /**
-     * SQL condition on one lower-case label {@code l} that marks POC work ("POCs, spikes &amp; R&amp;D tasks delivered"):
+     * SQL condition on one lower-case label {@code l} that marks POC work (a POC / spike Risk Appetite candidate):
      * {@code poc}, or a label starting {@code poc-} or ending {@code -poc} ({@code POC-Failed}, {@code dev-poc}). The
      * company labels POCs instead of using a Spike issue type (pulse_live, design.md Risks).
      */

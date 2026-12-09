@@ -48,7 +48,8 @@ class BaseSeedTest {
         await(MigrationRunner.migrate(owner, platform));
         List<SqlScript> seeded = await(MigrationRunner.seed(owner, platform, true));
         // S101 (change tfs-live-connector): the TFS launch defaults of the PR standard, a base seed after S100
-        assertEquals(List.of(100, 101, 110, 120, 130, 150), seeded.stream().map(SqlScript::version).toList());
+        // S121 (change risk-appetite-rm-confirmation): the demo risk signals no longer name a Jira "risk" label
+        assertEquals(List.of(100, 101, 110, 120, 121, 130, 150), seeded.stream().map(SqlScript::version).toList());
     }
 
     @AfterAll

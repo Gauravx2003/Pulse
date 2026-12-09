@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sql } from './db.js';
-import { DEMO, distinctIp, expectNoHorizontalScroll, signInViaApi } from './helpers.js';
+import { DEMO, distinctIp, expectNoHorizontalScroll, pickPerson, signInViaApi } from './helpers.js';
 
 /**
  * Task 19.2: Culture values screens (spec culture/culture-values) against the real backend (demo seed,
@@ -81,7 +81,7 @@ test.describe.serial('Culture values as rahul@', () => {
 
   test('overrides Priya’s Discipline with a reason and returns to the automatic score', async ({ page }) => {
     await open(page, DEMO.manager, '?value=Discipline');
-    await page.getByLabel('Person').selectOption({ label: 'Priya Shah' });
+    await pickPerson(page, 'Priya Shah');
 
     const discipline = page.locator('section.pl-card').filter({ has: page.getByRole('heading', { level: 2, name: /^Discipline · / }) });
     await discipline.getByRole('button', { name: 'Override score' }).click();
@@ -103,7 +103,7 @@ test.describe.serial('Culture values as rahul@', () => {
 
   test('gives Priya kudos that appear in her evidence log', async ({ page }) => {
     await open(page, DEMO.manager, '?value=Collaboration');
-    await page.getByLabel('Person').selectOption({ label: 'Priya Shah' });
+    await pickPerson(page, 'Priya Shah');
 
     await card(page, 'Evidence log').getByRole('button', { name: 'Give kudos' }).click();
     const dialog = page.getByRole('dialog', { name: 'Give kudos' });
@@ -116,6 +116,51 @@ test.describe.serial('Culture values as rahul@', () => {
     sql(`UPDATE kudos SET given_at = '2026-09-27T10:00:00+05:30' WHERE message = '${KUDOS}'`);
     await page.reload();
     await expect(card(page, 'Evidence log')).toContainText(KUDOS);
+  });
+});
+
+// change risk-appetite-rm-confirmation: S241's pending candidates of Sara (a POC) and Priya (an early blocker)
+test.describe('Risk Appetite candidates', () => {
+  const resetSara = () =>
+    sql(`UPDATE extra_items SET state = 'pending', decided_by = NULL, decided_at = NULL, version = version + 1
+         WHERE kind = 'risk' AND ref = 'PLAT-2392'`);
+
+  test('rahul@ confirms Sara’s POC from Culture values → Risk Appetite and the parameter counts it', async ({ page }) => {
+    resetSara();
+
+    try {
+      await open(page, DEMO.manager, '?value=Risk%20Appetite');
+      await pickPerson(page, 'Sara Khan');
+
+      const pending = card(page, 'Pending Risk Appetite candidates');
+      const row = pending.locator('[data-candidate="PLAT-2392"]');
+
+      await expect(row).toContainText('POC / spike');
+      await expect(row).toContainText('counts in “POCs, spikes & R&D tasks delivered”');
+
+      const pocs = card(page, 'How Risk Appetite is calculated').getByRole('row', { name: /POCs, spikes & R&D tasks delivered/ });
+
+      await expect(pocs).toContainText('left out');
+      await expect(pocs).toContainText('manager-confirmed');
+
+      await row.getByRole('button', { name: 'Confirm PLAT-2392' }).click();
+      await expect(page.getByText('Confirmed PLAT-2392: counts in Risk Appetite')).toBeVisible();
+      await expect(row).toHaveCount(0);
+      await expect(pocs).not.toContainText('left out');
+      await expect(pocs.locator('.pl-badge')).toContainText('/ 5');
+    } finally {
+      resetSara();
+    }
+  });
+
+  test('priya@ sees her own candidate awaiting the manager, without Confirm or Reject', async ({ page }) => {
+    await open(page, DEMO.employee, '?value=Risk%20Appetite');
+
+    const row = card(page, 'Pending Risk Appetite candidates').locator('[data-candidate="PLAT-2391"]');
+
+    await expect(row).toContainText('Raised early');
+    await expect(row).toContainText('Awaiting manager');
+    await expect(row.getByRole('button')).toHaveCount(0);
   });
 });
 

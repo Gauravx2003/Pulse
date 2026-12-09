@@ -5,7 +5,7 @@ import { Badge } from '@/kit/index.js';
 import { formatDateWithYear } from '@/ui/format.js';
 import { PlModal } from '@/ui/index.js';
 import { num } from '../work/presentation.js';
-import { kind, state } from './presentation.js';
+import { kind, kindLabel, state } from './presentation.js';
 
 defineProps({
   item: { type: Object, default: null },
@@ -17,7 +17,7 @@ const emit = defineEmits(['close']);
 <template>
   <PlModal :open="!!item" :title="item ? `${item.ref} · ${item.title}` : 'Evidence'" @close="emit('close')">
     <div v-if="item" class="evidence">
-      <div><Badge :text="kind(item.kind).label" :tone="kind(item.kind).tone" /></div>
+      <div><Badge :text="kindLabel(item)" :tone="kind(item.kind).tone" /></div>
       <div class="tiles">
         <div class="pl-stat"><div class="pl-eyebrow">Hours</div><div class="pl-stat-value">{{ num(item.hours) }}</div></div>
         <div class="pl-stat"><div class="pl-eyebrow">Points</div><div class="pl-stat-value">{{ num(item.points, 2) }}</div></div>

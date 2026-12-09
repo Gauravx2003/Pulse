@@ -124,6 +124,10 @@ class SprintNamesTest
         api.exec("INSERT INTO issue_events (issue_id, occurred_at, kind, field, from_value, to_value, actor_name, summary) VALUES ('"
                 + issue + "', '2026-09-23T11:04:00+05:30', 'sprint_change', 'sprint_change', NULL, 'S43', 'Rahul Nair', 'sprint_change')");
 
+        // worked on: a mid-sprint addition with 0 h is not a candidate (change culture-data-coverage)
+        api.exec("INSERT INTO worklogs (person_id, issue_id, work_date, hours, source, external_id) VALUES ('" + priya + "', '"
+                + issue + "', '2026-09-24', 2, 'test', 'wl-sn-1')");
+
         CalcService.publish(api.vertx(), CalcService.ALL);
 
         awaitShort(admin, "s:S43", ACTIVE);

@@ -609,6 +609,98 @@ class EffortFormulasTest
         assertEquals(Map.of("TO-1", "Self-picked", "TO-2", "Actor TO2 · teammate"), took);
     }
 
+    /**
+     * Change risk-appetite-rm-confirmation, task 2.1 (spec work/effort-extra-mile "Risk Appetite candidate detection"):
+     * an early blocker raised by the assignee before End Time (Dev) or the due date, a spike or POC issue and a refactor
+     * PR are each a Risk Appetite candidate with its signal; a late flag, someone else's flag and a bare risk label are
+     * not.
+     */
+    @Test
+    void riskAppetiteCandidatesComeFromBlockersPocsAndRefactorPrsWithoutTheRiskLabel() throws Exception
+    {
+        String me = people.get("am");
+
+        String other = people.get("kr");
+
+        // blocked on 5 Nov, End Time (Dev) 10 Nov: early
+        String early = riskIssue("RA-1", "Collector sync design", "Task", "In Progress", null, null, me);
+        slippage(early, "2026-11-10T18:00:00+05:30");
+        riskEvent(early, "transition", "status", "Blocked", "2026-11-05T11:00:00+05:30", me);
+
+        // no End Time (Dev): an "is blocked by" link on 6 Nov before the due date of 20 Nov
+        String linked = riskIssue("RA-2", "Tenant export", "Task", "In Progress", null, "2026-11-20", me);
+        riskEvent(linked, "field_change", "Link", "This issue is blocked by PLAT-9", "2026-11-06T11:00:00+05:30", me);
+
+        // blocked on 5 Nov after End Time (Dev) 4 Nov: too late
+        String late = riskIssue("RA-3", "Late flag", "Task", "In Progress", null, null, me);
+        slippage(late, "2026-11-04T18:00:00+05:30");
+        riskEvent(late, "transition", "status", "Blocked", "2026-11-05T11:00:00+05:30", me);
+
+        // someone else blocked it
+        String theirs = riskIssue("RA-4", "Blocked by a teammate", "Task", "In Progress", null, "2026-11-20", me);
+        riskEvent(theirs, "transition", "status", "Waiting for Customer", "2026-11-05T11:00:00+05:30", other);
+
+        riskIssue("RA-5", "Evaluate a new trap parser", "Spike", "Done", "2026-11-12", null, me);
+        riskIssue("RA-6", "POC: streaming ingest", "Task", "Done", "2026-11-13", null, me);
+
+        // a bare risk label is not a signal any more
+        String labelled = riskIssue("RA-7", "Ordinary task", "Task", "Done", "2026-11-13", null, me);
+        await(owner.execute("UPDATE issues SET labels = ARRAY['risk'] WHERE id = $1::uuid", Tuple.of(labelled)));
+
+        await(owner.execute("""
+                INSERT INTO pull_requests (number, tool, repo, title, author_id, status, opened_at, merged_at, lines_changed, source, external_id)
+                VALUES ('#9301', 'TFS', 'nms-core', 'PLAT-12 Refactor the poller loop', $1::uuid, 'Completed', '2026-11-08T10:00:00+05:30',
+                        '2026-11-09T15:00:00+05:30', 80, 'test', '#9301'),
+                       ('#9302', 'TFS', 'nms-core', 'PLAT-13 Add a column', $1::uuid, 'Completed', '2026-11-08T10:00:00+05:30',
+                        '2026-11-09T15:00:00+05:30', 20, 'test', '#9302')""", Tuple.of(me)));
+
+        calc.invalidate(EffortFormulas.EXTRA_ITEMS);
+
+        Map<String, JsonObject> risks = new java.util.TreeMap<>();
+
+        ((JsonArray) await(calc.get(EffortFormulas.DETECTED, new JsonObject().put("person", me).put("period", "m:2026-11"))))
+                .stream().map(JsonObject.class::cast).filter(i -> Effort.RISK.equals(i.getString("kind")))
+                .filter(i -> i.getString("ref").startsWith("RA-") || i.getString("ref").startsWith("PR #93"))
+                .forEach(i -> risks.put(i.getString("signal") + " " + i.getString("ref"), i));
+
+        assertEquals(List.of("blocker RA-1", "blocker RA-2", "poc RA-5", "poc RA-6", "refactor PR #9301"), List.copyOf(risks.keySet()));
+
+        JsonObject blocked = risks.get("blocker RA-1");
+
+        assertEquals("risk:blocker:RA-1:" + me, blocked.getString("detectionKey"));
+        assertEquals("2026-11-05", blocked.getString("occurredOn"));
+        assertEquals(List.of("Risk Appetite"), blocked.getJsonArray("valuesCredited").getList());
+        assertTrue(blocked.getBoolean("isDone"));
+        assertEquals(1.0, blocked.getDouble("points"), 1e-9);
+        assertTrue(blocked.getString("detectionNote").contains("before End Time (Dev)"), blocked.getString("detectionNote"));
+        assertTrue(risks.get("blocker RA-2").getString("detectionNote").contains("is blocked by PLAT-9"));
+        assertTrue(risks.get("poc RA-6").getString("detectionNote").contains("summary"));
+        assertEquals("TFS", risks.get("refactor PR #9301").getString("evidenceSource"));
+    }
+
+    private static String riskIssue(String key, String summary, String type, String status, String resolved, String due,
+                                    String assignee) throws Exception
+    {
+        return await(owner.queryOne("""
+                INSERT INTO issues (key, summary, issue_type, status, assignee_id, resolved_on, due_on, source, external_id)
+                VALUES ($1, $2, $3, $4, $5::uuid, $6, $7, 'test', $1)
+                RETURNING id""", Tuple.of(key, summary, type, status, assignee, resolved == null ? null : LocalDate.parse(resolved),
+                due == null ? null : LocalDate.parse(due)))).getString("id");
+    }
+
+    private static void slippage(String issue, String firstEnd) throws Exception
+    {
+        await(owner.execute("INSERT INTO issue_slippage (issue_id, original_dev_end, current_dev_end) VALUES ($1::uuid, $2, $2)",
+                Tuple.of(issue, OffsetDateTime.parse(firstEnd))));
+    }
+
+    private static void riskEvent(String issue, String kind, String field, String to, String at, String actor) throws Exception
+    {
+        await(owner.execute("""
+                INSERT INTO issue_events (issue_id, occurred_at, kind, field, to_value, actor_id, actor_name, summary)
+                VALUES ($1::uuid, $2, $3, $4, $5, $6::uuid, 'Actor', $3)""", Tuple.of(issue, OffsetDateTime.parse(at), kind, field, to, actor)));
+    }
+
     /** An issue outside any sprint, assigned to {@code assignee}. */
     private static String looseIssue(String key, String assignee) throws Exception
     {

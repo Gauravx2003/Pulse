@@ -47,7 +47,8 @@ class DemoSeedFlagTest {
         assertEquals(0L, count("SELECT count(*) FROM pillars"));
 
         List<SqlScript> on = await(MigrationRunner.seed(owner, platform, true));
-        assertEquals(List.of("S110", "S120", "S130", "S150"), on.stream().map(SqlScript::label).toList());
+        // S121 (change risk-appetite-rm-confirmation): the demo risk signals no longer name a Jira "risk" label
+        assertEquals(List.of("S110", "S120", "S121", "S130", "S150"), on.stream().map(SqlScript::label).toList());
         assertTrue(count("SELECT count(*) FROM users WHERE email = 'hr@pulse.demo'") == 1L);
     }
 

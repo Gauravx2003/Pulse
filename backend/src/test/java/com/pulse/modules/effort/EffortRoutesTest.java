@@ -87,6 +87,47 @@ class EffortRoutesTest
         assertFalse(body.getBoolean("canConfirm"), "Priya cannot confirm her own items");
     }
 
+    /**
+     * Change risk-appetite-rm-confirmation, task 5.1: the Risk Appetite detail reads a person's candidates of the
+     * culture quarter from the Person tab with a quarter period; each carries its signal and version.
+     */
+    @Test
+    void thePersonTabReadsAQuarterWithItsRiskAppetiteCandidates() throws Exception
+    {
+        String priya = api.queryOne("SELECT id FROM people WHERE source = 'seed' AND external_id = 'ps'").getString("id");
+
+        api.exec("INSERT INTO extra_items (detection_key, person_id, kind, signal, ref, title, requested_by, detection_note,"
+                + " evidence_source, occurred_on, is_done, values_credited) VALUES ('risk:poc:PLAT-9911:" + priya + "', '" + priya
+                + "', 'risk', 'poc', 'PLAT-9911', 'Evaluate a trap parser', 'Self-initiated', 'Jira: Spike issue', 'Jira',"
+                + " '2026-08-12', true, '{Risk Appetite}')");
+
+        try
+        {
+            HttpResponse<Buffer> res = api.get("/api/v1/effort/people/" + priya + "?period=q:2026-Q3",
+                    RoleMatrix.session(api, RoleMatrix.MANAGER));
+
+            assertEquals(200, res.statusCode(), res.bodyAsString());
+
+            JsonObject body = res.bodyAsJsonObject();
+
+            assertEquals("q:Q3", body.getJsonObject("period").getString("key"), "the calendar names the quarter");
+
+            JsonObject candidate = body.getJsonObject("effort").getJsonArray("items").stream().map(i -> (JsonObject) i)
+                    .filter(i -> "PLAT-9911".equals(i.getString("ref"))).findFirst()
+                    .orElseThrow(() -> new AssertionError(body.encode()));
+
+            assertEquals("risk", candidate.getString("kind"));
+            assertEquals("poc", candidate.getString("signal"));
+            assertEquals("pending", candidate.getString("state"));
+            assertEquals(1, candidate.getInteger("version"));
+            assertTrue(body.getBoolean("canConfirm"));
+        }
+        finally
+        {
+            api.exec("DELETE FROM extra_items WHERE ref = 'PLAT-9911'");
+        }
+    }
+
     @Test
     void theTeamTabListsPeopleRequestersAndTheItemsToReview() throws Exception
     {

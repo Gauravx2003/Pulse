@@ -2,6 +2,7 @@ package com.pulse.modules.effort;
 
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.ResultGuard;
+import com.pulse.calc.work.Effort;
 import com.pulse.calc.work.EffortFormulas;
 import com.pulse.platform.db.SqlExecutor;
 import com.pulse.platform.module.ModuleContext;
@@ -17,7 +18,8 @@ import java.util.Set;
  * The {@code effort.detect-extra} job (change culture-data-coverage, task 3.2, design decision 3; spec
  * work/effort-extra-mile "Detected items saved for review"): for each person with a linked tool account it reads
  * {@code work.extraDetected} for the current quarter and saves the mid-sprint additions, takeovers and help on
- * another's issue as pending extra-mile items ({@link ExtraItemRepository#saveDetected}). Other detected kinds stay
+ * another's issue, and the Risk Appetite candidates (change risk-appetite-rm-confirmation), as pending extra-mile
+ * items ({@link ExtraItemRepository#saveDetected}). Other detected kinds stay
  * suggest-only. A saved detection key is never duplicated, and a confirmed or rejected item is never changed, so the
  * job is safe to run twice. People are read one after the other, so a run never fans out 19 detections at once; every
  * read is a non-blocking query.
@@ -27,7 +29,7 @@ public final class ExtraDetection
     public static final String JOB = "effort.detect-extra";
 
     /** The detected kinds that are saved; the rest are shown as suggestions only. */
-    static final Set<String> SAVED_KINDS = Set.of("midsprint", "takeover", "help");
+    static final Set<String> SAVED_KINDS = Set.of("midsprint", "takeover", "help", Effort.RISK);
 
     private final Vertx vertx;
 

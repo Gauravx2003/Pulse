@@ -210,7 +210,9 @@ class Track2SeedTest
         out.put("bugs", (long) json("bugs").size());
         out.put("support_tickets", (long) json("support_tickets").size());
         out.put("weekly_pulse", (long) json("weekly_pulse").size());
-        out.put("extra_items", (long) json("extra_mile").size());
+        // plus S241's demo Risk Appetite candidates, one per signal and a second POC (change risk-appetite-rm-confirmation),
+        // which the prototype does not have
+        out.put("extra_items", (long) json("extra_mile").size() + 4);
 
         return out;
     }

@@ -94,14 +94,17 @@ public final class CultureParameters
                             "Support tickets this person resolved in the quarter",
                             b(4, 3, 2, 1), true, 30, "", ZERO_NA, "int")),
             "Risk Appetite", list(
-                    p("spikes_pocs_delivered", "POCs, spikes & R&D tasks delivered", "Jira · quarter",
-                            "Own issues of type Spike, POC or R&D, or labelled POC (POC, dev-poc, POC-Failed), finished in the quarter",
+                    p("spikes_pocs_delivered", "POCs, spikes & R&D tasks delivered", "Jira · manager-confirmed · quarter",
+                            "Own finished Spike issues, or issues with POC or R&D in the summary or a POC label, that the manager "
+                                    + "confirmed; not applicable while none is confirmed",
                             b(3, 2, 1, 0), true, 45, "", ZERO_NA, "int"),
-                    p("early_risks_raised", "Early risks & blockers raised", "Jira · quarter",
-                            "Issues this person created or labelled “risk”, plus moves to Blocked or Waiting made before the due date",
+                    p("early_risks_raised", "Early risks & blockers raised", "Jira · manager-confirmed · quarter",
+                            "Own issues this person moved to Blocked or Waiting, or linked as “is blocked by”, before End Time (Dev) "
+                                    + "or the due date, that the manager confirmed; not applicable while none is confirmed",
                             b(4, 3, 2, 1), true, 30, "", ZERO_NA, "int"),
-                    p("refactor_perf_prs", "Core refactoring / perf PRs", "TFS · quarter",
-                            "Merged pull requests with the word refactor, perf or performance in the title or the linked Jira issue's labels",
+                    p("refactor_perf_prs", "Core refactoring / perf PRs", "TFS · manager-confirmed · quarter",
+                            "Own merged pull requests with refactor or perf in the title that the manager confirmed; not applicable "
+                                    + "while none is confirmed",
                             b(3, 2, 1, 0), true, 25, "", ZERO_NA, "int")),
             "Adaptability", list(
                     p("mid_sprint_work_absorbed", "Mid-sprint work absorbed", "Jira changelog · quarter",

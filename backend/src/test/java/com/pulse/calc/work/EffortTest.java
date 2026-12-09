@@ -311,6 +311,16 @@ class EffortTest
         assertEquals(1.0, Effort.points(item, rules(), null), 1e-9);
     }
 
+    /** Change risk-appetite-rm-confirmation, task 1.2: a done Risk Appetite item earns pts.risk and credits Risk Appetite. */
+    @Test
+    void aDoneRiskItemEarnsItsRulePointsAndCreditsRiskAppetite()
+    {
+        JsonObject item = new JsonObject().put("kind", Effort.RISK).put("ref", "PLAT-1").put("isDone", true);
+
+        assertEquals(1.0, Effort.points(item, com.pulse.calc.core.RuleCatalogue.withDefaults(rules()), null), 1e-9);
+        assertEquals(List.of("Risk Appetite"), Effort.CREDITS.get(Effort.RISK));
+    }
+
     @Test
     void detectionEvidenceReadsLikeTheSeededItems()
     {

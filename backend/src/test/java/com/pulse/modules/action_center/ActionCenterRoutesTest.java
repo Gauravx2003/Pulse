@@ -96,6 +96,48 @@ class ActionCenterRoutesTest
                 "integration items are for Admins");
     }
 
+    /**
+     * Change risk-appetite-rm-confirmation, task 4.1 (spec insight/action-center "Risk Appetite candidates to
+     * confirm"): each pending Risk Appetite candidate of a report is its own Medium item with in-place Confirm and
+     * Reject, and it is not counted again in the extra-mile item awaiting confirmation.
+     */
+    @Test
+    void eachRiskAppetiteCandidateIsItsOwnItemWithConfirmAndReject() throws Exception
+    {
+        api.exec("""
+                INSERT INTO extra_items (detection_key, person_id, kind, signal, ref, title, requested_by, detection_note,
+                                         evidence_source, occurred_on, is_done, values_credited)
+                SELECT 'risk:blocker:PLAT-9901:' || p.id, p.id, 'risk', 'blocker', 'PLAT-9901', 'Collector sync design',
+                       'Self-initiated', 'Jira changelog: moved to Blocked', 'Jira', '2026-09-20', true, '{Risk Appetite}'
+                FROM people p WHERE p.source = 'seed' AND p.external_id = 'ps'""");
+
+        try
+        {
+            JsonArray items = get(RoleMatrix.MANAGER).getJsonArray("items");
+
+            JsonObject item = items.stream().map(i -> (JsonObject) i)
+                    .filter(i -> i.getString("key").startsWith("effort.risk-candidate:") && i.getString("text").contains("PLAT-9901"))
+                    .findFirst().orElseThrow(() -> new AssertionError(items.encode()));
+
+            assertEquals("Medium", item.getString("priority"));
+            assertEquals("Priya Shah", item.getString("personName"));
+            assertEquals("Risk Appetite candidate · Raised early: PLAT-9901 · Collector sync design", item.getString("text"));
+            assertEquals("effort", item.getJsonObject("target").getString("module"));
+
+            JsonArray actions = item.getJsonArray("actions");
+
+            assertEquals(List.of("confirm", "reject"), actions.stream().map(a -> ((JsonObject) a).getString("id")).toList());
+            assertEquals(1, actions.getJsonObject(0).getInteger("version"));
+            assertTrue(actions.getJsonObject(0).getString("item").matches("[0-9a-f-]{36}"), actions.encode());
+
+            assertItem(items, "effort.to-confirm", "Medium", "Team", "16 done items waiting for your confirmation");
+        }
+        finally
+        {
+            api.exec("DELETE FROM extra_items WHERE ref = 'PLAT-9901'");
+        }
+    }
+
     @Test
     void aTrack3ProviderAppearsWithoutTrack2Code() throws Exception
     {

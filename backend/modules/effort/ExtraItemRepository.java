@@ -21,7 +21,7 @@ public class ExtraItemRepository extends ScopedRepository
 {
 
     private static final String ITEM = """
-            SELECT x.id, x.detection_key AS "detectionKey", x.person_id AS "personId", x.kind, x.ref, x.title,
+            SELECT x.id, x.detection_key AS "detectionKey", x.person_id AS "personId", x.kind, x.signal, x.ref, x.title,
                    x.requested_by AS "requestedBy", x.detection_note AS "detectionNote",
                    x.evidence_source AS "evidenceSource", x.occurred_on AS "occurredOn", x.hours,
                    x.is_done AS "isDone", x.values_credited AS "valuesCredited", x.state,
@@ -76,7 +76,8 @@ public class ExtraItemRepository extends ScopedRepository
     /**
      * Saves one detected item ({@code work.extraDetected} with its {@code personId}) as a pending item awaiting a
      * manager (change culture-data-coverage, design decision 3). A detection key already saved keeps its row: only
-     * a pending item gets its done flag refreshed, and a confirmed or rejected item is never touched. Resolves to
+     * a pending item gets its done flag refreshed, and a confirmed or rejected item is never touched. A Risk Appetite
+     * candidate (kind {@code risk}) carries its {@code signal} (change risk-appetite-rm-confirmation). Resolves to
      * {@code "inserted"}, {@code "updated"} or {@code "unchanged"}.
      */
     public Future<String> saveDetected(JsonObject item)
@@ -85,8 +86,8 @@ public class ExtraItemRepository extends ScopedRepository
 
         return queryOne("""
                 INSERT INTO extra_items (detection_key, person_id, kind, ref, title, requested_by, detection_note,
-                                         evidence_source, occurred_on, hours, is_done, values_credited)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                                         evidence_source, occurred_on, hours, is_done, values_credited, signal)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                 ON CONFLICT (detection_key) DO UPDATE
                     SET is_done = EXCLUDED.is_done, updated_at = now(), version = extra_items.version + 1
                     WHERE extra_items.state = 'pending' AND extra_items.is_done IS DISTINCT FROM EXCLUDED.is_done
@@ -98,7 +99,8 @@ public class ExtraItemRepository extends ScopedRepository
                         .addValue(LocalDate.parse(item.getString("occurredOn")))
                         .addValue(new BigDecimal(String.valueOf(item.getValue("hours", 0))))
                         .addValue(item.getBoolean("isDone", false))
-                        .addValue(credited.stream().map(String::valueOf).toArray(String[]::new)))
+                        .addValue(credited.stream().map(String::valueOf).toArray(String[]::new))
+                        .addValue(item.getString("signal")))
                 .map(row -> row == null ? "unchanged" : row.getBoolean("inserted") ? "inserted" : "updated");
     }
 

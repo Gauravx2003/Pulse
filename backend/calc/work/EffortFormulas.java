@@ -81,7 +81,7 @@ public final class EffortFormulas implements FormulaModule
     public static final String CULTURE_UPDATES = "work.cultureUpdates";
 
     private static final String ITEM_ROW = """
-            SELECT x.id, x.detection_key AS "detectionKey", x.kind, x.ref, x.title, x.requested_by AS "requestedBy",
+            SELECT x.id, x.detection_key AS "detectionKey", x.kind, x.signal, x.ref, x.title, x.requested_by AS "requestedBy",
                    x.detection_note AS "detectionNote", x.evidence_source AS "evidenceSource", x.occurred_on AS "occurredOn",
                    x.hours, x.is_done AS "isDone", x.values_credited AS "valuesCredited", x.state,
                    x.decided_at AS "decidedAt", x.version, x.person_id AS "personId",
@@ -100,6 +100,57 @@ public final class EffortFormulas implements FormulaModule
             WHERE p.author_id = $1 AND p.status = 'Completed' AND coalesce(p.work_item_key, '') = ''
               AND p.merged_at IS NOT NULL
               AND (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+            ORDER BY p.merged_at, p.number""";
+
+    /**
+     * Risk Appetite candidates, signal blocker (change risk-appetite-rm-confirmation, design.md decision 2; {@code $1}
+     * person, {@code $2}..{@code $3} the period): the first move of an own issue into a Blocked or Waiting status, or
+     * the first "is blocked by" link added to it, made by the person, before the issue's first End Time (Dev), or its
+     * due date when it has none. An issue with neither date gives nothing. Once per issue.
+     */
+    static final String RISK_BLOCKERS = """
+            SELECT DISTINCT ON (i.id)
+                   i.key, i.summary, to_char((e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS day,
+                   CASE WHEN e.kind = 'transition' THEN 'status' ELSE 'link' END AS how, e.to_value AS "toValue",
+                   to_char(coalesce((s.original_dev_end AT TIME ZONE 'Asia/Kolkata')::date, i.due_on), 'YYYY-MM-DD') AS deadline,
+                   CASE WHEN s.original_dev_end IS NOT NULL THEN 'End Time (Dev)' ELSE 'the due date' END AS "deadlineKind"
+            FROM issue_events_with_actor e JOIN issues_with_assignee i ON i.id = e.issue_id
+            LEFT JOIN issue_slippage s ON s.issue_id = i.id
+            WHERE i.assignee_id = $1 AND e.actor_id = $1 AND NOT e.is_bot
+              AND ((e.kind = 'transition' AND (lower(e.to_value) LIKE '%block%' OR lower(e.to_value) LIKE '%wait%'))
+                   OR (e.kind = 'field_change' AND lower(e.field) = 'link' AND lower(e.to_value) LIKE '%is blocked by%'))
+              AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+              AND (e.occurred_at AT TIME ZONE 'Asia/Kolkata')::date
+                  < coalesce((s.original_dev_end AT TIME ZONE 'Asia/Kolkata')::date, i.due_on)
+            ORDER BY i.id, e.occurred_at""";
+
+    /**
+     * Risk Appetite candidates, signal poc ({@code $1} person, {@code $2}..{@code $3} the period, {@code $4} the spike
+     * issue types): own issues resolved Done in the period of a spike type, with POC or R&amp;D as a word in the summary,
+     * or with a POC label, and which of these matched first ({@code why}).
+     */
+    static final String RISK_POCS = """
+            SELECT i.key, i.summary, i.issue_type AS "issueType", to_char(i.resolved_on, 'YYYY-MM-DD') AS "resolvedOn",
+                   CASE WHEN lower(i.issue_type) = ANY($4::text[]) THEN 'type'
+                        WHEN i.summary ~* '(\\mpoc\\M|\\mr&d\\M)' THEN 'summary' ELSE 'label' END AS why
+            FROM issues_with_assignee i
+            WHERE i.assignee_id = $1 AND i.status = 'Done' AND i.resolved_on BETWEEN $2 AND $3
+              AND (lower(i.issue_type) = ANY($4::text[])
+                   OR i.summary ~* '(\\mpoc\\M|\\mr&d\\M)'
+                   OR EXISTS (SELECT 1 FROM unnest(i.labels) x, lower(x) l WHERE {poc}))
+            ORDER BY i.resolved_on, i.key""".replace("{poc}", JiraCulture.POC_LABEL);
+
+    /**
+     * Risk Appetite candidates, signal refactor ({@code $1} person, {@code $2}..{@code $3} the period): own pull
+     * requests merged in the period with refactor (refactoring, refactored) or perf / performance as a word in the
+     * title. The linked Jira issue's labels are not read.
+     */
+    static final String RISK_REFACTORS = """
+            SELECT p.number, p.title, p.tool, to_char((p.merged_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS merged
+            FROM pull_requests_with_people p
+            WHERE p.author_id = $1 AND p.status = 'Completed' AND p.merged_at IS NOT NULL
+              AND (p.merged_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2 AND $3
+              AND p.title ~* '(\\mrefactor|\\mperf(ormance)?\\M)'
             ORDER BY p.merged_at, p.number""";
 
     /**
@@ -510,6 +561,13 @@ public final class EffortFormulas implements FormulaModule
                     WHERE i.assignee_id = $1 AND i.issue_type = 'Incident'
                       AND coalesce(i.resolved_on, i.started_on) BETWEEN $2 AND $3""", range);
 
+            Future<JsonArray> riskBlockers = WorkSql.rows(ctx, RISK_BLOCKERS, range);
+
+            Future<JsonArray> riskPocs = WorkSql.rows(ctx, RISK_POCS, Tuple.of(person, from, to,
+                    JiraCulture.SPIKE_TYPES.toArray(String[]::new)));
+
+            Future<JsonArray> riskRefactors = WorkSql.rows(ctx, RISK_REFACTORS, range);
+
             Future<JsonArray> known = WorkSql.rows(ctx, "SELECT detection_key AS key FROM extra_items WHERE person_id = $1",
                     Tuple.of(person));
 
@@ -521,7 +579,7 @@ public final class EffortFormulas implements FormulaModule
             Future<PeriodCalendar> calendar = ctx.calendar();
 
             return Future.all(List.of(who, midSprint, takeovers, help, untracked, reviews, support, proactive, incidents, known,
-                            intervalHours, calendar))
+                            intervalHours, calendar, riskBlockers, riskPocs, riskRefactors))
                     .map(all ->
                     {
                         withIntervalHours(intervalHours.result(), midSprint.result(), takeovers.result(), help.result());
@@ -601,6 +659,21 @@ public final class EffortFormulas implements FormulaModule
                             found.add(Effort.incident(r, r.getString("pr"), number(r, "hours")));
                         }
 
+                        for (JsonObject r : list(riskBlockers.result()))
+                        {
+                            found.add(Effort.riskBlocker(r));
+                        }
+
+                        for (JsonObject r : list(riskPocs.result()))
+                        {
+                            found.add(Effort.riskPoc(r));
+                        }
+
+                        for (JsonObject r : list(riskRefactors.result()))
+                        {
+                            found.add(Effort.riskRefactor(r));
+                        }
+
                         Set<String> existing = new HashSet<>();
 
                         known.result().forEach(k -> existing.add(((JsonObject) k).getString("key")));
@@ -611,7 +684,7 @@ public final class EffortFormulas implements FormulaModule
                         {
                             String ref = Effort.REVIEWS.equals(item.getString("kind")) ? period.getString("key") : item.getString("ref");
 
-                            String key = item.getString("kind") + ":" + ref + ":" + person;
+                            String key = Effort.detectionKey(item, ref, person);
 
                             if (includeSaved || !existing.contains(key))
                             {

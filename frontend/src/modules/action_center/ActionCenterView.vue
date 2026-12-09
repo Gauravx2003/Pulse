@@ -10,6 +10,7 @@ import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
 import { heatClass } from '@/kit/tones.js';
 import { loadPeriods } from '@/shell/period.js';
+import { refreshNotifications } from '@/shell/notifications.js';
 import { setPerson } from '@/shell/person.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlKpiRow, PlPageHeader, PlTable, PlTabs, showToast } from '@/ui/index.js';
@@ -187,6 +188,12 @@ function openAction(item, action) {
     return;
   }
 
+  if (action.id === 'confirm' || action.id === 'reject') {
+    decideCandidate(item, action);
+
+    return;
+  }
+
   decision.value = action.id === 'flagged' ? 'flagged' : 'legit';
   reviewItem.value = item;
   reviewing.value = {
@@ -222,6 +229,33 @@ async function nudgeItem(item, action) {
     showToast(`${sent.channel === 'teams' ? 'Teams' : 'Slack'} DM sent to ${sent.recipient} about ${sent.key}`);
   } catch (e) {
     showToast(e.message || 'The nudge could not be sent.');
+  } finally {
+    nudging.value = null;
+  }
+}
+
+// the Confirm / Reject of a Risk Appetite candidate (change risk-appetite-rm-confirmation, design.md decision 5) decides
+// the extra-mile item in place; on success the item leaves Do today. A version conflict (someone decided it meanwhile)
+// reloads the list.
+async function decideCandidate(item, action) {
+  nudging.value = item.key;
+
+  try {
+    await api.post(`/effort/items/${action.item}/${action.id}`, { version: action.version }, { quiet: true });
+
+    showToast(action.id === 'confirm' ? `Confirmed for ${item.personName}: counts in Risk Appetite` : 'Not counted');
+
+    if (data.items?.items) {
+      data.items = { ...data.items, items: data.items.items.filter((i) => i !== item) };
+    }
+
+    refreshNotifications();
+  } catch (e) {
+    showToast(e.message || 'The decision could not be saved.');
+
+    if (e.status === 409) {
+      await load();
+    }
   } finally {
     nudging.value = null;
   }

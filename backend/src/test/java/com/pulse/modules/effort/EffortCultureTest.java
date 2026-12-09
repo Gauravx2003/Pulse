@@ -151,6 +151,40 @@ class EffortCultureTest
         }
     }
 
+    /**
+     * Change risk-appetite-rm-confirmation, task 3.3: confirming a Risk Appetite candidate moves Risk Appetite on the
+     * next culture read, with no cache wait: its parameter now has data, and the item adds its bonus.
+     */
+    @Test
+    void confirmingARiskAppetiteCandidateMovesRiskAppetiteAtOnce() throws Exception
+    {
+        String kiran = person("kr");
+
+        await(owner.execute("""
+                INSERT INTO extra_items (detection_key, person_id, kind, signal, ref, title, requested_by, detection_note,
+                                         evidence_source, occurred_on, is_done, values_credited)
+                VALUES ('risk:poc:PROJ-77:' || $1, $1::uuid, 'risk', 'poc', 'PROJ-77', 'Evaluate a trap parser', 'Self-initiated',
+                        'Jira: Spike issue, resolved 10 Sept', 'Jira', '2026-09-10', true, '{Risk Appetite}')""", Tuple.of(kiran)));
+
+        calc.invalidate(EffortFormulas.EXTRA_ITEMS);
+
+        JsonArray before = culture(kiran);
+
+        confirm("kr", "PROJ-77");
+
+        JsonArray after = culture(kiran);
+
+        assertTrue(after.getDouble(4) != before.getDouble(4), "Risk Appetite moves: " + before.getDouble(4) + " → " + after.getDouble(4));
+
+        for (int value = 0; value < 11; value++)
+        {
+            if (value != 4)
+            {
+                assertEquals(before.getDouble(value), after.getDouble(value), 1e-9, "value " + value + " is not credited");
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static void confirm(String person, String ref) throws Exception

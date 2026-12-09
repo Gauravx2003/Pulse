@@ -12,10 +12,29 @@ export const KINDS = {
   support: { label: 'Extra support ticket', tone: 'info' },
   proactivefix: { label: "Fixed someone else's bug", tone: 'ok' },
   visit: { label: 'Customer visit', tone: 'brand' },
+  risk: { label: 'Early risk / POC', tone: 'accent' },
 };
 
 export function kind(key) {
   return KINDS[key] ?? { label: key, tone: '' };
+}
+
+/**
+ * The signal of a Risk Appetite candidate (kind `risk`, change risk-appetite-rm-confirmation): which of the three
+ * Risk Appetite parameters it counts in once the manager confirms it.
+ */
+export const RISK_SIGNALS = {
+  blocker: { label: 'Raised early', parameter: 'Early risks & blockers raised' },
+  poc: { label: 'POC / spike', parameter: 'POCs, spikes & R&D tasks delivered' },
+  refactor: { label: 'Refactor / perf PR', parameter: 'Core refactoring / perf PRs' },
+};
+
+/** An item's kind label, with the signal for a Risk Appetite candidate: "Early risk / POC · Raised early". */
+export function kindLabel(item) {
+  const base = kind(item?.kind).label;
+  const signal = item?.kind === 'risk' ? RISK_SIGNALS[item.signal]?.label : null;
+
+  return signal ? `${base} · ${signal}` : base;
 }
 
 export const STATES = {

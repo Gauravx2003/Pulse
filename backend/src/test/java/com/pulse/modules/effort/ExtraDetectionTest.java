@@ -201,6 +201,85 @@ class ExtraDetectionTest
         assertEquals(1, done.getInteger("updated"), done.encode());
     }
 
+    /**
+     * Change risk-appetite-rm-confirmation, task 2.3 (spec work/effort-extra-mile "Risk Appetite candidates saved for
+     * review"): the job saves a Risk Appetite candidate once, as pending with its signal, and a rejected one stays
+     * rejected on the next run.
+     */
+    @Test
+    @Order(3)
+    void theJobSavesARiskAppetiteCandidateOnceAndKeepsARejection() throws Exception
+    {
+        await(owner.execute("""
+                INSERT INTO issues (key, summary, issue_type, status, assignee_id, resolved_on, source, external_id)
+                VALUES ('PROJ-70', 'Evaluate a new trap parser', 'Spike', 'Done', $1::uuid, '2026-11-10', 'test', 'PROJ-70')""",
+                Tuple.of(personA)));
+
+        calc.invalidate(WorkloadFormulas.ISSUES);
+
+        JsonObject first = await(job.run());
+
+        assertEquals(1, first.getInteger("inserted"), first.encode());
+
+        JsonObject saved = await(owner.queryOne("""
+                SELECT kind, signal, state, is_done AS "isDone", values_credited::text AS credited FROM extra_items
+                WHERE detection_key = $1""", Tuple.of("risk:poc:PROJ-70:" + personA)));
+
+        assertEquals("risk", saved.getString("kind"));
+        assertEquals("poc", saved.getString("signal"));
+        assertEquals("pending", saved.getString("state"));
+        assertTrue(saved.getBoolean("isDone"));
+        assertEquals("{\"Risk Appetite\"}", saved.getString("credited"));
+
+        JsonObject again = await(job.run());
+
+        assertEquals(0, again.getInteger("inserted"), again.encode());
+        assertEquals(1L, count("ref = 'PROJ-70'"), "a rerun saves it once");
+
+        await(owner.execute("UPDATE extra_items SET state = 'rejected', decided_at = now() WHERE ref = 'PROJ-70'", Tuple.tuple()));
+
+        JsonObject after = await(job.run());
+
+        assertEquals(0, after.getInteger("inserted") + after.getInteger("updated"), after.encode());
+        assertEquals("rejected", row("risk:poc:PROJ-70:" + personA).getString("state"), "a rejected candidate stays rejected");
+    }
+
+    /**
+     * Change risk-appetite-rm-confirmation, task 1.1: a Risk Appetite item needs its signal, and no other kind has one.
+     */
+    @Test
+    void aRiskItemNeedsASignalAndNoOtherKindHasOne() throws Exception
+    {
+        String insert = """
+                INSERT INTO extra_items (detection_key, person_id, kind, signal, ref, title, requested_by, detection_note,
+                                         evidence_source, occurred_on, is_done)
+                VALUES ($1, $2::uuid, $3, $4, 'PROJ-80', 'Fixture', 'Self-initiated', 'note', 'Jira', '2026-11-04', true)""";
+
+        assertTrue(fails(insert, Tuple.of("risk:none:PROJ-80:" + personA, personA, "risk", null)), "a risk item without a signal");
+        assertTrue(fails(insert, Tuple.of("midsprint:PROJ-80:" + personA, personA, "midsprint", "poc")), "a mid-sprint item with a signal");
+        assertTrue(fails(insert, Tuple.of("risk:other:PROJ-80:" + personA, personA, "risk", "other")), "an unknown signal");
+
+        await(owner.execute(insert, Tuple.of("risk:poc:PROJ-80:" + personA, personA, "risk", "poc")));
+
+        assertEquals(1L, count("detection_key = 'risk:poc:PROJ-80:" + personA + "'"));
+
+        await(owner.execute("DELETE FROM extra_items WHERE ref = 'PROJ-80'", Tuple.tuple()));
+    }
+
+    private static boolean fails(String sql, Tuple args)
+    {
+        try
+        {
+            await(owner.execute(sql, args));
+
+            return false;
+        }
+        catch (Exception e)
+        {
+            return true;
+        }
+    }
+
     @Test
     void theJobRunsHourlyAndAfterJiraAndTfsSyncs()
     {

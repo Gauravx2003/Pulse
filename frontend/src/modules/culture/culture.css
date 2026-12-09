@@ -107,3 +107,9 @@
 .cv-jira {
   margin-top: var(--space-4);
 }
+
+/* Confirm / Reject of a pending Risk Appetite candidate (change risk-appetite-rm-confirmation) */
+.cv-actions {
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}

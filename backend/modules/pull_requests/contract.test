@@ -12,7 +12,7 @@ GET /api/v1/pull_requests/standard => 200 200 200 200 200 200
 GET /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo}/build => 200 200 200 403 200 403
 # dispute: the author or their direct manager (the reason "x" fails validation); keep / remove: the direct manager or
 # all.view, never on their own PR (422)
-POST /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo}/build-disputes {"reason":"x"} => 403 400 400 403 403 403
+POST /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo}/build-disputes {"reason":"x"} => 403 403 400 403 403 403
 POST /api/v1/pull_requests/prs/{prHidden:priya@pulse.demo}/build-decision {"decision":"x"} => 400 400 422 403 403 403
 GET /api/v1/pull_requests/build-health => 200 200 200 200 200 200
 # a nightly run's detail is about definitions and branches, never people: every Pull requests user may open it

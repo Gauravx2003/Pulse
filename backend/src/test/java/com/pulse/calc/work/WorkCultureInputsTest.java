@@ -89,9 +89,11 @@ class WorkCultureInputsTest
 
         JsonObject after = inputs();
 
-        assertEquals(2, after.getJsonObject("spikes_pocs_delivered").getInteger("raw"), "the Spike and dev-poc, not POC_Hotfix");
+        // change risk-appetite-rm-confirmation: a Spike, a risk label or an early blocker no longer counts on its own,
+        // only once the manager confirms it as a Risk Appetite candidate
+        assertEquals(0, after.getJsonObject("spikes_pocs_delivered").getInteger("raw"), "the Spike and dev-poc are unconfirmed");
 
-        assertEquals(2, after.getJsonObject("early_risks_raised").getInteger("raw"), "the risk label and the early blocker");
+        assertEquals(0, after.getJsonObject("early_risks_raised").getInteger("raw"), "the risk label and the early blocker are unconfirmed");
 
         assertTrue(after.getJsonObject("blocker_resolution_days").getDouble("raw") > 0, after.encode());
 
@@ -270,6 +272,41 @@ class WorkCultureInputsTest
     }
 
     /**
+     * Change risk-appetite-rm-confirmation, task 3.1 (spec culture/culture-values "Risk Appetite counts confirmed
+     * candidates only"): each Risk Appetite parameter counts the confirmed candidates of its own signal; pending and
+     * rejected ones never count, and with only pending ones all three are 0, which their zero policy shows as not
+     * applicable.
+     */
+    @Test
+    void riskAppetiteCountsOnlyConfirmedCandidatesOfEachSignal() throws Exception
+    {
+        riskItem("PROJ-41", "poc", "pending");
+        riskItem("PROJ-42", "blocker", "pending");
+        riskItem("PR 41", "refactor", "rejected");
+
+        JsonObject pending = inputs();
+
+        for (String key : new String[] {"spikes_pocs_delivered", "early_risks_raised", "refactor_perf_prs"})
+        {
+            assertEquals(0, pending.getJsonObject(key).getInteger("raw"), key + " with nothing confirmed");
+        }
+
+        riskItem("PROJ-43", "poc", "confirmed");
+        riskItem("PROJ-44", "poc", "confirmed");
+        riskItem("PROJ-45", "blocker", "confirmed");
+        riskItem("PR 42", "refactor", "confirmed");
+
+        JsonObject confirmed = inputs();
+
+        assertEquals(2, confirmed.getJsonObject("spikes_pocs_delivered").getInteger("raw"), "two confirmed POCs, not the pending one");
+        assertEquals(1, confirmed.getJsonObject("early_risks_raised").getInteger("raw"));
+        assertEquals(1, confirmed.getJsonObject("refactor_perf_prs").getInteger("raw"), "not the rejected PR");
+        assertNull(confirmed.getJsonObject("refactor_perf_prs").getString("note"), "no longer a TFS-only parameter");
+
+        api.exec("DELETE FROM extra_items WHERE kind = 'risk'");
+    }
+
+    /**
      * Change culture-data-coverage task 5.2: Effort predictability is hours ÷ estimate while a done issue has an
      * estimate, else the share of done issues finished by their first End Time (Dev), with {@code basis: "endTime"}.
      */
@@ -365,6 +402,16 @@ class WorkCultureInputsTest
                 + " evidence_source, occurred_on, is_done, state, decided_at) VALUES ('" + key + ":" + priya + "', '" + priya
                 + "', '" + kind + "', '" + key.substring(key.indexOf(':') + 1) + "', 'Fixture', 'Person B', 'Fixture',"
                 + " 'Jira', '2026-09-15', true, '" + state + "', " + (decided ? "now()" : "NULL") + ")");
+    }
+
+    private static void riskItem(String ref, String signal, String state) throws Exception
+    {
+        boolean decided = !"pending".equals(state);
+
+        api.exec("INSERT INTO extra_items (detection_key, person_id, kind, signal, ref, title, requested_by, detection_note,"
+                + " evidence_source, occurred_on, is_done, values_credited, state, decided_at) VALUES ('risk:" + signal + ":" + ref
+                + ":" + priya + "', '" + priya + "', 'risk', '" + signal + "', '" + ref + "', 'Fixture', 'Self-initiated',"
+                + " 'Fixture', 'Jira', '2026-09-15', true, '{Risk Appetite}', '" + state + "', " + (decided ? "now()" : "NULL") + ")");
     }
 
     private static double raw(JsonObject inputs, String key)

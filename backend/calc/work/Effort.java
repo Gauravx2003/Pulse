@@ -45,6 +45,19 @@ public final class Effort
 
     public static final String VISIT = "visit";
 
+    /**
+     * A Risk Appetite candidate (change risk-appetite-rm-confirmation): an early risk or blocker raised, a POC / spike /
+     * R&amp;D issue or a core refactor / performance PR; its {@code signal} says which.
+     */
+    public static final String RISK = "risk";
+
+    /** The signals of a {@link #RISK} item, each counted by its own Risk Appetite culture parameter. */
+    public static final String SIGNAL_BLOCKER = "blocker";
+
+    public static final String SIGNAL_POC = "poc";
+
+    public static final String SIGNAL_REFACTOR = "refactor";
+
     /** Given by of an Added mid-sprint item the person put into the sprint themself. */
     public static final String SELF_ADDED = "Self-added";
 
@@ -67,7 +80,8 @@ public final class Effort
             UNTRACKED, List.of("Resourcefulness"),
             REVIEWS, List.of("Collaboration"),
             SUPPORT, List.of("Outcome Ownership", "Collaboration"),
-            PROACTIVE_FIX, List.of("Problem Solving", "Collaboration"));
+            PROACTIVE_FIX, List.of("Problem Solving", "Collaboration"),
+            RISK, List.of("Risk Appetite"));
 
     public static final String PLANNING_MESSAGE = "This is a planning signal for the manager, not a performance problem";
 
@@ -841,6 +855,73 @@ public final class Effort
         return item(INCIDENT, issue.getString("key"), issue.getString("summary"), "On-call · incident",
                 "Incident " + issue.getString("key") + (linkedPr == null ? "" : " + PR " + linkedPr + " merged"),
                 linkedPr == null ? "Jira" : "Jira + GitHub", day, hours, "Done".equals(issue.getString("status")));
+    }
+
+    /**
+     * Risk Appetite candidate, signal {@code blocker} (change risk-appetite-rm-confirmation): the assignee moved their
+     * issue to Blocked or Waiting, or added an "is blocked by" link, before its first End Time (Dev), or its due date
+     * when it has none. {@code row} is {@code {key, summary, day, how (status|link), toValue, deadline, deadlineKind}}.
+     */
+    public static JsonObject riskBlocker(JsonObject row)
+    {
+        LocalDate day = LocalDate.parse(row.getString("day"));
+
+        String what = "link".equals(row.getString("how"))
+                ? "link “" + row.getString("toValue") + "” added"
+                : "moved to " + row.getString("toValue");
+
+        String note = "Jira changelog: " + what + " " + CalendarFormat.date(day) + ", before " + row.getString("deadlineKind")
+                + " " + CalendarFormat.date(LocalDate.parse(row.getString("deadline")));
+
+        return item(RISK, row.getString("key"), row.getString("summary"), "Self-initiated", note, "Jira", day, 0, true)
+                .put("signal", SIGNAL_BLOCKER);
+    }
+
+    /**
+     * Risk Appetite candidate, signal {@code poc}: a POC, spike or R&amp;D issue the person finished. {@code row} is
+     * {@code {key, summary, issueType, resolvedOn, why (type|summary|label)}}.
+     */
+    public static JsonObject riskPoc(JsonObject row)
+    {
+        LocalDate day = LocalDate.parse(row.getString("resolvedOn"));
+
+        String why = switch (String.valueOf(row.getString("why")))
+        {
+            case "type" -> row.getString("issueType") + " issue";
+            case "label" -> "POC label";
+            default -> "POC / R&D in the summary";
+        };
+
+        return item(RISK, row.getString("key"), row.getString("summary"), "Self-initiated",
+                "Jira: " + why + ", resolved " + CalendarFormat.date(day), "Jira", day, 0, true)
+                .put("signal", SIGNAL_POC);
+    }
+
+    /**
+     * Risk Appetite candidate, signal {@code refactor}: a merged pull request with refactor or perf in its title.
+     * {@code row} is {@code {number, title, tool, merged}}.
+     */
+    public static JsonObject riskRefactor(JsonObject row)
+    {
+        LocalDate merged = LocalDate.parse(row.getString("merged"));
+
+        String tool = row.getString("tool") == null ? "TFS" : row.getString("tool");
+
+        return item(RISK, "PR " + row.getString("number"), row.getString("title"), "Self-initiated",
+                tool + " PR merged " + CalendarFormat.date(merged) + " with refactor / perf in the title", tool, merged, 0, true)
+                .put("signal", SIGNAL_REFACTOR);
+    }
+
+    /**
+     * The detection key of an item: {@code kind:ref:person}; a Risk Appetite candidate also names its signal
+     * ({@code risk:poc:PLAT-1:<person>}), so one issue can be a POC and an early blocker at once.
+     */
+    public static String detectionKey(JsonObject item, String ref, Object person)
+    {
+        String kind = item.getString("kind");
+
+        return RISK.equals(kind) ? kind + ":" + item.getString("signal") + ":" + ref + ":" + person
+                : kind + ":" + ref + ":" + person;
     }
 
     private static JsonObject item(String kind, String ref, String title, String requestedBy, String note, String source,

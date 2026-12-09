@@ -361,6 +361,9 @@ test.describe('Roles & permissions', () => {
 // ------------------------------------------------------------------ 11.4 Rules & thresholds
 
 test.describe('Rules & thresholds', () => {
+  // the tests save rules: one at a time, as a save on an older rule version is refused (409)
+  test.describe.configure({ mode: 'serial' });
+
   test('Admin sees every card of the screen detail with totals and the control pattern', async ({ page }) => {
     await signIn(page, DEMO.admin);
     await menu(page).getByRole('link', { name: 'Rules & thresholds' }).click();
@@ -454,6 +457,31 @@ test.describe('Rules & thresholds', () => {
     await page.reload();
     await openAdvanced();
     await expect(slider).toHaveValue(String(before));
+  });
+
+  // change risk-appetite-rm-confirmation: the points of a confirmed Risk Appetite candidate, 1.0 by default
+  test('Admin sets the Confirmed early risk / POC points and they persist', async ({ page }) => {
+    await signIn(page, DEMO.admin);
+    await page.goto('/rules');
+
+    const effort = card(page, 'Monthly effort & extra-mile points');
+    const slider = effort.getByRole('slider', { name: 'Confirmed early risk / POC' });
+
+    await expect(slider).toHaveValue('1');
+    await expect(effort).toContainText('credits Risk Appetite');
+
+    await slider.focus();
+    await slider.press('ArrowRight');
+    await expect(toast(page, 'Confirmed early risk / POC · saved')).toBeVisible();
+
+    await page.reload();
+    await expect(slider).toHaveValue('1.5');
+
+    await slider.focus();
+    await slider.press('ArrowLeft');
+    await expect(toast(page, 'Confirmed early risk / POC · saved').last()).toBeVisible();
+    await page.reload();
+    await expect(slider).toHaveValue('1');
   });
 
   // change jira-derived-hours: the working-day window that splits Jira work intervals into hours

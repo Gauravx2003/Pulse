@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sql } from './db.js';
 import { DEMO, distinctIp, expectNoHorizontalScroll, signIn } from './helpers.js';
 
 /**
@@ -35,6 +36,43 @@ test('Rahul lands on the Action center with the KPIs and Do today', async ({ pag
   // Rebalance on the overload item opens Team utilization
   await today.locator('li').filter({ hasText: 'of capacity in Sprint 43' }).getByRole('button', { name: /^Rebalance/ }).first().click();
   await expect(page).toHaveURL(/\/team-utilization/);
+});
+
+// change risk-appetite-rm-confirmation: S241's candidates of Neha (a POC) and Arjun (a refactor PR) back to pending
+const resetCandidates = () =>
+  sql(`UPDATE extra_items SET state = 'pending', decided_by = NULL, decided_at = NULL, version = version + 1
+       WHERE kind = 'risk' AND ref IN ('PLAT-2394', 'PR #812')`);
+
+test('Rahul confirms and rejects Risk Appetite candidates in place in Do today', async ({ page }) => {
+  resetCandidates();
+
+  try {
+    await signIn(page, DEMO.manager);
+
+    const today = card(page, 'Do today');
+
+    await today.getByRole('searchbox', { name: 'Search Do today' }).fill('Risk Appetite candidate');
+
+    const poc = today.locator('li').filter({ hasText: 'PLAT-2394' });
+
+    await expect(poc).toContainText('Neha Joshi');
+    await expect(poc).toContainText('Risk Appetite candidate · POC / spike: PLAT-2394 · POC: anomaly baseline with EWMA');
+    await expect(poc).toContainText('Medium');
+
+    await poc.getByRole('button', { name: /^✓ Confirm/ }).click();
+    await expect(page.getByText('Confirmed for Neha Joshi: counts in Risk Appetite')).toBeVisible();
+    await expect(poc).toHaveCount(0);
+
+    const pr = today.locator('li').filter({ hasText: 'PR #812' });
+
+    await pr.getByRole('button', { name: /^✕ Reject/ }).click();
+    await expect(pr).toHaveCount(0);
+
+    expect(sql(`SELECT ref || ':' || state FROM extra_items WHERE kind = 'risk' AND ref IN ('PLAT-2394', 'PR #812') ORDER BY ref`))
+      .toBe('PLAT-2394:confirmed\nPR #812:rejected');
+  } finally {
+    resetCandidates();
+  }
 });
 
 test('Open on a stale-issues row lists only the issues the row names', async ({ page }) => {

@@ -145,17 +145,28 @@ test('a 401 from an API call returns to sign-in with a notice, then to the page'
 test('top bar shows sync status; person selector only for managers on person pages', async ({ page }) => {
   await signIn(page, DEMO.manager);
   await expect(page.getByRole('banner').getByRole('status')).toContainText(/Jira/);
-  await expect(page.getByRole('combobox', { name: 'Person' })).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('combobox', { name: 'Person' })).toHaveCount(0);
 
   await menu(page).getByRole('link', { name: 'Overview' }).click();
 
-  const person = page.getByRole('combobox', { name: 'Person' });
+  const person = page.getByRole('banner').getByRole('combobox', { name: 'Person' });
 
   await expect(person).toBeVisible();
-  await expect(person.locator('option', { hasText: 'Priya Shah' })).toHaveCount(1);
-  await person.selectOption({ label: 'Priya Shah' });
+
+  // searchable: typing narrows the list to the matching names
+  await person.fill('pri');
+  const list = page.getByRole('listbox', { name: 'People' });
+  await expect(list.getByRole('option', { name: 'Priya Shah', exact: true })).toHaveCount(1);
+  await expect(list.getByRole('option', { name: 'Sara Khan', exact: true })).toHaveCount(0);
+  await list.getByRole('option', { name: 'Priya Shah', exact: true }).click();
+  await expect(person).toHaveValue('Priya Shah');
+
+  // a screen's Team tab is not one person's: the selector hides there and comes back on Person
   await menu(page).getByRole('link', { name: 'Effort' }).click();
-  await expect(person.locator('option:checked')).toHaveText('Priya Shah');
+  await expect(page.getByRole('tab', { name: 'Team' })).toHaveAttribute('aria-selected', 'true');
+  await expect(person).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Person' }).click();
+  await expect(person).toHaveValue('Priya Shah');
 });
 
 test('Employee sees no person selector', async ({ page }) => {

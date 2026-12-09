@@ -326,6 +326,13 @@ class EffortTest
         assertEquals(seededNote("x5"), untracked.getString("detectionNote"));
         assertEquals("PR #805", untracked.getString("ref"));
 
+        JsonObject tfs = Effort.untracked(new JsonObject().put("number", "!805").put("title", "Tenant CRUD").put("tool", "TFS"),
+                LocalDate.parse("2026-10-16"), 0);
+
+        assertEquals("TFS PR merged 16 Oct with no Jira key in branch, title or commits", tfs.getString("detectionNote"),
+                "the note names the PR's own tool");
+        assertEquals("TFS", tfs.getString("evidenceSource"));
+
         assertEquals(seededNote("x6"), Effort.reviews(14, 3, LocalDate.parse("2026-09-30"), 5).getString("detectionNote"));
 
         assertEquals(seededNote("x8"), Effort.help(new JsonObject().put("key", "PLAT-2141").put("summary", "Trap filter bug"),
@@ -459,6 +466,59 @@ class EffortTest
         assertEquals(30, out.getInteger("share"));
         assertEquals(0.0, totals.getDouble("unplanned"), "the totals given are left as they are");
         assertEquals(0.0, Effort.withUnplanned(totals, 50, 40).getDouble("planned"), "planned never goes below 0");
+        assertEquals(40.0, Effort.withUnplanned(totals, 50, 40).getDouble("unplanned"), "never more unplanned than logged");
+        assertEquals(100, Effort.withUnplanned(totals, 50, 40).getInteger("share"), "the share never passes 100%");
+    }
+
+    @Test
+    void unplannedNeverPassesTheHoursLogged()
+    {
+        // items worth more than the period's whole log (60 h of 30 h): the share read 200% before the cap
+        List<JsonObject> items = List.of(
+                new JsonObject().put("kind", "midsprint").put("ref", "PLAT-1").put("hours", 40.0).put("state", "pending"),
+                new JsonObject().put("kind", "takeover").put("ref", "PLAT-2").put("hours", 20.0).put("state", "pending"));
+
+        JsonObject totals = Effort.totals(items, 30, new JsonObject(), null);
+
+        assertEquals(30.0, totals.getDouble("unplanned"), 1e-9);
+        assertEquals(0.0, totals.getDouble("planned"), 1e-9);
+        assertEquals(100, totals.getInteger("share"));
+        assertEquals(100, Effort.share(80, 30), "unplanned and untracked together still read at most 100%");
+        assertEquals(0, Effort.share(5, 0));
+    }
+
+    @Test
+    void inPeriodCountsOnlyTheHoursWorkedInsideThePeriod()
+    {
+        List<JsonObject> items = List.of(
+                // carried in: 50 h over its life, 6 h of it inside the sprint
+                new JsonObject().put("kind", "midsprint").put("ref", "PLAT-1").put("hours", 50.0),
+                // tracked issue, none of its time in the sprint
+                new JsonObject().put("kind", "takeover").put("ref", "PLAT-2").put("hours", 12.0),
+                // all of its time in the sprint: unchanged, no hoursAll
+                new JsonObject().put("kind", "help").put("ref", "PLAT-3").put("hours", 4.0),
+                // no tracked issue behind it: keeps its stored hours
+                new JsonObject().put("kind", "support").put("ref", "SUP-9").put("hours", 3.0),
+                // hours of its own, never an issue's
+                new JsonObject().put("kind", "visit").put("ref", "PLAT-1").put("hours", 8.0),
+                new JsonObject().put("kind", "untracked").put("ref", "PR-7").put("hours", 1.0));
+
+        List<JsonObject> out = Effort.inPeriod(items, Map.of("PLAT-1", 6.0, "PLAT-2", 0.0, "PLAT-3", 4.0));
+
+        assertEquals(6.0, out.get(0).getDouble("hours"));
+        assertEquals(50.0, out.get(0).getDouble("hoursAll"));
+        assertEquals(0.0, out.get(1).getDouble("hours"));
+        assertEquals(4.0, out.get(2).getDouble("hours"));
+        assertFalse(out.get(2).containsKey("hoursAll"));
+        assertEquals(3.0, out.get(3).getDouble("hours"));
+        assertEquals(8.0, out.get(4).getDouble("hours"));
+        assertEquals(1.0, out.get(5).getDouble("hours"));
+        assertEquals(50.0, items.get(0).getDouble("hours"), "the items given are left as they are");
+
+        JsonObject totals = Effort.totals(out, 40, new JsonObject(), null);
+
+        assertEquals(13.0, totals.getDouble("unplanned"), 1e-9, "6 + 0 + 4 + 3");
+        assertEquals(18.0, totals.getDouble("planned"), 1e-9, "40 - 13 unplanned - 1 untracked - 8 visit");
     }
 
     private static JsonObject issue(String key, String type, String created, String takenOver)

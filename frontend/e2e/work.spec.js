@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sql } from './db.js';
-import { DEMO, distinctIp, expectNoHorizontalScroll, signIn } from './helpers.js';
+import { DEMO, distinctIp, expectNoHorizontalScroll, pickPerson, signIn } from './helpers.js';
 
 /**
  * Task 8.4: Overview and Work items as priya@ (Employee) and rahul@ (Manager) against the real backend
@@ -115,7 +115,7 @@ test.describe('Work items', () => {
     await signIn(page, DEMO.manager);
     await page.goto('/work-items');
 
-    await page.getByRole('combobox', { name: 'Person' }).selectOption({ label: 'Sara Khan' });
+    await pickPerson(page, 'Sara Khan');
     await expect(h1(page, 'Sara Khan')).toBeVisible();
 
     const list = card(page, 'Sprint 43');

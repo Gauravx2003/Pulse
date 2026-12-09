@@ -33,6 +33,7 @@
 **Non-Goals:**
 - "Not started" outside a sprint. It needs sprint progress.
 - Changing Discipline or the performance index. They keep the active sprint only, so index history stays comparable.
+  *Revised 2026-12-09:* Discipline rule b now counts the stale open issues (`work.openIssues`), in any sprint or none. With no active sprint on live it counted 0 for everyone while Open issues showed Stale tickets; the user chose consistency over comparable index history.
 - The other End-like fields seen in the changelog (`End Date (QA)`, `End-Date-QA`, `End DateTime`, `QAEndDate`). They can be added as further Target end candidates later.
 - Reading deadlines from fix versions or releases.
 
@@ -73,7 +74,7 @@
 
 - **Work items.** An **Open issues** view next to the period views (`GET /work/people/:id/work-items?view=open`). It doesn't depend on the period picker. Filters: All, Overdue, Stale, Dormant, with counts. The live sprint and history views stay as they are.
 - **Action Center.** The "2 or more stale issues" trigger and the stale and overdue per-person signals count `work.openIssues` inside the window, with or without an active sprint. The active sprint's issues are open issues too, so nothing is counted twice.
-- **Not changed.** Discipline, the index, Team utilization and Progress keep `work.liveSprint`.
+- **Not changed.** Discipline, the index, Team utilization and Progress keep `work.liveSprint` (except Discipline rule b since 2026-12-09, which reads `work.openIssues`).
 
 ### 5. The seed stays as it is
 

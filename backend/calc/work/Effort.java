@@ -287,6 +287,58 @@ public final class Effort
     }
 
     /**
+     * Whether an item's hours are an issue's tracked time (its {@code ref} an issue key): every kind but untracked
+     * PRs, reviews and visits, which carry hours of their own.
+     */
+    public static boolean issueBacked(JsonObject item)
+    {
+        String kind = item.getString("kind");
+
+        String ref = item.getString("ref");
+
+        return ref != null && !ref.isBlank() && !UNTRACKED.equals(kind) && !REVIEWS.equals(kind) && !VISIT.equals(kind);
+    }
+
+    /**
+     * The items with their hours scoped to the period: an item saves its issue's hours over all time when detected,
+     * so a ticket carried into the sprint brings the hours of earlier sprints. An issue-backed item whose ref is in
+     * {@code hoursInPeriod} (the person's hours on that issue inside the period, see
+     * {@code EffortFormulas.itemHoursInPeriod}) takes those hours, keeping the stored ones as {@code hoursAll} when they
+     * differ; any other item is unchanged.
+     */
+    public static List<JsonObject> inPeriod(List<JsonObject> items, Map<String, Double> hoursInPeriod)
+    {
+        List<JsonObject> out = new ArrayList<>();
+
+        for (JsonObject item : items)
+        {
+            Double period = issueBacked(item) && hoursInPeriod != null ? hoursInPeriod.get(item.getString("ref")) : null;
+
+            if (period == null)
+            {
+                out.add(item);
+
+                continue;
+            }
+
+            double stored = Workload.orZero(Workload.number(item, "hours"));
+
+            double hours = Math.round(period * 100) / 100.0;
+
+            JsonObject scoped = item.copy().put("hours", hours);
+
+            if (Math.abs(stored - hours) > 0.005)
+            {
+                scoped.put("hoursAll", stored);
+            }
+
+            out.add(scoped);
+        }
+
+        return out;
+    }
+
+    /**
      * The effort totals of {@code monthStats} for a period's items and hours logged: unplanned,
      * untracked, review and visit hours, planned hours (the rest), confirmed and pending points within
      * the monthly caps ({@code monthCap}, and {@code visitCap} for visits apart), whether a cap was hit,
@@ -332,6 +384,9 @@ public final class Effort
             (VISIT.equals(kind) ? visitItems : work).add(item);
         }
 
+        // never more unplanned than was logged: planned is the rest, and the share stays within 100%
+        unplanned = Math.min(unplanned, Math.max(0, logged));
+
         double[] workPoints = capped(work, rules.getDouble("monthCap", 6.0), rules, visitPoints);
 
         double[] visitPts = capped(visitItems, rules.getDouble("visitCap", 8.0), rules, visitPoints);
@@ -350,12 +405,12 @@ public final class Effort
     }
 
     /**
-     * The unplanned share %: unplanned and untracked hours over the hours logged, rounded; 0 with
-     * nothing logged.
+     * The unplanned share %: unplanned and untracked hours over the hours logged, rounded and at most 100;
+     * 0 with nothing logged.
      */
     public static int share(double unplannedAndUntracked, double logged)
     {
-        return logged == 0 ? 0 : (int) Math.round(unplannedAndUntracked / logged * 100);
+        return logged <= 0 ? 0 : (int) Math.min(100, Math.round(unplannedAndUntracked / logged * 100));
     }
 
     /** Fallback reason: the issue was reassigned to the person while In Progress or In Review. */
@@ -461,7 +516,7 @@ public final class Effort
 
     /**
      * The totals of {@link #totals} with {@code unplanned} replaced (the fallback of a period without a
-     * started sprint), planned hours and the unplanned share worked out again.
+     * started sprint), at most the hours logged, planned hours and the unplanned share worked out again.
      */
     public static JsonObject withUnplanned(JsonObject totals, double unplanned, double logged)
     {
@@ -470,6 +525,8 @@ public final class Effort
         double reviews = totals.getDouble("reviews");
 
         double visits = totals.getDouble("visitH");
+
+        unplanned = Math.min(unplanned, Math.max(0, logged));
 
         return totals.copy()
                 .put("unplanned", unplanned)
@@ -722,9 +779,11 @@ public final class Effort
      */
     public static JsonObject untracked(JsonObject pr, LocalDate merged, double hours)
     {
+        String tool = pr.getString("tool") == null ? "GitHub" : pr.getString("tool");
+
         return item(UNTRACKED, "PR " + pr.getString("number"), pr.getString("title"), "Self-initiated",
-                "GitHub PR merged " + CalendarFormat.date(merged) + " with no Jira key in branch, title or commits",
-                pr.getString("tool", "GitHub"), merged, hours, true);
+                tool + " PR merged " + CalendarFormat.date(merged) + " with no Jira key in branch, title or commits",
+                tool, merged, hours, true);
     }
 
     /**

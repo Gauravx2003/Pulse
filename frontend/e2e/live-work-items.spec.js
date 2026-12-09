@@ -303,3 +303,100 @@ test.describe('phase bottlenecks', () => {
     await expect(live.getByRole('tab', { name: /^Bottlenecked/ })).toContainText('0');
   });
 });
+
+test('the Issues card sorts by column and filters by issue type', async ({ page }) => {
+  await page.route(/\/api\/v1\/work\/people\/[^/]+\/work-items(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+
+    if (!json.live && json.view !== 'open') {
+      const base = { summary: 'An issue', status: 'Done', sprintKey: null, sprintName: null, releaseKey: null, source: 'seed', estimateHours: 4, spentHours: 3 };
+
+      json.items = [
+        { ...base, key: 'ABC-99', issueType: 'Story', resolvedOn: '2026-06-20', estimateHours: 8 },
+        { ...base, key: 'ABC-100', issueType: 'Bug', resolvedOn: '2026-06-05', estimateHours: 2 },
+        { ...base, key: 'ABC-7', issueType: 'Story', resolvedOn: '2026-06-12', estimateHours: 5 },
+      ];
+    }
+
+    await route.fulfill({ response: res, json });
+  });
+
+  await signIn(page, DEMO.employee);
+  await page.goto('/work-items');
+  await page.getByRole('group', { name: 'Period type' }).getByRole('button', { name: 'Month' }).click();
+  await page.getByRole('combobox', { name: 'Period' }).selectOption('m:2026-06');
+
+  const issues = card(page);
+  const table = issues.getByRole('table', { name: 'Issues of the period' });
+  const keys = table.locator('tbody tr td:first-child .pl-key');
+
+  await expect(keys).toHaveText(['ABC-99', 'ABC-100', 'ABC-7']);
+  // no sort dropdown: the headers sort
+  await expect(issues.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0);
+
+  // the key by project, then number
+  await table.getByRole('button', { name: 'Key' }).click();
+  await expect(keys).toHaveText(['ABC-7', 'ABC-99', 'ABC-100']);
+  // Resolved: newest first, then oldest first
+  await table.getByRole('button', { name: 'Resolved' }).click();
+  await expect(keys).toHaveText(['ABC-99', 'ABC-7', 'ABC-100']);
+  await table.getByRole('button', { name: 'Resolved' }).click();
+  await expect(keys).toHaveText(['ABC-100', 'ABC-7', 'ABC-99']);
+  // the estimate by its hours, most first
+  await table.getByRole('button', { name: /^Estimate/ }).click();
+  await expect(keys).toHaveText(['ABC-99', 'ABC-7', 'ABC-100']);
+
+  // the type filter: most issues first, with counts
+  const type = issues.getByRole('combobox', { name: 'Issue type' });
+
+  await expect(type.locator('option')).toHaveText(['All types', 'Story (2)', 'Bug (1)']);
+  await type.selectOption('Bug');
+  await expect(keys).toHaveText(['ABC-100']);
+  await type.selectOption('Story');
+  await expect(keys).toHaveText(['ABC-99', 'ABC-7']);
+  await type.selectOption('');
+  await expect(keys).toHaveCount(3);
+});
+
+test('the live sprint\'s list sorts by column, with no sort dropdown', async ({ page }) => {
+  await page.route(/\/api\/v1\/work\/people\/[^/]+\/work-items(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+
+    if (json.live && json.view !== 'open') {
+      const base = { summary: 'An issue', status: 'In Progress', sprintKey: null, source: 'seed', remainingHours: 4, flags: [] };
+
+      json.items = [
+        { ...base, key: 'ABC-99', dueOn: '2026-10-02', idleDays: 1, remainingHours: 2, flags: [['danger', 'Stale']] },
+        { ...base, key: 'ABC-100', dueOn: null, idleDays: 5, remainingHours: 9, flags: [['danger', 'Stale'], ['danger', 'Overdue']] },
+        { ...base, key: 'ABC-7', dueOn: '2026-09-29', idleDays: 0, remainingHours: 6 },
+      ];
+    }
+
+    await route.fulfill({ response: res, json });
+  });
+
+  await signIn(page, DEMO.employee);
+  await page.goto('/work-items');
+
+  const table = page.getByRole('table', { name: 'Work items of the sprint' });
+  const keys = table.locator('tbody tr td:first-child .pl-key');
+
+  await expect(keys).toHaveText(['ABC-99', 'ABC-100', 'ABC-7']);
+  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0);
+
+  await table.getByRole('button', { name: 'Key' }).click();
+  await expect(keys).toHaveText(['ABC-7', 'ABC-99', 'ABC-100']);
+  // Due: soonest first, no date last
+  await table.getByRole('button', { name: 'Due' }).click();
+  await expect(keys).toHaveText(['ABC-7', 'ABC-99', 'ABC-100']);
+  // Last activity: longest idle first
+  await table.getByRole('button', { name: 'Last activity' }).click();
+  await expect(keys).toHaveText(['ABC-100', 'ABC-99', 'ABC-7']);
+  // Signals: most first
+  await table.getByRole('button', { name: 'Signals' }).click();
+  await expect(keys).toHaveText(['ABC-100', 'ABC-99', 'ABC-7']);
+  await table.getByRole('button', { name: 'Remaining' }).click();
+  await expect(keys).toHaveText(['ABC-100', 'ABC-7', 'ABC-99']);
+});

@@ -51,7 +51,7 @@ public final class BuildHealth
 
     /**
      * The failed builds of the given PR rows (as {@link PrStandard#checks} reads them), one row each, oldest first:
-     * <pre>{@code {prId, number, title, repo, tool, openedAt, authorId, authorName, reviewerIds: [personId],
+     * <pre>{@code {prId, number, title, repo, definitionName, workItemKey, tool, openedAt, authorId, authorName, reviewerIds: [personId],
      *   attribution, counted, category, why, failedTests: [name], dispute: {reason, raisedByName, raisedAt} | null}}</pre>
      * {@code dispute} is the author's dispute of the break (open, kept or removed since), so a manager reads its reason
      * where the break is listed.
@@ -95,6 +95,8 @@ public final class BuildHealth
                     .put("number", pr.getString("number"))
                     .put("title", pr.getString("title"))
                     .put("repo", pr.getString("repo"))
+                    .put("definitionName", definitionName(pr))
+                    .put("workItemKey", pr.getString("workItemKey"))
                     .put("tool", pr.getString("tool"))
                     .put("openedAt", pr.getString("openedAt"))
                     .put("authorId", pr.getString("authorId"))
@@ -114,7 +116,7 @@ public final class BuildHealth
     /**
      * The passed PR builds of the given PR rows (as {@link PrStandard#checks} reads them): the PRs whose build check
      * passed, drafts left out, oldest first, in the row shape of {@link #breaks} with {@code attribution "passed"}:
-     * <pre>{@code {prId, number, title, repo, tool, openedAt, authorId, authorName, reviewerIds: [personId],
+     * <pre>{@code {prId, number, title, repo, definitionName, workItemKey, tool, openedAt, authorId, authorName, reviewerIds: [personId],
      *   attribution: "passed", counted: false, category: null, why: null}}</pre>
      * With the counted breaks they are the judged PR builds; excluded failures (N/A) are neither.
      */
@@ -141,6 +143,8 @@ public final class BuildHealth
                     .put("number", pr.getString("number"))
                     .put("title", pr.getString("title"))
                     .put("repo", pr.getString("repo"))
+                    .put("definitionName", definitionName(pr))
+                    .put("workItemKey", pr.getString("workItemKey"))
                     .put("tool", pr.getString("tool"))
                     .put("openedAt", pr.getString("openedAt"))
                     .put("authorId", pr.getString("authorId"))
@@ -395,6 +399,19 @@ public final class BuildHealth
 
         return rows.computeIfAbsent(id, k -> new JsonObject().put("personId", k).put("name", name)
                 .put("passed", 0).put("ownBreaks", 0).put("test", 0).put("buildScript", 0).put("judged", 0).put("excluded", 0).put("openDisputes", 0));
+    }
+
+    /**
+     * The build definition of the PR's build: the deciding failed build's when there is one, else the PR's latest PR
+     * build ({@code buildDefinition} of the row); null when neither was read.
+     */
+    static String definitionName(JsonObject pr)
+    {
+        JsonObject build = pr.getValue("build") instanceof JsonObject b ? b : null;
+
+        String failed = build == null ? null : build.getString("definitionName");
+
+        return failed != null ? failed : pr.getString("buildDefinition");
     }
 
     /** The dispute raised on the PR's deciding build ({@code {reason, raisedByName, raisedAt}}), or null when none was. */

@@ -14,11 +14,23 @@ The system SHALL show for a person and a sprint, month or release the identity h
 - **THEN** an alert strip states the days over and utilization shows a Critical band
 
 ### Requirement: Stale and related flags
-The system SHALL flag an issue as stale when In Progress or In Review with more than 2 working days idle, not started when To Do after 40% of the sprint, overdue when past due and not Done, and no estimate when it has neither estimate nor story points. Last activity SHALL be a transition, worklog, comment or linked commit by the assignee, never Jira's updated field alone.
+The system SHALL flag an issue as stale when In Progress or In Review with more than 2 working days idle, not started when To Do after 40% of the sprint, overdue when past due and not Done, and no estimate when it has neither estimate nor story points. Last activity SHALL be a transition, worklog, comment or linked commit by the assignee, never Jira's updated field alone. Pull request activity by the assignee SHALL also count: a pull request they authored is linked to the issue when its work item is the issue's key or its title names the key anywhere (a spaced key such as "ABC - 123" too), and it counts on the times it was opened and merged and on each comment or reply its author wrote on it. Pulse's own sync times of a pull request, comments by anyone else, and the demo seed's pull requests SHALL NOT count. An Epic is a tracking container whose work happens on its child issues: it SHALL never be flagged Stale or Low logged time, and its last activity SHALL be the later of its own and the latest counted activity (by anyone but a bot) on its current child issues, as its Epic Child history records them.
 
 #### Scenario: Idle across a holiday
 - **WHEN** an issue is untouched over 2 weekdays that include a holiday
 - **THEN** the holiday day does not count and the issue is not stale
+
+#### Scenario: A linked pull request resets the clock
+- **WHEN** an In Progress issue's assignee last touched it in Jira 5 working days ago, and opened a pull request whose title names the issue's key yesterday
+- **THEN** its last activity is yesterday and it is not stale
+
+#### Scenario: Someone else's pull request does not count
+- **WHEN** a pull request linked to the issue was opened by another person, or only a reviewer commented on the assignee's pull request
+- **THEN** the issue's last activity is unchanged and it stays stale
+
+#### Scenario: An Epic follows its child issues
+- **WHEN** an In Progress Epic has had no counted activity of its own for 45 working days and nothing logged, and one of its child issues was commented on today
+- **THEN** its last activity is today, and it is neither Stale nor Low logged time
 
 ### Requirement: Live work list
 The system SHALL show a live list with filters (All, Open, Stale / not started, Overdue, In review, Done), search by key or summary and sortable columns, plus a daily load of logged versus planned per working day.

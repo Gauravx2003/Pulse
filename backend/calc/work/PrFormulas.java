@@ -97,6 +97,7 @@ public final class PrFormulas implements FormulaModule
     public static final String BUILD_JSON = """
                    (SELECT json_build_object(
                                'externalId', b.external_id, 'category', b.category, 'result', b.result, 'url', b.url,
+                               'definitionName', b.definition_name,
                                'testsTruncated', b.tests_truncated,
                                'timeout', b.preview::text ILIKE '%ran longer than the maximum time%'
                                           OR EXISTS (SELECT 1 FROM build_failed_steps s WHERE s.build_run_id = b.id
@@ -133,6 +134,10 @@ public final class PrFormulas implements FormulaModule
                    p.target_branch AS "targetBranch",
                    """ + BUILD_JSON + """
                     AS build,
+                   (SELECT b.definition_name FROM build_runs b
+                     WHERE b.pull_request_id = p.id
+                     ORDER BY coalesce(b.policy_blocking, false) DESC, b.started_at DESC NULLS LAST, b.external_id DESC
+                     LIMIT 1) AS "buildDefinition",
                    coalesce((SELECT json_agg(DISTINCT l.label ORDER BY l.label)
                              FROM issues i CROSS JOIN LATERAL unnest(i.labels) AS l(label)
                              WHERE i.key = p.work_item_key), '[]'::json) AS "workItemLabels",

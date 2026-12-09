@@ -84,7 +84,7 @@ import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
 import { refreshNotifications } from '@/shell/notifications.js';
 import { loadPeriods } from '@/shell/period.js';
-import { loadPeople, people, personState } from '@/shell/person.js';
+import { loadPeople, people, personState, setPerson, usePersonSelectorWhen } from '@/shell/person.js';
 import { can, session } from '@/shell/session.js';
 import { PlAlert, PlCard, PlField, PlKpiRow, PlLoading, PlPageHeader, PlTable, PlTabs, showToast } from '@/ui/index.js';
 import FormModal from '../training/FormModal.vue';
@@ -101,6 +101,10 @@ const myPerson = session.me?.user?.personId ?? null;
 
 const period = ref('');
 const tab = ref(isManager ? 'team' : 'person');
+
+// The top-bar person selector shows on the Person tab only: Team and the other tabs are not one person's.
+usePersonSelectorWhen(() => tab.value === 'person');
+
 const error = ref('');
 const team = ref(null);
 const teamVisits = ref([]);
@@ -110,7 +114,6 @@ const owners = ref([]);
 const visitId = ref(null);
 const planOpen = ref(false);
 const planInitial = ref({});
-const chosenPerson = ref(null);
 
 const tabs = computed(() => [
   ...(isManager ? [{ key: 'team', label: 'Team' }] : []),
@@ -118,7 +121,7 @@ const tabs = computed(() => [
   ...(owned.value.length ? [{ key: 'owner', label: 'My accounts' }] : []),
 ]);
 
-const personId = computed(() => chosenPerson.value ?? personState.id ?? myPerson ?? team.value?.people?.[0]?.personId ?? null);
+const personId = computed(() => personState.id ?? myPerson ?? team.value?.people?.[0]?.personId ?? null);
 const personName = computed(
   () => (people.value ?? []).find((p) => p.id === personId.value)?.name ?? team.value?.people.find((p) => p.personId === personId.value)?.name ?? 'you',
 );
@@ -211,7 +214,7 @@ watch(tabs, (list) => {
 });
 
 function openPerson(id) {
-  chosenPerson.value = id;
+  setPerson(id === myPerson ? null : id);
   tab.value = 'person';
 }
 

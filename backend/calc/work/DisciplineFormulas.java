@@ -23,8 +23,9 @@ import java.util.UUID;
  * {@code Discipline.metrics} reads them, null for a person with no Discipline data (the score stays
  * 3.0). The daily-update days come from {@code daily_updates} for a seeded person and are otherwise derived from the
  * Jira history ({@link DailyUpdates}); rules c-g come from {@code discipline_inputs} (V250) and are null, a neutral
- * rule, while that source is not connected; stale tickets are the live sprint's issues flagged Stale (In Progress or
- * In Review, never In QA or Waiting: change culture-values-real-stack); the PR review part of rule g is the person's
+ * rule, while that source is not connected; stale tickets are the person's open issues flagged Stale, in any sprint or
+ * none, as the Open issues tab counts them ({@code work.openIssues}: In Progress or In Review, never In QA or Waiting,
+ * and never a dormant issue); the PR review part of rule g is the person's
  * TFS PR standard this month ({@code prDiscReview}), falling back to the stored value when they have no PRs, and left
  * out for a person with no stored value (live data). {@code jira: {unexcused, unexcusedOther}} feeds rule i (change
  * jira-hygiene-and-slippage, design.md decision 7) from {@code work.jiraHygiene}; null for a person with no Jira data.
@@ -131,8 +132,9 @@ public final class DisciplineFormulas implements FormulaModule
                 }
 
                 // rule b counts only issues flagged Stale: In Progress or In Review, never In QA or Waiting (change
-                // culture-values-real-stack); the live sprint's signal list also holds Overdue and Not started
-                Future<Object> live = ctx.get(WorkViewFormulas.LIVE_ISSUES, params);
+                // culture-values-real-stack), over every open issue in any sprint or none, as Open issues shows them:
+                // an In Progress issue outside the active sprint is just as stale
+                Future<Object> open = ctx.get(WorkloadFormulas.OPEN_ISSUES, params);
 
                 Future<Object> prs = ctx.get(PrFormulas.PERSON, new JsonObject().put("person", person.toString())
                         .put("period", "m:" + YearMonth.from(ctx.today())));
@@ -141,9 +143,9 @@ public final class DisciplineFormulas implements FormulaModule
 
                 Future<JsonObject> jiraRules = hygiene.compose(h -> in == null ? fromJira(ctx, person, h) : Future.succeededFuture(null));
 
-                return Future.all(live, prs, hygiene, jiraRules).map(all ->
+                return Future.all(open, prs, hygiene, jiraRules).map(all ->
                 {
-                    int stale = live.result() instanceof JsonObject m ? (int) m.getJsonArray("items", new JsonArray()).stream()
+                    int stale = open.result() instanceof JsonObject m ? (int) m.getJsonArray("issues", new JsonArray()).stream()
                             .filter(i -> Workload.hasFlag((JsonObject) i, "Stale")).count() : 0;
 
                     Object comp = prs.result() instanceof JsonObject s ? s.getValue("comp") : null;

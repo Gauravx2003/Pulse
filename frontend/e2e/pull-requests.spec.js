@@ -1077,7 +1077,7 @@ test.describe('Pull requests · review signals per repo', () => {
 test.describe('Pull requests · Build health', () => {
   const brk = (n, category, attribution, extra = {}) => ({
     prId: `bh-${n}`, number: `!7${String(n).padStart(2, '0')}`, title: `Product 10.0.3 | ABC-7${n} | Orders | Change ${n}`, repo: 'server',
-    tool: 'TFS', openedAt: '2026-09-1' + (n % 10), authorId: 'p-a', authorName: 'Person A', attribution,
+    definitionName: 'Server PR build', workItemKey: `ABC-7${n}`, tool: 'TFS', openedAt: '2026-09-1' + (n % 10), authorId: 'p-a', authorName: 'Person A', attribution,
     counted: ['own_break', 'disputed', 'kept'].includes(attribution), category, why: null, ...extra,
   });
 
@@ -1085,7 +1085,8 @@ test.describe('Pull requests · Build health', () => {
     ...[1, 2, 3].map((n) => brk(n, 'test', 'own_break')),
     brk(4, 'test', 'disputed', { dispute: { reason: 'The shared agent ran out of disk during the test run', raisedByName: 'Person A', raisedAt: '2026-09-20T09:30:00Z' } }),
     brk(5, 'build_script', 'own_break'),
-    brk(6, 'build_script', 'own_break', { authorId: 'p-b', authorName: 'Person B' }),
+    // ABC-71 again, in the ui repo: one ticket failing in two repos (server !701, ui !706) is "Multi-repo"
+    brk(6, 'build_script', 'own_break', { authorId: 'p-b', authorName: 'Person B', repo: 'ui', definitionName: 'UI PR build', workItemKey: 'ABC-71' }),
     ...[7, 8, 9].map((n) => brk(n, 'infra', 'infra', { why: 'Infra/timeout (agent timeout)' })),
     // an author whose TFS account is linked to no person: calc sends the missing name as N/A (only all.view sees it)
     brk(10, 'infra', 'infra', { why: 'Infra/timeout (agent timeout)', authorId: { notApplicable: true }, authorName: { notApplicable: true } }),
@@ -1103,7 +1104,8 @@ test.describe('Pull requests · Build health', () => {
 
   // passed PR builds: two of Person A's, one of Person B's (the list a Manager sees; the counts above are the period's)
   const PASSED = [
-    brk(21, null, 'passed', { counted: false }),
+    // ABC-71's PR in a third repo passed
+    brk(21, null, 'passed', { counted: false, repo: 'agent', definitionName: 'Agent PR build', workItemKey: 'ABC-71' }),
     brk(22, null, 'passed', { counted: false }),
     brk(23, null, 'passed', { counted: false, authorId: 'p-b', authorName: 'Person B' }),
   ];
@@ -1264,7 +1266,7 @@ test.describe('Pull requests · Build health', () => {
     const failed = page.getByRole('table', { name: 'Failed PR builds' });
 
     await expect(failed.locator('tbody tr')).toHaveCount(11);
-    await expect(failed.locator('tbody tr').filter({ hasText: '!704' }).locator('.pl-badge')).toHaveText('Disputed');
+    await expect(failed.locator('tbody tr').filter({ hasText: '!704' }).locator('td').last().locator('.pl-badge')).toHaveText('Disputed');
     // the dispute's reason, who raised it and when, under its badge
     await expect(failed.locator('tbody tr').filter({ hasText: '!704' }).locator('[data-test="dispute-reason"]'))
       .toHaveText('“The shared agent ran out of disk during the test run” · Person A, 20 Sep');
@@ -1279,18 +1281,38 @@ test.describe('Pull requests · Build health', () => {
     await expect(people.locator('tbody tr')).toHaveCount(4);
     await expect(people.locator('tbody tr').nth(0)).toContainText('Person A');
     await expect(people.locator('tbody tr').nth(0)).toContainText('2 build · 4 test');
-    await expect(people.getByRole('columnheader')).toHaveText(['Person', 'Passed', 'Own breaks', 'Judged PR builds', 'Excluded', 'Open disputes']);
-    await expect(people.locator('tbody tr').nth(0)).toContainText('20 · 70% passed');
-    await expect(people.locator('tbody tr').nth(0).locator('td').nth(1)).toHaveText('14');
-    await expect(people.locator('tbody tr').nth(1)).toContainText('5 · 80% passed');
-    await expect(people.locator('tbody tr').nth(2).locator('td').nth(1)).toHaveText('0');
-    await expect(people.locator('tbody tr').nth(2)).toContainText('2 · 0% passed');
-    await expect(people.locator('tbody tr').nth(3).locator('td').nth(1)).toHaveText('2');
-    await expect(people.locator('tbody tr').nth(3)).toContainText('3 · 67% passed');
+    // four columns: the counts are one Build breakdown (a bar and its numbers); Open disputes as someone has one
+    await expect(people.getByRole('columnheader')).toHaveText(['Person', 'Build breakdown', 'Pass %', 'Open disputes']);
+
+    const counts = (i) => people.locator('tbody tr').nth(i).locator('[data-test="breakdown-counts"]');
+    const rate = (i) => people.locator('tbody tr').nth(i).locator('[data-test="pass-rate"]');
+
+    await expect(counts(0)).toHaveText('14 pass · 6 breaks · 4 excl. / 24');
+    await expect(rate(0)).toHaveText('70%');
+    await expect(counts(1)).toHaveText('4 pass · 1 break · 1 excl. / 6');
+    await expect(rate(1)).toHaveText('80%');
+    // none passed of 2 judged: 0 pass and 0%
+    await expect(counts(2)).toHaveText('0 pass · 2 breaks · 0 excl. / 2');
+    await expect(rate(2)).toHaveText('0%');
+    // a server without `passed`: judged minus own breaks
+    await expect(counts(3)).toHaveText('2 pass · 1 break · 0 excl. / 3');
+    await expect(rate(3)).toHaveText('67%');
     await expect(people).not.toContainText('NaN');
+
+    // the bar: a segment per non-zero count, sized by its share of the person's builds, named for screen readers
+    const bar = people.locator('tbody tr').nth(0).locator('.bar');
+
+    await expect(bar).toHaveAttribute('aria-label', '14 passed, 6 own breaks, 4 excluded of 24 PR builds');
+    await expect(bar.locator('.seg')).toHaveCount(3);
+    await expect(people.locator('tbody tr').nth(2).locator('.bar .seg')).toHaveCount(1);
+
+    const widths = await bar.locator('.seg').evaluateAll((els) => els.map((e) => e.style.width));
+
+    expect(widths.map((w) => Math.round(parseFloat(w)))).toEqual([58, 25, 17]);
     // a zero is plain text, never a coloured badge
     await expect(people.locator('tbody tr').nth(1).locator('td').last().locator('.pl-badge')).toHaveCount(0);
     await expect(people.locator('tbody tr').nth(1).locator('td').last()).toHaveText('0');
+    await expect(people.locator('tbody tr').nth(0).locator('td').last().locator('.pl-badge')).toHaveText('1');
 
     // the PR builds table: Failed by default, then Passed and All, each with its count and title
     const chips = page.getByRole('tablist', { name: 'Show PR builds' });
@@ -1302,7 +1324,7 @@ test.describe('Pull requests · Build health', () => {
     const passedTable = page.getByRole('table', { name: 'Passed PR builds' });
 
     await expect(passedTable.locator('tbody tr')).toHaveCount(3);
-    await expect(passedTable.locator('tbody tr').first().locator('.pl-badge')).toHaveText('Passed');
+    await expect(passedTable.locator('tbody tr').first().locator('td').last().locator('.pl-badge')).toHaveText('Passed');
     await expect(passedTable).not.toContainText('not counted');
     await chips.getByRole('tab', { name: /All/ }).click();
     await expect(page.getByRole('table', { name: 'Judged PR builds' }).locator('tbody tr')).toHaveCount(14);
@@ -1392,6 +1414,107 @@ test.describe('Pull requests · Build health', () => {
     await same.getByRole('button', { name: 'Close' }).last().click();
 
     await expectNoHorizontalScroll(page);
+  });
+
+  test('People sort by Pass %, Passed, Breaks, Total builds and Excluded; PR builds show their repo and group by Jira ticket across repos', async ({ page }) => {
+    await patch(page);
+    await signIn(page, DEMO.manager);
+    await page.goto('/pull-requests?tab=build-health');
+
+    const people = page.getByRole('table', { name: 'People and their PR builds' });
+    const names = () => people.locator('tbody tr td:first-child');
+    const pills = page.getByRole('group', { name: 'Sort people by' });
+    const pill = (name) => pills.getByRole('button', { name: new RegExp(`^${name.replace('%', '\\%')}`) });
+
+    await expect(pills.getByRole('button')).toHaveText(['Pass %', 'Passed', 'Breaks', 'Total builds', 'Excluded']);
+    // the server's order until a pill is picked; a pill sorts largest first, the same pill again smallest first
+    await expect(names()).toHaveText(['PAPerson A', 'PBPerson B', 'PCPerson C', 'PDPerson D']);
+    // Pass % by its value: 80%, 70%, 67%, 0%
+    await pill('Pass %').click();
+    await expect(pill('Pass %')).toHaveAttribute('aria-pressed', 'true');
+    await expect(pill('Pass %')).toContainText('↓');
+    await expect(names()).toHaveText(['PBPerson B', 'PAPerson A', 'PDPerson D', 'PCPerson C']);
+    await pill('Pass %').click();
+    await expect(pill('Pass %')).toContainText('↑');
+    await expect(names()).toHaveText(['PCPerson C', 'PDPerson D', 'PAPerson A', 'PBPerson B']);
+    await pill('Passed').click();
+    await expect(pill('Pass %')).toHaveAttribute('aria-pressed', 'false');
+    await expect(names()).toHaveText(['PAPerson A', 'PBPerson B', 'PDPerson D', 'PCPerson C']);
+    // a tie (one break each) goes by name
+    await pill('Breaks').click();
+    await expect(names()).toHaveText(['PAPerson A', 'PCPerson C', 'PBPerson B', 'PDPerson D']);
+    // total builds: judged and excluded, 24 · 6 · 3 · 2
+    await pill('Total builds').click();
+    await expect(names()).toHaveText(['PAPerson A', 'PBPerson B', 'PDPerson D', 'PCPerson C']);
+    await pill('Excluded').click();
+    await expect(names()).toHaveText(['PAPerson A', 'PBPerson B', 'PCPerson C', 'PDPerson D']);
+    // a row still filters the PR builds to that person
+    await people.locator('tbody tr').filter({ hasText: 'Person B' }).click();
+    await expect(page.locator('[data-test="person-filter"]')).toContainText('Person: Person B');
+    await page.locator('[data-test="person-filter"]').click();
+
+    // By PR: every row names its repo and build definition, and its Jira key under the number
+    const failed = page.getByRole('table', { name: 'Failed PR builds' });
+
+    await expect(failed.getByRole('columnheader')).toHaveText(['PR', 'Repo', 'Title', 'Author', 'Category', 'Attribution']);
+
+    const row706 = failed.locator('tbody tr').filter({ hasText: '!706' });
+
+    await expect(row706.locator('[data-test="pr-repo"]')).toHaveText('ui');
+    await expect(row706.locator('[data-test="pr-definition"]')).toHaveText('UI PR build');
+    await expect(row706.locator('[data-test="pr-jira"]')).toHaveText('ABC-71');
+    // ABC-71 failed in server (!701) and ui (!706): both rows say Multi-repo; a ticket failing in one repo does not
+    await expect(row706.locator('[data-test="multi-repo"]')).toHaveAttribute('title', 'ABC-71 has failed PR builds in 2 repos: server, ui');
+    await expect(failed.locator('[data-test="multi-repo"]')).toHaveCount(2);
+    await expect(failed.locator('tbody tr').filter({ hasText: '!701' }).locator('[data-test="multi-repo"]')).toHaveCount(1);
+    await expect(failed.locator('tbody tr').filter({ hasText: '!702' }).locator('[data-test="multi-repo"]')).toHaveCount(0);
+    // the search finds a repo or a Jira key
+    await page.getByRole('searchbox', { name: 'Search PR builds' }).fill('UI PR');
+    await expect(failed.locator('tbody tr')).toHaveCount(1);
+    await page.getByRole('searchbox', { name: 'Search PR builds' }).fill('');
+
+    // By Jira ticket: one row per ticket, the multi-repo one first, with all its PR builds (the passed one too) side by side
+    await page.getByRole('tablist', { name: 'Group PR builds' }).getByRole('tab', { name: 'By Jira ticket' }).click();
+
+    const tickets = page.getByRole('table', { name: 'Failed PR builds by Jira ticket' });
+
+    await expect(page.locator('[data-test="ticket-summary"]')).toContainText('10 Jira tickets · 1 failing in more than one repo');
+    await expect(tickets.locator('tbody tr')).toHaveCount(10);
+
+    const first = tickets.locator('tbody tr').first();
+
+    await expect(first).toHaveClass(/is-flagged/);
+    await expect(first.locator('td').first()).toContainText('ABC-71');
+    await expect(first.locator('[data-test="multi-repo"]')).toHaveCount(1);
+    await expect(first.locator('td').nth(1)).toHaveText('3 · 2 failing');
+    await expect(first.locator('[data-test="ticket-build"]')).toHaveCount(3);
+    await expect(first.locator('[data-test="ticket-build"]').nth(0)).toContainText('agent');
+    await expect(first.locator('[data-test="ticket-build"]').nth(0)).toContainText('!721');
+    await expect(first.locator('[data-test="ticket-build"]').nth(0)).toContainText('Passed');
+    await expect(first.locator('[data-test="ticket-build"]').nth(1)).toContainText('server');
+    await expect(first.locator('[data-test="ticket-build"]').nth(1)).toContainText('Own PR break');
+    await expect(first.locator('[data-test="ticket-build"]').nth(2)).toContainText('ui');
+    await expect(first.locator('[data-test="ticket-build"]').nth(2)).toContainText('Build/script');
+    await expect(tickets.locator('tbody tr.is-flagged')).toHaveCount(1);
+
+    // a PR build opens its PR
+    await first.locator('[data-test="ticket-build"]').nth(2).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('People · Build health has no Open disputes column when nobody in the period has one', async ({ page }) => {
+    await page.route(/\/api\/v1\/pull_requests\/build-health(\?|$)/, (route) =>
+      route.fulfill({ json: { ...HEALTH, people: PEOPLE.map((p) => ({ ...p, openDisputes: 0 })) } }),
+    );
+    await signIn(page, DEMO.manager);
+    await page.goto('/pull-requests?tab=build-health');
+
+    const people = page.getByRole('table', { name: 'People and their PR builds' });
+
+    await expect(people.getByRole('columnheader')).toHaveText(['Person', 'Build breakdown', 'Pass %']);
+    await expect(people.locator('tbody tr')).toHaveCount(4);
   });
 
   test('the Person tab\'s Build / pipeline check opens Build health on that person\'s failed PR builds', async ({ page }) => {

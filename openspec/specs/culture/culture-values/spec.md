@@ -59,9 +59,15 @@ The system SHALL show a Period dropdown (for example Q3 2026, Q2 2026), a radar 
 ### Requirement: Discipline rules
 Discipline SHALL be data only: base band from rule a (compliance 95/85/70/50 → 5/4/3/2, else 1), adjustments from rules b–h (stale, re-planning, status accuracy, time logging, early blockers, process adherence, attendance), never more than 1 below the base, and 3.0 until 4 weeks of data exist.
 
+Rule b's stale tickets SHALL be the person's open issues that Open issues flags Stale (In Progress or In Review past rule staleDays idle working days, never In QA, Waiting or a dormant issue), in any sprint or none; 3 or more cost 0.5, and any at a base of 5.
+
 #### Scenario: Under four weeks
 - **WHEN** a person has 2 weeks of data
 - **THEN** Discipline shows 3.0
+
+#### Scenario: Stale outside a sprint
+- **WHEN** a person has 4 In Progress issues in no sprint that Open issues flags Stale
+- **THEN** Discipline shows 4 stale tickets and rule b costs 0.5
 
 ### Requirement: Discipline override
 A holder of reviews.calibrate SHALL override a Discipline score with a score 1–5 and a written reason visible to the employee, MAY return to the auto score, and SHALL NOT override their own. Every override and revert SHALL be audited.

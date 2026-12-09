@@ -125,7 +125,7 @@ class EffortFormulasTest
 
                 int share = port.getInteger("share");
 
-                for (String key : List.of("items", "planning", "requesters", "period"))
+                for (String key : List.of("items", "planning", "requesters", "period", "untrackedPrs", "reviewsForOthers"))
                 {
                     port.remove(key);
                 }
@@ -309,6 +309,24 @@ class EffortFormulasTest
         assertEquals(2.0, found.get("incident").getDouble("points"), 1e-9);
         assertTrue(found.get("incident").getString("detectionNote").contains("PR #9008"));
         assertEquals(0.0, found.get("takeover").getDouble("points"), 1e-9, "no points until the work is done");
+
+        // The Person tab counts and lists the same PRs, whether or not detection saved them as items.
+        JsonObject month = (JsonObject) await(calc.get(EffortFormulas.EFFORT, params));
+
+        JsonArray untracked = month.getJsonArray("untrackedPrs");
+
+        assertEquals(1, untracked.size(), "one merged PR with no Jira key");
+        assertEquals("#9004", untracked.getJsonObject(0).getString("number"));
+        assertEquals("CI cache script", untracked.getJsonObject(0).getString("title"));
+        assertEquals("2026-11-09", untracked.getJsonObject(0).getString("merged"));
+
+        JsonArray reviewed = month.getJsonArray("reviewsForOthers");
+
+        assertEquals(6, reviewed.size(), "one row per review on a teammate's PR");
+        assertEquals("#910", reviewed.getJsonObject(0).getString("number"));
+        assertEquals("Approved", reviewed.getJsonObject(0).getString("vote"));
+        assertEquals("2026-11-03", reviewed.getJsonObject(0).getString("opened"));
+        assertTrue(reviewed.stream().noneMatch(r -> "#9008".equals(((JsonObject) r).getString("number"))), "own PRs are not reviews for others");
 
         // An item already detected is not offered again.
         await(owner.execute("""
@@ -659,10 +677,14 @@ class EffortFormulasTest
         assertEquals(3.0, reactive.getDouble("hours"), 1e-9);
         assertEquals("Bug", reactive.getString("issueType"));
         assertEquals("FB-1", reactive.getString("title"));
-        assertEquals(4.5, month.getDouble("unplanned"), 1e-9);
-        assertEquals(Math.max(0, month.getDouble("logged") - 4.5 - month.getDouble("untracked") - month.getDouble("reviews")
+        // the fallback's 4.5 h, never more than the hours logged in the month
+        double unplanned = Math.min(4.5, month.getDouble("logged"));
+
+        assertEquals(unplanned, month.getDouble("unplanned"), 1e-9);
+        assertEquals(Math.max(0, month.getDouble("logged") - unplanned - month.getDouble("untracked") - month.getDouble("reviews")
                 - month.getDouble("visitH")), month.getDouble("planned"), 1e-9, "the story and the hand-over are planned");
-        assertEquals(Effort.share(4.5 + month.getDouble("untracked"), month.getDouble("logged")), month.getInteger("share"));
+        assertEquals(Effort.share(unplanned + month.getDouble("untracked"), month.getDouble("logged")), month.getInteger("share"));
+        assertTrue(month.getInteger("share") <= 100);
 
         // a sprint period keeps the sprint-based items and has no fallback
         JsonObject sprint = effort("kr", "s:" + oracle.eval("SPRINTS[0].id"));

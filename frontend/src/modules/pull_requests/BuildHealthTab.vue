@@ -8,7 +8,13 @@
 // - The passed, counted and excluded KPIs each read " / N": N is every PR build that ran (passed + counted + excluded).
 // - People · Build health: one row per author the user may see, most own breaks first, with their passed and judged PR
 //   builds, excluded failures and open disputes. A row filters the PR builds table to that person ("Person: <name> ×").
-// - PR builds table: Failed (default), Passed or All, with counts; the title follows the chip.
+// - People · Build health: Person | Build breakdown (a stacked bar of passed, own breaks and excluded with the counts) |
+//   Pass % | Open disputes (only when someone has one). Sort pills order it by Pass %, Passed, Breaks, Total builds or
+//   Excluded (largest first; again for smallest first); the server's order until one is picked.
+// - PR builds table: Failed (default), Passed or All, with counts; the title follows the chip. Each PR shows its repo
+//   and build definition, and "Multi-repo" when its Jira ticket has failed PR builds in two or more repos.
+// - By PR / By Jira ticket: the second groups the shown PR builds by their Jira key, with every PR build of that ticket
+//   in the period side by side (repo, PR, passed or failed, category); tickets failing in several repos come first.
 // - Nightly regressions: "n green · m failing" by each definition's latest run, with All / Failing / Green chips.
 // - Nightly regressions: one row per definition and shared branch (last green, red streak, failing and flaky counts).
 //   A row opens its latest run (GET .../build-health/:definition/:branch/runs/:id): failed tests, new failures, flaky
@@ -48,19 +54,26 @@ const manager = computed(() => can('team.view', 'all.view'));
 
 const BREAK_COLUMNS = [
   { key: 'number', label: 'PR' },
+  { key: 'repo', label: 'Repo' },
   { key: 'title', label: 'Title' },
   { key: 'author', label: 'Author' },
   { key: 'category', label: 'Category' },
   { key: 'attribution', label: 'Attribution' },
 ];
 
-const PEOPLE_COLUMNS = [
-  { key: 'name', label: 'Person' },
-  { key: 'passed', label: 'Passed', num: true },
-  { key: 'ownBreaks', label: 'Own breaks' },
-  { key: 'judged', label: 'Judged PR builds' },
-  { key: 'excluded', label: 'Excluded', num: true },
-  { key: 'openDisputes', label: 'Open disputes', num: true },
+/** People · Build health's sorts: a pill per figure, each a row field (Pass % by its value, '—' last). */
+const PEOPLE_SORTS = [
+  { key: 'rateValue', label: 'Pass %' },
+  { key: 'passed', label: 'Passed' },
+  { key: 'ownBreaks', label: 'Breaks' },
+  { key: 'total', label: 'Total builds' },
+  { key: 'excluded', label: 'Excluded' },
+];
+
+const TICKET_COLUMNS = [
+  { key: 'key', label: 'Jira ticket' },
+  { key: 'repos', label: 'Repos' },
+  { key: 'builds', label: 'PR builds, by repo' },
 ];
 
 const NIGHTLY_COLUMNS = [
@@ -209,6 +222,8 @@ const peopleRows = computed(() =>
     // judged = passed + own breaks: a server without `passed` still gives the right count
     const passed = val(p.passed) === null ? Math.max(judged - own, 0) : count(p.passed);
 
+    const excluded = count(p.excluded);
+
     return {
       id: p.personId,
       name: val(p.name) ?? '—',
@@ -216,12 +231,69 @@ const peopleRows = computed(() =>
       ownBreaks: own,
       split: splitText(p),
       judged,
+      excluded,
+      // every PR build that ran: judged (passed + own breaks) and excluded failures
+      total: judged + excluded,
       rate: passRate(passed, judged),
-      excluded: num(p.excluded, 0),
-      openDisputes: num(p.openDisputes, 0),
+      rateValue: judged > 0 ? passed / judged : null,
+      openDisputes: count(p.openDisputes),
     };
   }),
 );
+
+/** `{key, desc}` of the picked sort pill; key '' keeps the server's order (most own breaks first). */
+const peopleSort = ref({ key: '', desc: true });
+
+/** A pill sorts largest first; the active pill again reverses it. */
+function sortPeople(key) {
+  peopleSort.value = peopleSort.value.key === key ? { key, desc: !peopleSort.value.desc } : { key, desc: true };
+}
+
+const sortedPeople = computed(() => {
+  const { key, desc } = peopleSort.value;
+
+  if (!key) {
+    return peopleRows.value;
+  }
+
+  return [...peopleRows.value].sort((a, b) => {
+    const x = a[key];
+    const y = b[key];
+
+    // no value (Pass % with nothing judged) goes last either way
+    if (x === null || y === null) {
+      return x === y ? a.name.localeCompare(b.name) : x === null ? 1 : -1;
+    }
+
+    return (desc ? y - x : x - y) || a.name.localeCompare(b.name);
+  });
+});
+
+/** Open disputes is a column only when someone in the period has one. */
+const anyDisputes = computed(() => peopleRows.value.some((r) => r.openDisputes > 0));
+
+const peopleColumns = computed(() => [
+  { key: 'name', label: 'Person' },
+  { key: 'breakdown', label: 'Build breakdown' },
+  { key: 'rate', label: 'Pass %', num: true },
+  ...(anyDisputes.value ? [{ key: 'openDisputes', label: 'Open disputes', num: true }] : []),
+]);
+
+/** The bar's segments as shares of the person's total builds (none when they have no builds). */
+function segments(row) {
+  const total = row.total || 1;
+
+  return [
+    { key: 'pass', n: row.passed, share: (row.passed / total) * 100 },
+    { key: 'break', n: row.ownBreaks, share: (row.ownBreaks / total) * 100 },
+    { key: 'excl', n: row.excluded, share: (row.excluded / total) * 100 },
+  ].filter((s) => s.n > 0);
+}
+
+/** "8 passed, 2 own breaks, 1 excluded of 11 PR builds": the bar's accessible name. */
+function breakdownText(row) {
+  return `${row.passed} passed, ${row.ownBreaks} own ${row.ownBreaks === 1 ? 'break' : 'breaks'}, ${row.excluded} excluded of ${row.total} PR ${row.total === 1 ? 'build' : 'builds'}`;
+}
 
 /** A server count as a number for arithmetic (num() formats it for display). */
 function count(value) {
@@ -282,9 +354,24 @@ async function filterPerson(row) {
 async function openOn(person) {
   personFilter.value = null;
   buildFilter.value = 'failed';
+  buildView.value = 'pr';
   buildQuery.value = '';
   await filterPerson({ id: person.id, name: person.name ?? 'this person' });
   emit('focused');
+}
+
+/** A Jira key in a PR title ("Product 10.0.3 | ABC-712 | …"), for a server that does not send `workItemKey`. */
+const KEY_IN_TITLE = /\b([A-Z][A-Z0-9]+-\d+)\b/;
+
+/** The PR's linked Jira key: the server's, else the first key in its title; null when it has none. */
+function jiraKey(b) {
+  const key = val(b.workItemKey);
+
+  if (typeof key === 'string' && key.trim()) {
+    return key.trim().toUpperCase();
+  }
+
+  return KEY_IN_TITLE.exec(String(val(b.title) ?? ''))?.[1] ?? null;
 }
 
 function buildRow(b) {
@@ -293,6 +380,9 @@ function buildRow(b) {
   return {
     id: b.prId,
     number: val(b.number),
+    repo: val(b.repo),
+    definition: val(b.definitionName),
+    jira: jiraKey(b),
     title: val(b.title),
     // an author whose tool account is not linked to a person (only all.view sees those PRs)
     author: val(b.authorName) ?? UNLINKED,
@@ -317,7 +407,7 @@ function found(row) {
     return true;
   }
 
-  const fields = [row.number, row.title, row.author, row.category, ATTRIBUTIONS[row.attribution]?.label ?? row.attribution];
+  const fields = [row.number, row.repo, row.definition, row.jira, row.title, row.author, row.category, ATTRIBUTIONS[row.attribution]?.label ?? row.attribution];
 
   return fields.some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
 }
@@ -346,6 +436,87 @@ const buildTabs = computed(() => [
 ]);
 
 const buildTitle = computed(() => BUILD_TITLES[buildFilter.value]);
+
+// ------------------------------------------------------------------ by Jira ticket
+
+/** The PR builds table's view: one row per PR, or one row per Jira ticket with its PR builds across repos. */
+const buildView = ref('pr');
+
+const VIEW_TABS = [
+  { key: 'pr', label: 'By PR' },
+  { key: 'ticket', label: 'By Jira ticket' },
+];
+
+/**
+ * Every PR build of the period the user can see, by Jira key (person filter and search left out: a ticket's PRs in
+ * other repos belong beside the one shown). Each repo appears once per PR, failed builds first.
+ */
+const byTicket = computed(() => {
+  const out = new Map();
+
+  for (const b of [...breaks.value, ...(passedBuilds.value.builds ?? [])]) {
+    const row = buildRow(b);
+
+    if (!row.jira) {
+      continue;
+    }
+
+    const list = out.get(row.jira) ?? [];
+
+    if (!list.some((r) => r.id === row.id)) {
+      list.push(row);
+    }
+
+    out.set(row.jira, list);
+  }
+
+  return out;
+});
+
+const failedBuild = (row) => row.attribution !== 'passed';
+
+/** The repos in which a Jira ticket has a failed PR build (counted or excluded). */
+function failedRepos(key) {
+  return [...new Set((byTicket.value.get(key) ?? []).filter(failedBuild).map((r) => r.repo ?? '—'))];
+}
+
+/** "ABC-12 has failed PR builds in 2 repos: server, ui": the Multi-repo badge's tooltip; '' below two repos. */
+function multiRepoText(key) {
+  const repos = key ? failedRepos(key) : [];
+
+  return repos.length >= 2 ? `${key} has failed PR builds in ${repos.length} repos: ${repos.join(', ')}` : '';
+}
+
+/**
+ * The By Jira ticket rows: the tickets of the PR builds shown (chip, person and search), each with every PR build of
+ * the ticket sorted by repo. Tickets failing in 2+ repos first, then those built in 2+ repos, then most failures.
+ */
+const ticketRows = computed(() => {
+  const keys = [...new Set(breakRows.value.map((r) => r.jira).filter(Boolean))];
+
+  return keys
+    .map((key) => {
+      const builds = [...(byTicket.value.get(key) ?? [])].sort(
+        (a, b) => String(a.repo ?? '').localeCompare(String(b.repo ?? '')) || Number(failedBuild(b)) - Number(failedBuild(a)),
+      );
+      const repos = [...new Set(builds.map((r) => r.repo ?? '—'))];
+      const failing = failedRepos(key);
+
+      return { key, builds, repos, failing, failed: builds.filter(failedBuild).length, multi: failing.length >= 2 };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.multi) - Number(a.multi) ||
+        Number(b.repos.length > 1) - Number(a.repos.length > 1) ||
+        b.failed - a.failed ||
+        a.key.localeCompare(b.key),
+    );
+});
+
+/** The shown PR builds with no Jira key, left out of By Jira ticket. */
+const unlinkedCount = computed(() => breakRows.value.filter((r) => !r.jira).length);
+
+const multiTickets = computed(() => ticketRows.value.filter((t) => t.multi).length);
 
 const buildEmpty = computed(() => {
   const what = buildTitle.value.charAt(0).toLowerCase() + buildTitle.value.slice(1);
@@ -504,10 +675,28 @@ const NO_RANGE = {
         </PlCard>
       </div>
 
-      <PlCard v-if="manager" :title="`People · Build health · ${periodLabel}`" subtitle="Signals for 1:1s, not a ranking · click a person to see their PR builds">
+      <PlCard
+        v-if="manager"
+        :title="`People · Build health · ${periodLabel}`"
+        subtitle="Signals for 1:1s, not a ranking · sort by a figure · click a person to see their PR builds"
+      >
+        <div class="sort-pills" role="group" aria-label="Sort people by" data-test="people-sort">
+          <span class="pl-caption">Sort by</span>
+          <button
+            v-for="o in PEOPLE_SORTS"
+            :key="o.key"
+            type="button"
+            class="sort-pill"
+            :class="{ 'is-on': peopleSort.key === o.key }"
+            :aria-pressed="peopleSort.key === o.key"
+            @click="sortPeople(o.key)"
+          >
+            {{ o.label }}<span v-if="peopleSort.key === o.key" class="arrow" :aria-label="peopleSort.desc ? 'largest first' : 'smallest first'">{{ peopleSort.desc ? ' ↓' : ' ↑' }}</span>
+          </button>
+        </div>
         <PlTable
-          :columns="PEOPLE_COLUMNS"
-          :rows="peopleRows"
+          :columns="peopleColumns"
+          :rows="sortedPeople"
           row-key="id"
           label="People and their PR builds"
           clickable
@@ -519,21 +708,23 @@ const NO_RANGE = {
               <span class="pl-avatar" aria-hidden="true">{{ initials(row.name) }}</span>{{ row.name }}
             </span>
           </template>
-          <template #cell-ownBreaks="{ row }">
-            <Badge v-if="Number(row.ownBreaks) > 0" :text="String(row.ownBreaks)" tone="danger" />
-            <span v-else class="pl-mono">0</span>
-            <span v-if="row.split" class="pl-caption"> {{ row.split }}</span>
+          <template #cell-breakdown="{ row }">
+            <div class="breakdown" data-test="build-breakdown">
+              <div class="bar" role="img" :aria-label="breakdownText(row)" :title="breakdownText(row)">
+                <span v-for="seg in segments(row)" :key="seg.key" :class="`seg ${seg.key}`" :style="{ width: `${seg.share}%` }" />
+              </div>
+              <span class="counts pl-mono" data-test="breakdown-counts">
+                <span :class="{ pass: row.passed > 0 }">{{ row.passed }} pass</span> ·
+                <span :class="{ brk: row.ownBreaks > 0 }">{{ row.ownBreaks }} {{ row.ownBreaks === 1 ? 'break' : 'breaks' }}</span> ·
+                <span>{{ row.excluded }} excl.</span>
+                <span class="of"> / {{ row.total }}</span>
+              </span>
+              <span v-if="row.split" class="pl-caption" data-test="breakdown-split">{{ row.split }}</span>
+            </div>
           </template>
-          <template #cell-passed="{ row }">
-            <Badge v-if="Number(row.passed) > 0" :text="String(row.passed)" tone="ok" />
-            <span v-else class="pl-mono">0</span>
-          </template>
-          <template #cell-judged="{ row }">
-            <span class="pl-mono">{{ row.judged }}</span>
-            <span class="pl-caption"> · {{ row.rate }} passed</span>
-          </template>
+          <template #cell-rate="{ row }"><span class="pl-mono" data-test="pass-rate">{{ row.rate }}</span></template>
           <template #cell-openDisputes="{ row }">
-            <Badge v-if="Number(row.openDisputes) > 0" :text="String(row.openDisputes)" tone="warn" />
+            <Badge v-if="row.openDisputes > 0" :text="String(row.openDisputes)" tone="warn" />
             <span v-else class="pl-mono">0</span>
           </template>
         </PlTable>
@@ -566,10 +757,31 @@ const NO_RANGE = {
             Person: {{ personFilter.name }} <span aria-hidden="true">×</span>
           </button>
         </template>
-        <div class="chips"><PlTabs v-model="buildFilter" :tabs="buildTabs" label="Show PR builds" /></div>
+        <div class="chips">
+          <PlTabs v-model="buildFilter" :tabs="buildTabs" label="Show PR builds" />
+          <PlTabs v-model="buildView" :tabs="VIEW_TABS" label="Group PR builds" />
+        </div>
         <p v-if="!breakRows.length" class="pl-caption" data-test="builds-empty">{{ buildEmpty }}</p>
-        <PlTable v-else :columns="BREAK_COLUMNS" :rows="breakRows" row-key="id" :label="buildTitle" clickable @row-click="emit('open-pr', $event.id)">
-          <template #cell-number="{ row }"><span class="pl-mono">{{ row.number }}</span></template>
+        <PlTable
+          v-else-if="buildView === 'pr'"
+          :columns="BREAK_COLUMNS"
+          :rows="breakRows"
+          row-key="id"
+          :label="buildTitle"
+          clickable
+          @row-click="emit('open-pr', $event.id)"
+        >
+          <template #cell-number="{ row }">
+            <span class="pl-mono pr-number" data-test="pr-number">{{ row.number }}</span>
+            <div v-if="row.jira" class="pl-caption pl-mono pr-number" data-test="pr-jira">{{ row.jira }}</div>
+          </template>
+          <template #cell-repo="{ row }">
+            <div class="repo-cell">
+              <Badge :text="row.repo ?? '—'" tone="info" data-test="pr-repo" />
+              <Badge v-if="multiRepoText(row.jira)" text="Multi-repo" tone="warn" :title="multiRepoText(row.jira)" data-test="multi-repo" />
+            </div>
+            <div v-if="row.definition" class="pl-caption definition" data-test="pr-definition" :title="row.definition">{{ row.definition }}</div>
+          </template>
           <template #cell-attribution="{ row }">
             <Badge
               :text="ATTRIBUTIONS[row.attribution]?.label ?? row.attribution"
@@ -582,6 +794,58 @@ const NO_RANGE = {
             </div>
           </template>
         </PlTable>
+        <template v-else>
+          <p class="pl-caption" data-test="ticket-summary">
+            {{ ticketRows.length }} {{ ticketRows.length === 1 ? 'Jira ticket' : 'Jira tickets' }}<template v-if="multiTickets">
+              · {{ multiTickets }} failing in more than one repo</template><template v-if="unlinkedCount">
+              · {{ unlinkedCount }} {{ unlinkedCount === 1 ? 'PR build' : 'PR builds' }} with no Jira ticket left out</template>
+            · every PR build of a ticket in the period is shown beside the others
+          </p>
+          <p v-if="!ticketRows.length" class="pl-caption" data-test="tickets-empty">None of these PR builds is linked to a Jira ticket.</p>
+          <PlTable
+            v-else
+            :columns="TICKET_COLUMNS"
+            :rows="ticketRows"
+            row-key="key"
+            :label="`${buildTitle} by Jira ticket`"
+            :flagged="(t) => t.multi"
+          >
+            <template #cell-key="{ row }">
+              <span class="pl-mono pr-number">{{ row.key }}</span>
+              <div v-if="row.multi" class="repo-cell">
+                <Badge text="Multi-repo" tone="warn" :title="multiRepoText(row.key)" data-test="multi-repo" />
+              </div>
+            </template>
+            <template #cell-repos="{ row }">
+              <span class="pl-mono">{{ row.repos.length }}</span>
+              <span class="pl-caption"> · {{ row.failing.length }} failing</span>
+            </template>
+            <template #cell-builds="{ row }">
+              <ul class="ticket-builds" :aria-label="`PR builds of ${row.key}`">
+                <li v-for="b in row.builds" :key="b.id">
+                  <button
+                    type="button"
+                    class="ticket-build"
+                    :class="{ fail: b.attribution !== 'passed' }"
+                    data-test="ticket-build"
+                    :aria-label="`${b.repo ?? 'No repo'} ${b.number}: ${ATTRIBUTIONS[b.attribution]?.label ?? b.attribution}. Open the PR`"
+                    @click="emit('open-pr', b.id)"
+                  >
+                    <Badge :text="b.repo ?? '—'" tone="info" />
+                    <span class="pl-mono pr-number">{{ b.number }}</span>
+                    <Badge
+                      :text="ATTRIBUTIONS[b.attribution]?.label ?? b.attribution"
+                      :tone="ATTRIBUTIONS[b.attribution]?.tone ?? ''"
+                      :title="b.why ?? ''"
+                    />
+                    <span v-if="b.attribution !== 'passed'" class="pl-caption">{{ b.category }}{{ b.counted ? '' : ' · not counted' }}</span>
+                    <span v-if="b.definition" class="pl-caption definition" :title="b.definition">{{ b.definition }}</span>
+                  </button>
+                </li>
+              </ul>
+            </template>
+          </PlTable>
+        </template>
       </PlCard>
 
       <h2 class="pl-h2">Nightly regressions</h2>
@@ -704,6 +968,11 @@ const NO_RANGE = {
   font-weight: 600;
 }
 
+/* a PR number stays on one line, however long the titles beside it ("!8592", never "!" over "8592") */
+.pr-number {
+  white-space: nowrap;
+}
+
 .dispute {
   /* the dispute's reason under its badge: two lines, the rest on hover and in the PR's build section */
   display: -webkit-box;
@@ -717,7 +986,151 @@ const NO_RANGE = {
 }
 
 .chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
   margin-bottom: var(--space-3);
+}
+
+.sort-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.sort-pill {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.75;
+  cursor: pointer;
+}
+
+.sort-pill.is-on {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.sort-pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* the build breakdown: a bar of the person's PR builds (passed ok, own breaks danger, excluded neutral) and its counts */
+.breakdown {
+  display: grid;
+  gap: 2px;
+  min-width: 200px;
+}
+
+.bar {
+  display: flex;
+  height: 8px;
+  max-width: 260px;
+  overflow: hidden;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--surface-sunken);
+}
+
+.seg {
+  height: 100%;
+}
+
+/* a 1px surface gap between segments, so neighbouring colours never touch */
+.seg + .seg {
+  box-shadow: inset 1px 0 0 var(--surface-raised);
+}
+
+.seg.pass {
+  background: var(--ok);
+}
+
+.seg.break {
+  background: var(--danger);
+}
+
+.seg.excl {
+  background: var(--border-strong);
+}
+
+.counts {
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.counts .pass {
+  color: var(--ok-ink);
+  font-weight: 600;
+}
+
+.counts .brk {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.repo-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.repo-cell + .definition,
+.ticket-build .definition {
+  /* the build definition under its repo: one line, the rest on hover */
+  display: block;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticket-builds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ticket-build {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ticket-build.fail {
+  border-left-color: var(--danger);
+}
+
+.ticket-build:hover {
+  background: var(--surface-sunken);
+}
+
+.ticket-build:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .search {

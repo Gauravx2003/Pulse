@@ -218,25 +218,7 @@ export const HISTORY_FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'done', label: 'Done' },
   { key: 'carried', label: 'Carried over' },
-  { key: 'bugs', label: 'Bugs' },
   { key: 'open', label: 'Open now' },
-];
-
-export const LIVE_SORTS = [
-  { key: '-signals', label: 'Signals' },
-  { key: 'key', label: 'Key' },
-  { key: 'status', label: 'Status' },
-  { key: '-sp', label: 'Story points' },
-  { key: '-remaining', label: 'Remaining' },
-  { key: 'due', label: 'Due date' },
-  { key: 'last', label: 'Last activity' },
-];
-
-export const HISTORY_SORTS = [
-  { key: '-resolved', label: 'Resolved' },
-  { key: 'key', label: 'Key' },
-  { key: 'status', label: 'Status' },
-  { key: '-sp', label: 'Story points' },
 ];
 
 /** Source filter of the work item lists (task 25.2): the server accepts only these keys. */

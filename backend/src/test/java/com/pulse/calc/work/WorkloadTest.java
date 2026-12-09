@@ -219,6 +219,32 @@ class WorkloadTest
         assertTrue(Workload.checks(worklogs, today, RULES, WORKING).getBoolean("lowLogged"));
     }
 
+    @Test
+    void anEpicIsNeverStaleNorLowLoggedTime()
+    {
+        // In Progress since 21 Sep, nothing logged and no counted activity of its own for a week: a Story is both
+        JsonObject story = new JsonObject().put("key", "PLAT-6").put("issueType", "Story").put("status", "In Progress")
+                .put("lastActivity", "2026-09-21").put("startedOn", "2026-09-21").put("spentHours", 0);
+
+        LocalDate today = LocalDate.parse("2026-09-28");
+
+        assertTrue(hasFlag(Workload.flags(story, today, RULES, 10, WORKING), "Stale"));
+        assertTrue(hasFlag(Workload.flags(story, today, RULES, 10, WORKING), "Low logged time"));
+
+        // the same as an Epic, a container whose work happens on its child issues: neither, in the list or the drawer
+        JsonObject epic = story.copy().put("issueType", "Epic");
+
+        assertTrue(Workload.epic(epic));
+        assertFalse(hasFlag(Workload.flags(epic, today, RULES, 10, WORKING), "Stale"));
+        assertFalse(hasFlag(Workload.flags(epic, today, RULES, 10, WORKING), "Low logged time"));
+        assertFalse(Workload.checks(epic, today, RULES, WORKING).getBoolean("stale"));
+        assertFalse(Workload.checks(epic, today, RULES, WORKING).getBoolean("lowLogged"));
+        assertFalse(hasFlag(Workload.openIssue(epic, today, RULES, WORKING).getJsonArray("flags"), "Stale"));
+
+        // other signals still apply: an overdue Epic is Overdue
+        assertTrue(hasFlag(Workload.flags(epic.copy().put("dueOn", "2026-09-25"), today, RULES, 10, WORKING), "Overdue"));
+    }
+
     private static boolean hasFlag(JsonArray flags, String label)
     {
         return flags.stream().anyMatch(f -> label.equals(((JsonArray) f).getString(1)));

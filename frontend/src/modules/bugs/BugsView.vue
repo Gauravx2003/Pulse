@@ -10,7 +10,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
-import { setPerson } from '@/shell/person.js';
+import { setPerson, usePersonSelectorWhen } from '@/shell/person.js';
 import { can } from '@/shell/session.js';
 import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
@@ -18,6 +18,7 @@ import { PlAlert, PlCard, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, Pl
 import { hours, identityCaption, num, val } from '../work/presentation.js';
 import { useViewedPerson } from '../work/useViewedPerson.js';
 import ResolveTicketModal from './ResolveTicketModal.vue';
+import BuildPie from '../pull_requests/BuildPie.vue';
 import SupportTilesCard from './SupportTilesCard.vue';
 
 const BUG_PEOPLE_COLUMNS = [
@@ -28,14 +29,6 @@ const BUG_PEOPLE_COLUMNS = [
   { key: 'prod', label: 'In production', num: true },
   { key: 'reopened', label: 'Reopened', num: true },
   { key: 'selfPicked', label: 'Self-picked', num: true },
-];
-
-const SUPPORT_PEOPLE_COLUMNS = [
-  { key: 'name', label: 'Person' },
-  { key: 'active', label: 'Active', num: true },
-  { key: 'waiting', label: 'Waiting', num: true },
-  { key: 'resolved', label: 'Resolved', num: true },
-  { key: 'hours', label: 'Support hours', num: true },
 ];
 
 const BUG_HISTORY_COLUMNS = [
@@ -81,6 +74,9 @@ const tab = computed({
     router.replace({ query: { ...route.query, tab: value } });
   },
 });
+
+// The top-bar person selector shows on the Person tab only: Team and the other tabs are not one person's.
+usePersonSelectorWhen(() => tab.value === 'person');
 
 // the Bugs or Support sub-tab: switching it reloads nothing, both come in one answer
 const view = computed({
@@ -181,15 +177,44 @@ const peopleRows = computed(() =>
     name: p.name,
     open: num(p.stats?.open, 0),
     high: num(p.stats?.high, 0),
-    resolved: support.value ? num(p.stats?.supResolvedP, 0) : num(p.stats?.resolved, 0),
+    resolved: num(p.stats?.resolved, 0),
     prod: num(p.stats?.prod, 0),
     reopened: num(p.stats?.reopened, 0),
     selfPicked: num(p.stats?.selfPicked, 0),
-    active: num(p.stats?.supActive, 0),
-    waiting: num(p.stats?.supWaiting, 0),
-    hours: hours(p.stats?.supH),
   })),
 );
+
+/** The donut's slices: at most this many people, the rest as one "Others" slice, so every slice keeps its own colour. */
+const HOURS_SLICES = 8;
+
+/**
+ * Support hours by person in the period, most first: one slice each for those with hours, "Others" for the rest past
+ * the eighth. A person's slice opens them.
+ */
+const hoursSlices = computed(() => {
+  const people = (team.value?.people ?? [])
+    .map((p) => ({ key: p.id, id: p.id, label: p.name, count: Number(val(p.stats?.supH)) || 0 }))
+    .filter((p) => p.count > 0)
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+
+  const shown = people.length > HOURS_SLICES ? people.slice(0, HOURS_SLICES - 1) : people;
+  const rest = people.slice(shown.length);
+
+  if (rest.length) {
+    shown.push({ key: 'others', label: `Others (${rest.length})`, count: rest.reduce((sum, p) => sum + p.count, 0) });
+  }
+
+  return shown.map((p, i) => ({ ...p, slot: i }));
+});
+
+/** Hours in the donut: one decimal at most ("12.5 h"). */
+function hoursText(n) {
+  return hours(Math.round(n * 10) / 10);
+}
+
+function openSlice(slice) {
+  openPerson({ id: slice.id });
+}
 
 function openPerson(row) {
   setPerson(row.id);
@@ -202,52 +227,24 @@ const stats = computed(() => val(person.value?.stats) ?? {});
 
 const tickets = computed(() => val(person.value?.tickets) ?? []);
 
-// the tickets behind the Support tiles: which tile's list is open (active, waiting, resolved, hours); a tile opens its own
+// the tickets behind the Support tiles: which tile's list is open (active, waiting, resolved, hours, and on the Person
+// tab all); a tile opens its own. The Person tab starts on All, every ticket the person took; the Team tab on Active.
 const tileList = ref('active');
 const tilesCard = ref(null);
+
+watch(
+  [tab, personId],
+  () => {
+    tileList.value = tab.value === 'person' ? 'all' : 'active';
+  },
+  { immediate: true },
+);
 
 async function openTileList(key) {
   tileList.value = key;
   await nextTick();
   tilesCard.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
-
-// Support tickets taken: a status filter (Open, Waiting on customer, Resolved) and pages of TICKETS_PER_PAGE
-const TICKETS_PER_PAGE = 6;
-
-const TICKET_FILTERS = {
-  all: () => true,
-  open: (t) => t.status !== 'Resolved' && !t.waiting,
-  waiting: (t) => t.status !== 'Resolved' && !!t.waiting,
-  resolved: (t) => t.status === 'Resolved',
-};
-
-const ticketFilter = ref('all');
-const ticketPage = ref(1);
-
-const ticketTabs = computed(() =>
-  [
-    { key: 'all', label: 'All' },
-    { key: 'open', label: 'Open' },
-    { key: 'waiting', label: 'Waiting' },
-    { key: 'resolved', label: 'Resolved' },
-  ].map((f) => ({ ...f, count: tickets.value.filter(TICKET_FILTERS[f.key]).length })),
-);
-
-const shownTickets = computed(() => tickets.value.filter(TICKET_FILTERS[ticketFilter.value]));
-const ticketPages = computed(() => Math.max(1, Math.ceil(shownTickets.value.length / TICKETS_PER_PAGE)));
-const pageTickets = computed(() => shownTickets.value.slice((ticketPage.value - 1) * TICKETS_PER_PAGE, ticketPage.value * TICKETS_PER_PAGE));
-
-// back to the first page on another filter or person; a ticket resolved in place can empty the last page
-watch([ticketFilter, personId], () => {
-  ticketPage.value = 1;
-});
-
-watch(ticketPages, (n) => {
-  if (ticketPage.value > n) {
-    ticketPage.value = n;
-  }
-});
 
 const firstName = computed(() => (person.value?.person?.name ?? '').split(' ')[0] || 'them');
 
@@ -311,32 +308,6 @@ function csat(value) {
   const v = val(value);
 
   return v ? `CSAT ${num(v, 1)} / 5` : null;
-}
-
-function selfPicked(ticket) {
-  return ticket.selfPicked === true || /^Self-picked/.test(val(ticket.howTaken) ?? '');
-}
-
-/** The ticket card's caption: customer, who asked for it (the badge already says Assigned or Self-picked), opened. */
-function ticketCaption(ticket) {
-  const how = val(ticket.howTaken);
-  const parts = [val(ticket.customer) ?? '—'];
-
-  // "Assigned by X" and "Requested by X" name someone; a bare "Assigned" or "Self-picked" repeats the badge
-  if (how && / by /.test(how)) {
-    parts.push(how);
-  }
-
-  parts.push(`opened ${formatDate(ticket.openedOn)}`);
-
-  return parts.join(' · ');
-}
-
-/** The badge of an open ticket parked in a Waiting status: Jira's Waiting is the customer's turn. */
-function waitingLabel(ticket) {
-  const name = val(ticket.statusName);
-
-  return !name || /^waiting$/i.test(name) ? 'Waiting on customer' : name;
 }
 
 async function act(path, done, key) {
@@ -435,8 +406,16 @@ function saved() {
         <StatTile eyebrow="Support hours" :value="hours(teamKpis.supportHours)" :foot="`${num(teamKpis.supportTickets, 0)} tickets opened · ${team.period.short}`" action="Show tickets" @select="openTileList('hours')" />
       </PlKpiRow>
 
-      <PlCard title="People" subtitle="Tickets by assignee · active and waiting today · resolved and hours in the period · click a column to sort, a person to open them">
-        <PlTable :columns="SUPPORT_PEOPLE_COLUMNS" :rows="peopleRows" row-key="id" label="Support by person" sortable clickable empty-text="Nobody to show." @row-click="openPerson" />
+      <PlCard :title="`Support hours by person · ${team.period.short}`" subtitle="Who spent the team's support hours · hover a slice for the share, click one to open the person">
+        <BuildPie
+          :items="hoursSlices"
+          label="Support hours by person"
+          unit="support"
+          :format="hoursText"
+          empty-text="No support hours in this period."
+          data-test="support-hours-pie"
+          @select="openSlice"
+        />
       </PlCard>
 
       <PlCard :title="historyTitle" subtitle="Tickets by the date they were opened · resolved by the date they were resolved">
@@ -566,47 +545,15 @@ function saved() {
         />
       </PlKpiRow>
 
-      <div class="pl-grid two">
-        <PlCard title="Support tickets taken" :empty="!tickets.length" empty-text="No support tickets taken.">
-          <div class="filters">
-            <PlTabs v-model="ticketFilter" :tabs="ticketTabs" label="Filter support tickets by status" />
-          </div>
-          <p v-if="!shownTickets.length" class="pl-caption">No {{ ticketFilter === 'waiting' ? 'tickets waiting on the customer' : `${ticketFilter} tickets` }}.</p>
-          <ul class="rows">
-            <li v-for="t in pageTickets" :key="t.key" class="row-item">
-              <div class="text">
-                <div class="line">
-                  <Badge v-if="t.priority" :text="t.priority" :tone="SEVERITY_TONES[t.priority] ?? ''" />
-                  <a v-if="t.htmlUrl" class="pl-key" :href="t.htmlUrl" target="_blank" rel="noopener noreferrer">{{ t.key }}</a>
-                  <span v-else class="pl-key">{{ t.key }}</span>
-                  <Badge :text="selfPicked(t) ? 'Self-picked' : 'Assigned'" :tone="selfPicked(t) ? 'ok' : ''" />
-                </div>
-                <div>{{ t.title }}</div>
-                <div class="pl-caption">{{ ticketCaption(t) }}</div>
-              </div>
-              <div class="actions">
-                <template v-if="t.status === 'Resolved'">
-                  <Badge text="Resolved" tone="ok" />
-                  <span v-if="val(t.hours)" class="pl-mono">{{ hours(t.hours) }}</span>
-                  <Badge v-if="csat(t.csat)" :text="csat(t.csat)" tone="brand" />
-                </template>
-                <template v-else>
-                  <Badge v-if="t.waiting" :text="waitingLabel(t)" />
-                  <button v-if="self" type="button" class="pl-btn pl-btn-sm pl-btn-primary" @click="resolving = t">Resolve</button>
-                  <Badge v-else-if="!t.waiting" text="Open" tone="info" />
-                </template>
-              </div>
-            </li>
-          </ul>
-          <div v-if="ticketPages > 1" class="pager">
-            <span class="pl-caption">{{ shownTickets.length }} tickets · page {{ ticketPage }} of {{ ticketPages }}</span>
-            <button type="button" class="pl-btn pl-btn-sm" aria-label="Previous page" :disabled="ticketPage <= 1" @click="ticketPage -= 1">Previous</button>
-            <button type="button" class="pl-btn pl-btn-sm" aria-label="Next page" :disabled="ticketPage >= ticketPages" @click="ticketPage += 1">Next</button>
-          </div>
-        </PlCard>
-
-        <SupportTilesCard ref="tilesCard" v-model="tileList" :tickets="tickets" :period="person.period.short" />
-      </div>
+      <SupportTilesCard
+        ref="tilesCard"
+        v-model="tileList"
+        :tickets="tickets"
+        :period="person.period.short"
+        personal
+        :can-resolve="self"
+        @resolve="resolving = $event"
+      />
 
       <PlCard :title="historyTitle" subtitle="Tickets by the date they were opened · resolved by the date they were resolved">
         <PlTable :columns="SUPPORT_HISTORY_COLUMNS" :rows="historyRows" row-key="period" label="Support by period" empty-text="No periods yet." />
@@ -691,14 +638,5 @@ function saved() {
 .linkish:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-
-.pager {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: flex-end;
-  margin-top: var(--space-3);
 }
 </style>

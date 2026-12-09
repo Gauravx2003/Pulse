@@ -15,7 +15,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
 import { Badge, StatTile } from '@/kit/index.js';
-import { setPerson } from '@/shell/person.js';
+import { setPerson, usePersonSelectorWhen } from '@/shell/person.js';
 import { can } from '@/shell/session.js';
 import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
@@ -118,6 +118,9 @@ const tab = computed({
     router.replace({ query: { ...route.query, tab: value } });
   },
 });
+
+// The top-bar person selector shows on the Person tab only: Team and the other tabs are not one person's.
+usePersonSelectorWhen(() => tab.value === 'person');
 
 const buildHealth = computed(() => tab.value === BUILD_HEALTH);
 

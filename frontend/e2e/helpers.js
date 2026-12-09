@@ -59,6 +59,14 @@ export async function signIn(page, who, password = DEMO_PASSWORD) {
   await expect(page.locator('.pl-shell')).toBeVisible();
 }
 
+/** Picks a person in the top-bar person selector: types to search, then clicks the match. */
+export async function pickPerson(page, name) {
+  const person = page.getByRole('banner').getByRole('combobox', { name: 'Person' });
+
+  await person.fill(name);
+  await page.getByRole('listbox', { name: 'People' }).getByRole('option', { name, exact: true }).click();
+}
+
 /** Fails when the page scrolls sideways (spec platform/app-shell-ui, "Responsive layout"). */
 export async function expectNoHorizontalScroll(page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

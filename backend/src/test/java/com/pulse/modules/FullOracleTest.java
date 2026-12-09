@@ -57,7 +57,7 @@ class FullOracleTest
 
     /** As DisciplineTest (task 4.5). */
     private static final String DISC_METRICS = "(function(id){var m=discMetrics(person(id));if(!m)return null;"
-            + "return {days:m.days.length,updated:m.upd,compliance:m.comp,stale:m.stale,replan:m.replan,status:m.status,"
+            + "return {days:m.days.length,updated:m.upd,compliance:m.comp,replan:m.replan,status:m.status,"
             + "block:m.block,process:m.proc,base:m.base,adjustments:m.adj.map(function(a){return {label:a[0],detail:a[1],"
             + "points:a[2]}}),auto:m.auto}})";
 
@@ -218,11 +218,20 @@ class FullOracleTest
 
                 return new JsonObject()
                         .put("days", m.getJsonArray("days").size()).put("updated", m.getValue("updated"))
-                        .put("compliance", m.getValue("compliance")).put("stale", m.getValue("stale"))
+                        .put("compliance", m.getValue("compliance"))
                         .put("replan", m.getValue("replan")).put("status", m.getValue("status"))
                         .put("block", m.getValue("block")).put("process", m.getValue("process"))
                         .put("base", m.getValue("base")).put("adjustments", adjustments).put("auto", m.getValue("auto"));
             });
+
+            // rule b: the prototype counts its current-sprint tasks; Pulse every open issue Open issues flags Stale, in any
+            // sprint or none, so a seeded issue carried over from an earlier sprint counts too
+            if (m != null)
+            {
+                JsonObject open = (JsonObject) get(WorkloadFormulas.OPEN_ISSUES, new JsonObject().put("person", p.getValue()));
+
+                assertEquals(open.getJsonObject("counts").getInteger("stale"), m.getInteger("stale"), p.getKey() + " stale tickets");
+            }
 
             oracle.compare(DISC_SCORE, Oracle.args(p.getKey()), 2, in -> new JsonObject()
                     .put("score", discipline.getValue("score"))

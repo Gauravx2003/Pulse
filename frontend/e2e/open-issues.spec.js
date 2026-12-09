@@ -111,3 +111,37 @@ test('switching back to By period shows the live sprint list again', async ({ pa
   await expect(page.getByRole('group', { name: 'Live sprint' }).locator('.pl-stat')).toHaveCount(4);
   await expect(page.locator('main').getByRole('combobox', { name: 'Period' })).toBeVisible();
 });
+
+test('Open issues sorts by column, with no sort dropdown', async ({ page }) => {
+  await page.route(/\/api\/v1\/work\/people\/[^/]+\/work-items\?.*view=open/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    const base = { summary: 'An issue', status: 'In Progress', source: 'seed', remainingHours: 4, flags: [] };
+
+    json.items = [
+      { ...base, key: 'ABC-99', sprintKey: 'S-2', dueOn: '2026-10-02', idleDays: 1 },
+      { ...base, key: 'ABC-100', sprintKey: null, dueOn: null, idleDays: 5, flags: [['danger', 'Stale'], ['danger', 'Overdue']] },
+      { ...base, key: 'ABC-7', sprintKey: 'S-1', dueOn: '2026-09-29', idleDays: 0 },
+    ];
+    await route.fulfill({ response: res, json });
+  });
+
+  await signIn(page, DEMO.employee);
+  await page.goto('/work-items?view=open');
+
+  const table = page.getByRole('table', { name: 'Open issues' });
+  const keys = table.locator('tbody tr td:first-child .pl-key');
+
+  await expect(keys).toHaveText(['ABC-99', 'ABC-100', 'ABC-7']);
+  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0);
+
+  await table.getByRole('button', { name: 'Key' }).click();
+  await expect(keys).toHaveText(['ABC-7', 'ABC-99', 'ABC-100']);
+  // Sprint A to Z, none last
+  await table.getByRole('button', { name: 'Sprint' }).click();
+  await expect(keys).toHaveText(['ABC-7', 'ABC-99', 'ABC-100']);
+  await table.getByRole('button', { name: 'Last activity' }).click();
+  await expect(keys).toHaveText(['ABC-100', 'ABC-99', 'ABC-7']);
+  await table.getByRole('button', { name: 'Signals' }).click();
+  await expect(keys.first()).toHaveText('ABC-100');
+});

@@ -68,7 +68,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
 import { useAttendancePeriod, loadPeriods as loadSharedPeriods } from '@/shell/period.js';
-import { loadPeople, people, personState, setPerson } from '@/shell/person.js';
+import { loadPeople, people, personState, setPerson, usePersonSelectorWhen } from '@/shell/person.js';
 import { can, session } from '@/shell/session.js';
 import { PlAlert, PlLoading, PlPageHeader, PlTabs } from '@/ui/index.js';
 import PersonTab from './PersonTab.vue';
@@ -112,6 +112,9 @@ function choosePeriod(key) {
 }
 
 const tab = ref(teamView.value && route.query.tab !== 'person' && !route.query.person ? 'team' : 'person');
+
+// The top-bar person selector shows on the Person tab only: Team and the other tabs are not one person's.
+usePersonSelectorWhen(() => tab.value === 'person');
 
 watch(tab, (t) => {
   if (route.query.tab !== t) {

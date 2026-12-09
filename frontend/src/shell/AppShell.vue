@@ -64,6 +64,7 @@ import { useDialog } from '../ui/dialog.js';
 import BellButton from './BellButton.vue';
 import MenuIcon from './MenuIcon.vue';
 import { badgeFor, refreshOnNavigation, startNotificationPolling, stopNotificationPolling } from './notifications.js';
+import { personSelectorHidden } from './person.js';
 import PersonSelector from './PersonSelector.vue';
 import SyncStatus from './SyncStatus.vue';
 import { can, isPersonScreen, menuItemFor, session } from './session.js';
@@ -76,7 +77,7 @@ const me = computed(() => session.me);
 const menu = computed(() => me.value?.menu ?? []);
 const item = computed(() => menuItemFor(route.path));
 
-const showPersonSelector = computed(() => isPersonScreen(item.value) && can('team.view', 'all.view'));
+const showPersonSelector = computed(() => isPersonScreen(item.value) && !personSelectorHidden.value && can('team.view', 'all.view'));
 
 const menuOpen = ref(false);
 const nav = ref(null);

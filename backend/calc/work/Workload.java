@@ -194,7 +194,7 @@ public final class Workload
      * {@code flags}: the issue's signals as [tone, label] pairs, in the prototype's order: Overdue ({@link #overdue}),
      * Stale, then Review wait or QA wait from {@code phase.bottleneck} (change phase-dwell-time-tracker), Not
      * started, Estimate +50%, Low logged time (never on the Dev window fallback, {@link #loggedSource}). A Done issue
-     * has none.
+     * has none; an {@linkplain #epic Epic} is never Stale and never Low logged time.
      */
     public static JsonArray flags(JsonObject issue, LocalDate today, JsonObject rules, int sprintElapsedPct,
                                   Predicate<LocalDate> working)
@@ -249,7 +249,7 @@ public final class Workload
 
         // the Dev window fallback is an estimate of the plan, not logged work: judging it would flag a small task
         // whose window spans two calendar days, so Low logged time needs Jira worklogs or nothing at all
-        if (started != null && !LOGGED_DEV_WINDOW.equals(loggedSource(issue)))
+        if (started != null && !epic(issue) && !LOGGED_DEV_WINDOW.equals(loggedSource(issue)))
         {
             double expected = count(started, today, working) * focus(rules) * EXPECTED_SHARE_OF_FOCUS;
 
@@ -267,11 +267,16 @@ public final class Workload
      * status where the next step is someone else's, such as Jira's In QA). An In Review issue whose entry into
      * review is recorded ({@code phase.current.phase} is review) is judged by Review wait instead (change
      * phase-dwell-time-tracker, design.md decision 6); a seed In Review issue has no review transition and stays
-     * stalable.
+     * stalable. An {@linkplain #epic Epic} never is.
      */
     static boolean stalable(JsonObject issue)
     {
         String status = issue.getString("status");
+
+        if (epic(issue))
+        {
+            return false;
+        }
 
         // in QA the issue waits on the tester, not on the developer it is assigned to
         if (inQa(issue))
@@ -285,6 +290,18 @@ public final class Workload
         }
 
         return ("In Progress".equals(status) || "In Review".equals(status)) && !issue.getBoolean("waiting", false);
+    }
+
+    /**
+     * Whether the issue is an Epic ({@code issueType}): a tracking container whose work happens on its child issues,
+     * so it is never Stale and never Low logged time, and its last activity includes its children's
+     * ({@code WorkloadFormulas.ISSUE_ROW}).
+     */
+    public static boolean epic(JsonObject issue)
+    {
+        String type = issue.getString("issueType");
+
+        return type != null && "epic".equalsIgnoreCase(type.trim());
     }
 
     /**
@@ -491,7 +508,7 @@ public final class Workload
                 .put("workingDaysInProgress", inProgress)
                 .put("expectedHours", expected)
                 .put("loggedShare", logged)
-                .put("lowLogged", logged != null && logged < LOW_LOGGED && !LOGGED_DEV_WINDOW.equals(loggedSource(issue)))
+                .put("lowLogged", logged != null && logged < LOW_LOGGED && !epic(issue) && !LOGGED_DEV_WINDOW.equals(loggedSource(issue)))
                 .put("estimateDrift", drift)
                 .put("estimateGrew", drift != null && drift >= ESTIMATE_GROWTH)
                 .put("longerThanEstimate", estimateDays != null && inProgress > LONGER_THAN_ESTIMATE * estimateDays)

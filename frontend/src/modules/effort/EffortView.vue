@@ -11,7 +11,7 @@ import { api } from '@/api/client.js';
 import { StatTile } from '@/kit/index.js';
 import { heatClass } from '@/kit/tones.js';
 import { refreshNotifications } from '@/shell/notifications.js';
-import { setPerson } from '@/shell/person.js';
+import { setPerson, usePersonSelectorWhen } from '@/shell/person.js';
 import { can } from '@/shell/session.js';
 import { useSharedPeriod } from '@/shell/period.js';
 import { formatDate } from '@/ui/format.js';
@@ -20,6 +20,7 @@ import { hours, identityCaption, num, pct, val } from '../work/presentation.js';
 import { useViewedPerson } from '../work/useViewedPerson.js';
 import EvidenceModal from './EvidenceModal.vue';
 import ExtraItems from './ExtraItems.vue';
+import PrListModal from './PrListModal.vue';
 import UnplannedIssues from './UnplannedIssues.vue';
 
 const PEOPLE_COLUMNS = [
@@ -52,12 +53,16 @@ const CULTURE_COLUMNS = [
   { key: 'score', label: 'Shown score', num: true },
 ];
 
+// the hour bar: only buckets with tracked hours; untracked PRs and reviews carry no hours, so they show counts
 const SEGMENTS = [
   { key: 'planned', label: 'Planned sprint work', color: 'var(--brand)' },
   { key: 'unplanned', label: 'Unplanned (mid-sprint, incidents, takeovers)', color: 'var(--accent)' },
-  { key: 'untracked', label: 'Untracked (GitHub, no Jira key)', color: 'var(--info)' },
-  { key: 'reviews', label: 'Reviews for others', color: 'var(--ok)' },
   { key: 'visitH', label: 'Customer visits (on site + travel)', color: 'var(--border-strong)' },
+];
+
+const COUNTED = [
+  { key: 'untracked', list: 'untrackedPrs', label: 'Untracked (TFS/GitHub, no Jira key)', one: 'PR', many: 'PRs', color: 'var(--info)' },
+  { key: 'reviews', list: 'reviewsForOthers', label: 'Reviews for others', one: 'review', many: 'reviews', color: 'var(--ok)' },
 ];
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -78,6 +83,9 @@ const tab = computed({
   },
 });
 
+// The top-bar person selector shows on the Person tab only: Team and the other tabs are not one person's.
+usePersonSelectorWhen(() => tab.value === 'person');
+
 const TABS = [
   { key: 'team', label: 'Team' },
   { key: 'person', label: 'Person' },
@@ -88,6 +96,7 @@ const person = ref(null);
 const error = ref('');
 const busy = ref('');
 const evidence = ref(null);
+const prList = ref(null);
 
 let request = 0;
 
@@ -184,10 +193,30 @@ const fallbackIssues = computed(() => [...(effort.value.unplannedFallback?.issue
 const self = computed(() => !!personId.value && personId.value === selfId.value);
 
 const segments = computed(() => {
-  const total = Math.max(val(effort.value.logged) ?? 0, 1);
+  const total = Math.max(
+    SEGMENTS.reduce((sum, s) => sum + (val(effort.value[s.key]) ?? 0), 0),
+    1,
+  );
 
   return SEGMENTS.map((s) => ({ ...s, hours: val(effort.value[s.key]) ?? 0, width: `${((val(effort.value[s.key]) ?? 0) / total) * 100}%` }));
 });
+
+/** Untracked PRs and reviews for others: a count, plus any hours an item carries, and the PRs behind it. */
+const counted = computed(() =>
+  COUNTED.map((c) => {
+    const prs = val(effort.value[c.list]) ?? [];
+    const extra = val(effort.value[c.key]) ?? 0;
+
+    return {
+      ...c,
+      prs,
+      // hours only from a saved item with no PR behind it (older detections); otherwise the count, plus any hours
+      text: !prs.length && extra > 0 ? hours(extra) : `${prs.length} ${prs.length === 1 ? c.one : c.many}${extra > 0 ? ` · ${hours(extra)}` : ''}`,
+    };
+  }),
+);
+
+const prListPrs = computed(() => counted.value.find((c) => c.key === prList.value)?.prs ?? []);
 
 const calendar = computed(() => {
   const days = val(person.value?.dailyLog?.days) ?? [];
@@ -403,6 +432,16 @@ async function confirmAll() {
               <span class="pl-mono">{{ hours(s.hours) }}</span>
             </li>
           </ul>
+          <ul class="legend counted" aria-label="Work with no hours logged" data-test="effort-counts">
+            <li v-for="c in counted" :key="c.key" :data-kind="c.key">
+              <span class="swatch" :style="{ background: c.color }" />
+              <button v-if="c.prs.length" type="button" class="linkish" @click="prList = c.key">
+                {{ c.label }}<span class="pl-sr-only">: show the {{ c.many }}</span>
+              </button>
+              <span v-else>{{ c.label }}</span>
+              <span class="pl-mono">{{ c.text }}</span>
+            </li>
+          </ul>
         </PlCard>
 
         <PlCard
@@ -471,6 +510,7 @@ async function confirmAll() {
     </template>
 
     <EvidenceModal :item="evidence" @close="evidence = null" />
+    <PrListModal :kind="prList" :prs="prListPrs" :period="person?.period?.short ?? ''" @close="prList = null" />
   </div>
 </template>
 
@@ -532,6 +572,24 @@ async function confirmAll() {
   grid-template-columns: 14px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
+}
+
+.counted {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .swatch {

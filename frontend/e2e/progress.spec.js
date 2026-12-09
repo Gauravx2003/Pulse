@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sql } from './db.js';
-import { DEMO, distinctIp, expectNoHorizontalScroll, signIn } from './helpers.js';
+import { DEMO, distinctIp, expectNoHorizontalScroll, pickPerson, signIn } from './helpers.js';
 
 /**
  * Task 13.4: Progress and the weekly pulse against the real backend (demo seed, today pinned to Monday
@@ -50,7 +50,7 @@ test('Priya sees her progress, her pulse and team wins', async ({ page }) => {
 test('Rahul opens Priya’s progress with Start 1:1 and the same numbers', async ({ page }) => {
   await signIn(page, DEMO.manager);
   await page.goto('/progress');
-  await page.getByRole('combobox', { name: 'Person' }).selectOption({ label: 'Priya Shah' });
+  await pickPerson(page, 'Priya Shah');
 
   await expect(h1(page, 'Priya Shah')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Start 1:1' })).toBeVisible();

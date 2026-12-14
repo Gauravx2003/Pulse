@@ -20,11 +20,14 @@ import org.slf4j.LoggerFactory;
  * run here, not in a verticle, so they run exactly once per process, as the owner account; the HTTP
  * verticle then uses the shared app-role pool ({@link Db#pool}).
  */
-public class Main {
+public class Main
+{
 
     private static final Logger log = LoggerFactory.getLogger(Main.class);
 
-    public static void main(String[] args) {
+    public static void main(String[] args)
+    {
+
         log.info("Starting Pulse Vert.x application...");
         Vertx vertx = Vertx.vertx();
         start(vertx, new JsonObject())
@@ -35,14 +38,20 @@ public class Main {
                 });
     }
 
-    /** Starts Pulse with {@code config} (falls back to the environment); resolves to the deployment id. */
-    public static Future<String> start(Vertx vertx, JsonObject config) {
+    /**
+     * Starts Pulse with {@code config} (falls back to the environment); resolves to the deployment id.
+     */
+    public static Future<String> start(Vertx vertx, JsonObject config)
+    {
+
         RuntimeProfile profile;
-        try {
+        try
+        {
             profile = RuntimeProfile.from(config).guard();
             // the mock server's loopback switch is test-only (task 24.4)
             LoopbackFlag.guard(config, profile);
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException e)
+        {
             return Future.failedFuture(e);
         }
         log.info("Profile {}, demo seed {}", profile.profile(), profile.demoSeed() ? "on" : "off");

@@ -79,7 +79,7 @@ The parameter descriptions in `CultureParameters` are rewritten to say "confirme
 
 ### 5. Action Center: one item per candidate, with in-place actions
 
-A new provider key, `effort.risk-candidates` (in `EffortActionProvider.all()`), is shown to holders of `effort.confirm`. It gives one Medium item per pending `risk` row of the user's reports: `"<signal label>: <ref> · <title>"`, with button Open (target effort, person). Its actions are:
+A new provider key, `effort.risk-candidates` (in `EffortActionProvider.all()`), is shown to holders of `effort.confirm`. It gives one Medium item per pending `risk` row of the user's reports: `"<signal label>: <ref> · <title>"`, with button Open in Jira, or Open PR for a refactor / perf PR. The button opens the issue or the TFS pull request in a new tab: the provider puts its link (`issues.html_url`, else `pull_requests.url` for a `PR …` ref) in `target.url`, and `openItem` opens `target.url` instead of a screen. Only a candidate whose ref is not synced keeps the button Open (target effort, person). Its actions are:
 - `{id: 'confirm', label: '✓ Confirm', item, version}`
 - `{id: 'reject', label: '✕ Reject', item, version}`
 
@@ -87,7 +87,7 @@ A new provider key, `effort.risk-candidates` (in `EffortActionProvider.all()`), 
 
 ### 6. Risk Appetite value detail
 
-`ValueDetail.vue` adds a "Pending Risk Appetite candidates" card when the value is Risk Appetite. It shows rows from `GET /effort/people/:id?period=<quarter>` filtered to `kind = 'risk' && state = 'pending'`: signal, ref, title, detection note, date.
+`ValueDetail.vue` adds a "Pending Risk Appetite candidates" card when the value is Risk Appetite. It shows rows from `GET /effort/people/:id?period=<quarter>` filtered to `kind = 'risk' && state = 'pending'`: signal, ref, title, detection note, date, and Open in Jira (Open PR for a refactor / perf PR), which opens the item's `url` in a new tab for every viewer. The effort item row (`EffortFormulas` `ITEM_ROW`) takes `url` from the issue, and for a `risk` item with a `PR …` ref from the pull request.
 - Confirm and Reject show when the viewer has `effort.confirm` and is not the person. Otherwise the rows show "Awaiting manager".
 - After a decision, the culture detail and the list reload.
 - The effort person endpoint already accepts a quarter period (`q:2026-Q3`, answered as `q:Q3`), so the card asks for the culture quarter directly. No backend change is needed (task 5.1).

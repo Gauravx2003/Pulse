@@ -17,6 +17,14 @@
       </div>
       <p class="pl-caption">{{ item.detectionNote }} · counts in “{{ signal(item).parameter }}”</p>
       <div v-if="canConfirm" class="cv-row cv-actions">
+        <a
+          v-if="item.url"
+          class="pl-btn pl-btn-sm"
+          :href="item.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-test="candidate-link"
+        >{{ linkLabel(item) }}<span class="pl-sr-only"> {{ item.ref }}, opens in a new tab</span></a>
         <button
           type="button"
           class="pl-btn pl-btn-sm"
@@ -32,7 +40,17 @@
           @click="decide(item, 'confirm')"
         >✓ Confirm</button>
       </div>
-      <Badge v-else text="Awaiting manager" tone="accent" />
+      <div v-else class="cv-row cv-actions">
+        <a
+          v-if="item.url"
+          class="pl-btn pl-btn-sm"
+          :href="item.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-test="candidate-link"
+        >{{ linkLabel(item) }}<span class="pl-sr-only"> {{ item.ref }}, opens in a new tab</span></a>
+        <Badge text="Awaiting manager" tone="accent" />
+      </div>
     </div>
   </PlCard>
 </template>
@@ -49,7 +67,7 @@ import { Badge } from '@/kit/index.js';
 import { refreshNotifications } from '@/shell/notifications.js';
 import { formatDate } from '@/ui/format.js';
 import { PlAlert, PlCard, PlEmpty, showToast } from '@/ui/index.js';
-import { RISK_SIGNALS } from '../effort/presentation.js';
+import { linkLabel, RISK_SIGNALS } from '../effort/presentation.js';
 
 const props = defineProps({
   personId: { type: String, default: '' },

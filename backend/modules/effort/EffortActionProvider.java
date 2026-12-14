@@ -143,7 +143,11 @@ public final class EffortActionProvider implements ActionProvider
         UUID[] ids = people.stream().map(p -> UUID.fromString(p.getString("id"))).toArray(UUID[]::new);
 
         return ctx.sql().queryList("""
-                SELECT x.id::text AS id, x.version, x.signal, x.ref, x.title, x.person_id::text AS "personId", p.name
+                SELECT x.id::text AS id, x.version, x.signal, x.ref, x.title, x.person_id::text AS "personId", p.name,
+                       coalesce((SELECT i.html_url FROM issues i WHERE i.key = x.ref AND i.html_url IS NOT NULL
+                                 ORDER BY i.updated_at DESC LIMIT 1),
+                                (SELECT pr.url FROM pull_requests pr WHERE 'PR ' || pr.number = x.ref AND pr.url IS NOT NULL
+                                 ORDER BY pr.merged_at DESC NULLS LAST LIMIT 1)) AS url
                 FROM extra_items x JOIN people p ON p.id = x.person_id
                 WHERE x.kind = 'risk' AND x.state = 'pending' AND x.is_done AND x.person_id = ANY($1)
                 ORDER BY x.occurred_on, x.id""", Tuple.of(ids))
@@ -162,9 +166,23 @@ public final class EffortActionProvider implements ActionProvider
                                 .add(decision("confirm", "\u2713 Confirm", row))
                                 .add(decision("reject", "\u2715 Reject", row));
 
+                        // the one button opens the issue in Jira (the PR in TFS for a refactor / perf PR) in a new tab;
+                        // only a candidate whose ref is not synced opens the person's Effort tab
+                        String url = row.getString("url");
+
+                        JsonObject target = ActionItems.target("effort", "person", row.getString("personId"));
+
+                        String button = "Open";
+
+                        if (url != null)
+                        {
+                            target.put("url", url);
+
+                            button = row.getString("ref").startsWith("PR ") ? "Open PR" : "Open in Jira";
+                        }
+
                         items.add(ActionItems.item(RISK_CANDIDATE + row.getString("id"), ActionItems.MEDIUM, "Risk Appetite",
-                                row.getString("personId"), row.getString("name"), text, "Open",
-                                ActionItems.target("effort", "person", row.getString("personId")), actions));
+                                row.getString("personId"), row.getString("name"), text, button, target, actions));
                     }
 
                     return items;

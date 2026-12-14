@@ -123,6 +123,9 @@ class ActionCenterRoutesTest
             assertEquals("Priya Shah", item.getString("personName"));
             assertEquals("Risk Appetite candidate · Raised early: PLAT-9901 · Collector sync design", item.getString("text"));
             assertEquals("effort", item.getJsonObject("target").getString("module"));
+            // PLAT-9901 is not a synced issue: no link, so the button opens the person's Effort tab
+            assertEquals("Open", item.getString("button"));
+            assertFalse(item.getJsonObject("target").containsKey("url"), item.encode());
 
             JsonArray actions = item.getJsonArray("actions");
 
@@ -136,6 +139,58 @@ class ActionCenterRoutesTest
         {
             api.exec("DELETE FROM extra_items WHERE ref = 'PLAT-9901'");
         }
+    }
+
+    /**
+     * A Risk Appetite candidate whose ref is a synced Jira issue opens it in Jira, and one whose ref is a pull request
+     * opens the PR: the button carries the link in {@code target.url} instead of sending the manager to Effort.
+     */
+    @Test
+    void aRiskAppetiteCandidateOpensItsJiraIssueOrPullRequest() throws Exception
+    {
+        api.exec("""
+                UPDATE issues SET html_url = 'https://jira.example.local/browse/' || key
+                WHERE key = (SELECT min(key) FROM issues WHERE html_url IS NULL)""");
+        api.exec("""
+                UPDATE pull_requests SET url = 'https://tfs.example.local/pullrequest/' || number
+                WHERE id = (SELECT id FROM pull_requests WHERE url IS NULL ORDER BY number LIMIT 1)""");
+        api.exec("""
+                INSERT INTO extra_items (detection_key, person_id, kind, signal, ref, title, requested_by, detection_note,
+                                         evidence_source, occurred_on, is_done, values_credited)
+                SELECT 'risk:' || s.signal || ':' || s.ref || ':' || p.id, p.id, 'risk', s.signal, s.ref, 'Link test ' || s.signal,
+                       'Self-initiated', 'test', 'Jira', '2026-09-21', true, '{Risk Appetite}'
+                FROM people p,
+                     (SELECT 'poc' AS signal, (SELECT key FROM issues WHERE html_url LIKE 'https://jira.example.local/browse/%') AS ref
+                      UNION ALL
+                      SELECT 'refactor', 'PR ' || (SELECT number FROM pull_requests WHERE url LIKE 'https://tfs.example.local/%')) s
+                WHERE p.source = 'seed' AND p.external_id = 'ps'""");
+
+        // both rows had no link before; the finally block puts them back to none
+        try
+        {
+            JsonArray items = get(RoleMatrix.MANAGER).getJsonArray("items");
+
+            JsonObject jira = riskItem(items, "Link test poc");
+            JsonObject pr = riskItem(items, "Link test refactor");
+
+            assertEquals("Open in Jira", jira.getString("button"));
+            assertTrue(jira.getJsonObject("target").getString("url").startsWith("https://jira.example.local/browse/"), jira.encode());
+            assertEquals("Open PR", pr.getString("button"));
+            assertTrue(pr.getJsonObject("target").getString("url").startsWith("https://tfs.example.local/pullrequest/"), pr.encode());
+        }
+        finally
+        {
+            api.exec("DELETE FROM extra_items WHERE title LIKE 'Link test %'");
+            api.exec("UPDATE issues SET html_url = NULL WHERE html_url LIKE 'https://jira.example.local/browse/%'");
+            api.exec("UPDATE pull_requests SET url = NULL WHERE url LIKE 'https://tfs.example.local/pullrequest/%'");
+        }
+    }
+
+    private static JsonObject riskItem(JsonArray items, String title)
+    {
+        return items.stream().map(i -> (JsonObject) i)
+                .filter(i -> i.getString("key").startsWith("effort.risk-candidate:") && i.getString("text").endsWith(title))
+                .findFirst().orElseThrow(() -> new AssertionError(items.encode()));
     }
 
     @Test

@@ -262,11 +262,18 @@ async function decideCandidate(item, action) {
 }
 
 // an item about one issue (a Jira push) opens the issue drawer here, so the manager stays on the Action center;
+// an item with an external link (a Risk Appetite candidate's Jira issue or TFS PR) opens it in a new tab;
 // every other item opens its screen
 const drawerKey = ref(null);
 
 function openItem(item) {
   const target = item.target ?? {};
+
+  if (target.url) {
+    window.open(target.url, '_blank', 'noopener,noreferrer');
+
+    return;
+  }
 
   if (target.module === 'work-items' && target.id) {
     drawerKey.value = target.id;

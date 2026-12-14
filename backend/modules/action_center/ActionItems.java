@@ -10,7 +10,8 @@ import java.util.List;
  * every {@link com.pulse.platform.module.ActionProvider}: {@code {key, priority, source, personId,
  * personName, text, button, target}}, where {@code priority} is High, Medium or Low, {@code personName}
  * is a person or "Team", and {@code target} names the screen, tab and person the one action opens
- * ({@code {module, tab?, personId?, id?}}). An item may also carry {@code actions}, extra in-place buttons
+ * ({@code {module, tab?, personId?, id?, url?}}; with {@code url} the button opens that external page, Jira or
+ * TFS, in a new tab instead of the screen). An item may also carry {@code actions}, extra in-place buttons
  * ({@code [{id, label, ...}]}); items without them render with their one button.
  */
 public final class ActionItems

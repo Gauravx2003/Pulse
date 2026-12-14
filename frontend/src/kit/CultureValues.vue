@@ -39,13 +39,23 @@
           >{{ labels[i] }}</text>
         </svg>
         <div class="pl-caption legend">
+          <span v-if="pillar" class="pillar-line" :title="pillar.tooltip">{{ pillar.label }} · <b class="pl-mono">{{ pillar.score.toFixed(2) }}</b> / 5</span>
           <span><span class="key-series"></span> {{ seriesLabel }}</span>
           <span v-if="comparison"><span class="key-comparison"></span> {{ comparisonLabel }}</span>
         </div>
       </div>
       <div>
         <div class="pl-card-head">
-          <h3 class="pl-h3">{{ title }}</h3>
+          <span class="head-title">
+            <h3 class="pl-h3">{{ title }}</h3>
+            <Badge
+              v-if="pillar"
+              class="pillar-badge"
+              :text="`${pillar.label} ${pillar.score.toFixed(2)} / 5`"
+              :tone="pillar.tone ?? ''"
+              :title="pillar.tooltip"
+            />
+          </span>
           <span v-if="caption" class="pl-caption">{{ caption }}</span>
         </div>
         <div
@@ -73,6 +83,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import Badge from './Badge.vue';
 import { CULTURE_VALUES } from './tones.js';
 
 /**
@@ -80,7 +91,9 @@ import { CULTURE_VALUES } from './tones.js';
  * (person vs an optional comparison, never more than two series) beside a 1-5 score per value.
  * `scores` and `comparison` are 11 numbers in the fixed order of `CULTURE_VALUES` (tones.js); a null score is
  * one the backend withheld for too few raters and reads "Not enough input". `weights` (percent)
- * show on hover. Selecting a row emits `select` with the value index to open the evidence drawer.
+ * show on hover. Selecting a row emits `select` with the value index to open the evidence drawer. `pillar`
+ * ({label, score, tone?, tooltip?}) shows the weighted culture score under the radar beside the legend and as a
+ * badge in the scores header; the consumer computes it.
  */
 defineProps({
   title: { type: String, required: true },
@@ -90,6 +103,7 @@ defineProps({
   weights: { type: Array, default: null },
   seriesLabel: { type: String, required: true },
   comparisonLabel: { type: String, default: 'Team average' },
+  pillar: { type: Object, default: null, validator: (v) => v === null || typeof v.score === 'number' },
 });
 
 const emit = defineEmits(['select']);
@@ -170,8 +184,24 @@ const labelPositions = computed(() =>
 
 .legend {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-4);
   justify-content: center;
+}
+
+.pillar-line {
+  color: var(--ink);
+}
+
+.head-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pillar-badge {
+  cursor: help;
 }
 
 .key-series {

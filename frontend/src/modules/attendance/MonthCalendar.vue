@@ -98,7 +98,7 @@ function cellFor(day) {
 }
 
 const cells = computed(() => {
-  const back = (weekday(props.period.from) + 6) % 7;
+  const back = weekday(props.period.from) % 7;
   const ahead = (7 - weekday(props.period.to)) % 7;
   const from = addDays(props.period.from, -back);
   const to = addDays(props.period.to, ahead);

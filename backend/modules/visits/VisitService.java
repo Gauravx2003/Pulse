@@ -183,7 +183,7 @@ final class VisitService
                 VisitRepository repo = new VisitRepository(tx);
 
                 return repo.lockPerson(UUID.fromString(visit.getString("personId")))
-                        .compose(locked -> refuseOverlap(repo, details, null))
+                        .compose(locked -> refuseOverlap(repo, details, id))
                         .compose(clear -> repo.update(id, details, expectedVersion))
                         .compose(row -> AuditService.record(tx, AuditService.entry(user, UPDATED, "visit", id.toString(),
                                 new JsonObject().put("personId", visit.getString("personId")))));

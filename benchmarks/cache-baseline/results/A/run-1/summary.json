@@ -1,0 +1,2663 @@
+{
+ "config": "A",
+ "run": "1",
+ "concurrency": 32,
+ "seed": 20261214,
+ "wallSeconds": 332.984,
+ "phases": [
+  {
+   "name": "P0-cold-start",
+   "load": null,
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 0,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 0,
+    "xact_rollback": 0,
+    "tup_returned": 0,
+    "tup_fetched": 0,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 0,
+    "snapshotEntries": 0,
+    "requests": 0,
+    "topHits": 0,
+    "nestedHits": 0,
+    "topCoalesced": 0,
+    "nestedCoalesced": 0,
+    "topMisses": 0,
+    "nestedMisses": 0,
+    "executions": 0,
+    "snapshotServed": 0,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 0,
+    "calcQueries": 0
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 0,
+     "scheduler": 0
+    },
+    "totalEntries": 0,
+    "uniqueKeys": 0,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 0,
+    "schedulerEntries": 0,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": []
+   },
+   "heapAfterGc": {
+    "usedKb": 10521,
+    "samplesKb": [
+     10521,
+     10521,
+     10823
+    ]
+   }
+  },
+  {
+   "name": "P0-cold-warmjit",
+   "load": null,
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 0,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 26,
+    "xact_rollback": 0,
+    "tup_returned": 4197,
+    "tup_fetched": 2212,
+    "tup_inserted": 151,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 0,
+    "snapshotEntries": 0,
+    "requests": 0,
+    "topHits": 0,
+    "nestedHits": 0,
+    "topCoalesced": 0,
+    "nestedCoalesced": 0,
+    "topMisses": 0,
+    "nestedMisses": 0,
+    "executions": 0,
+    "snapshotServed": 0,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 0,
+    "calcQueries": 0
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 0,
+     "scheduler": 0
+    },
+    "totalEntries": 0,
+    "uniqueKeys": 0,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 0,
+    "schedulerEntries": 0,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": []
+   },
+   "heapAfterGc": {
+    "usedKb": 12612,
+    "samplesKb": [
+     12456,
+     12612,
+     12706
+    ]
+   }
+  },
+  {
+   "name": "S1-repeated",
+   "load": {
+    "phase": "S1",
+    "requests": 2000,
+    "errors": 0,
+    "seconds": 3.327,
+    "throughputRps": 601.1,
+    "latencyMs": {
+     "avg": 52.879,
+     "p50": 43.387,
+     "p95": 81.239,
+     "p99": 450.118,
+     "max": 487.518
+    }
+   },
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 512,
+     "snapshotEntries": 9,
+     "requests": 2000,
+     "topHits": 17214,
+     "nestedHits": 37,
+     "topCoalesced": 183,
+     "nestedCoalesced": 323,
+     "topMisses": 61,
+     "nestedMisses": 451,
+     "executions": 384,
+     "snapshotServed": 128,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 105907772704,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      5,
+      3,
+      1,
+      1,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      33,
+      38,
+      68,
+      44,
+      44,
+      273,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 1122
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 512,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 20418,
+    "xact_rollback": 0,
+    "tup_returned": 322019,
+    "tup_fetched": 68147,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 1,
+    "ygcSec": 0.004,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 512,
+    "snapshotEntries": 9,
+    "requests": 2000,
+    "topHits": 17214,
+    "nestedHits": 37,
+    "topCoalesced": 183,
+    "nestedCoalesced": 323,
+    "topMisses": 61,
+    "nestedMisses": 451,
+    "executions": 384,
+    "snapshotServed": 128,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 105907772704,
+    "calcQueries": 1122
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 512,
+     "scheduler": 0
+    },
+    "totalEntries": 512,
+    "uniqueKeys": 512,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 512,
+    "schedulerEntries": 0,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": [
+     {
+      "formula": "work.sprintCultureFacts",
+      "unique": 24,
+      "entries": 24,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugStats",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.effort",
+      "unique": 32,
+      "entries": 32,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.sprintMetrics",
+      "unique": 48,
+      "entries": 48,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.supportTickets",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "core.training",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.trainingOverall",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.heatmapRow",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.openIssues",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "core.periods",
+      "unique": 1,
+      "entries": 1,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.cultureInputs",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prStats",
+      "unique": 22,
+      "entries": 22,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.visitPoints",
+      "unique": 7,
+      "entries": 7,
+      "duplicates": 0
+     },
+     {
+      "formula": "core.culture",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.utilizationTrend",
+      "unique": 1,
+      "entries": 1,
+      "duplicates": 0
+     }
+    ]
+   },
+   "heapAfterGc": {
+    "usedKb": 15383,
+    "samplesKb": [
+     15120,
+     15383,
+     15518
+    ]
+   },
+   "retained": {
+    "method": "used-after-full-GC before minus after invalidate(ALL) of one instance; median of 3 GCs",
+    "perInstanceKb": {
+     "http-0": 2658,
+     "scheduler": 242
+    },
+    "beforeKb": 15383,
+    "afterAllKb": 12483,
+    "totalKb": 2900
+   }
+  },
+  {
+   "name": "S2-mixed",
+   "load": {
+    "phase": "S2",
+    "requests": 6000,
+    "errors": 0,
+    "seconds": 10.56,
+    "throughputRps": 568.2,
+    "latencyMs": {
+     "avg": 56.032,
+     "p50": 47.828,
+     "p95": 104.799,
+     "p99": 196.014,
+     "max": 515.453
+    }
+   },
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 1866,
+     "snapshotEntries": 15,
+     "requests": 6000,
+     "topHits": 50400,
+     "nestedHits": 2363,
+     "topCoalesced": 117,
+     "nestedCoalesced": 496,
+     "topMisses": 878,
+     "nestedMisses": 988,
+     "executions": 1486,
+     "snapshotServed": 380,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 208130984204,
+     "evalHistogramLog2Micros": [
+      0,
+      39,
+      103,
+      126,
+      59,
+      53,
+      23,
+      16,
+      1,
+      0,
+      0,
+      8,
+      21,
+      83,
+      224,
+      248,
+      361,
+      194,
+      307,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 4059
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 1866,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 64062,
+    "xact_rollback": 0,
+    "tup_returned": 1363607,
+    "tup_fetched": 224648,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 1,
+    "ygcSec": 0.05,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 1866,
+    "snapshotEntries": 15,
+    "requests": 6000,
+    "topHits": 50400,
+    "nestedHits": 2363,
+    "topCoalesced": 117,
+    "nestedCoalesced": 496,
+    "topMisses": 878,
+    "nestedMisses": 988,
+    "executions": 1486,
+    "snapshotServed": 380,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 208130984204,
+    "calcQueries": 4059
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 1866,
+     "scheduler": 0
+    },
+    "totalEntries": 1866,
+    "uniqueKeys": 1866,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 1866,
+    "schedulerEntries": 0,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": [
+     {
+      "formula": "work.dailyLog",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.sprintCultureFacts",
+      "unique": 48,
+      "entries": 48,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugHistory",
+      "unique": 45,
+      "entries": 45,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.cultureDetail",
+      "unique": 176,
+      "entries": 176,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prStats",
+      "unique": 120,
+      "entries": 120,
+      "duplicates": 0
+     },
+     {
+      "formula": "core.culture",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.kudosReceived",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.periodWork",
+      "unique": 140,
+      "entries": 140,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.effortTotals",
+      "unique": 99,
+      "entries": 99,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugStats",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.effort",
+      "unique": 88,
+      "entries": 88,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.utilization",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prPersonView",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.releaseCard",
+      "unique": 32,
+      "entries": 32,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.periodIssues",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     }
+    ]
+   },
+   "heapAfterGc": {
+    "usedKb": 26842,
+    "samplesKb": [
+     26689,
+     26842,
+     26914
+    ]
+   },
+   "retained": {
+    "method": "used-after-full-GC before minus after invalidate(ALL) of one instance; median of 3 GCs",
+    "perInstanceKb": {
+     "http-0": 14366,
+     "scheduler": 0
+    },
+    "beforeKb": 26842,
+    "afterAllKb": 12476,
+    "totalKb": 14366
+   }
+  },
+  {
+   "name": "S3a-scheduler-jobs",
+   "load": null,
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 1,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 52801,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    },
+    {
+     "owner": "scheduler",
+     "entries": 24,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 24,
+     "nestedMisses": 8,
+     "executions": 32,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 2,
+     "invalidatedEntries": 8,
+     "invalidationNanos": 1705437,
+     "evalNanos": 170486607,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      17,
+      7,
+      7,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 140
+    }
+   ],
+   "entriesNow": {
+    "http-0": 0,
+    "scheduler": 24
+   },
+   "db": {
+    "xact_commit": 333,
+    "xact_rollback": 0,
+    "tup_returned": 26406,
+    "tup_fetched": 2419,
+    "tup_inserted": 17,
+    "tup_updated": 2,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 1,
+    "fgcSec": 0.026,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 24,
+    "snapshotEntries": 0,
+    "requests": 0,
+    "topHits": 0,
+    "nestedHits": 0,
+    "topCoalesced": 0,
+    "nestedCoalesced": 0,
+    "topMisses": 24,
+    "nestedMisses": 8,
+    "executions": 32,
+    "snapshotServed": 0,
+    "failures": 0,
+    "invalidations": 3,
+    "invalidatedEntries": 8,
+    "invalidationNanos": 1758238,
+    "evalNanos": 170486607,
+    "calcQueries": 140
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 0,
+     "scheduler": 24
+    },
+    "totalEntries": 24,
+    "uniqueKeys": 24,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 0,
+    "schedulerEntries": 24,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": [
+     {
+      "formula": "work.supportTickets",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.visitDays",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.leaveDays",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     }
+    ]
+   },
+   "jobs": {
+    "effort.detect-extra": {
+     "status": 200,
+     "ms": 136.2,
+     "result": null
+    },
+    "work.jira-hygiene-refresh": {
+     "status": 200,
+     "ms": 30.7,
+     "result": null
+    }
+   }
+  },
+  {
+   "name": "S3b-http-pass",
+   "load": {
+    "phase": "S3",
+    "requests": 316,
+    "errors": 0,
+    "seconds": 1.444,
+    "throughputRps": 218.9,
+    "latencyMs": {
+     "avg": 144.166,
+     "p50": 96.714,
+     "p95": 590.136,
+     "p99": 641.715,
+     "max": 659.188
+    }
+   },
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 1866,
+     "snapshotEntries": 15,
+     "requests": 316,
+     "topHits": 1728,
+     "nestedHits": 2324,
+     "topCoalesced": 95,
+     "nestedCoalesced": 561,
+     "topMisses": 884,
+     "nestedMisses": 982,
+     "executions": 1486,
+     "snapshotServed": 380,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 250751391089,
+     "evalHistogramLog2Micros": [
+      0,
+      18,
+      138,
+      115,
+      65,
+      31,
+      19,
+      5,
+      2,
+      0,
+      0,
+      1,
+      26,
+      86,
+      294,
+      358,
+      157,
+      103,
+      416,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 4109
+    },
+    {
+     "owner": "scheduler",
+     "entries": 24,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 1866,
+    "scheduler": 24
+   },
+   "db": {
+    "xact_commit": 11164,
+    "xact_rollback": 0,
+    "tup_returned": 1151579,
+    "tup_fetched": 66317,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 1890,
+    "snapshotEntries": 15,
+    "requests": 316,
+    "topHits": 1728,
+    "nestedHits": 2324,
+    "topCoalesced": 95,
+    "nestedCoalesced": 561,
+    "topMisses": 884,
+    "nestedMisses": 982,
+    "executions": 1486,
+    "snapshotServed": 380,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 250751391089,
+    "calcQueries": 4109
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 1866,
+     "scheduler": 24
+    },
+    "totalEntries": 1890,
+    "uniqueKeys": 1866,
+    "duplicateEntries": 24,
+    "duplicationPct": 1.27,
+    "keysInMoreThanOneInstance": 24,
+    "httpUnique": 1866,
+    "schedulerEntries": 24,
+    "httpSchedulerShared": 24,
+    "topDuplicatedFormulas": [
+     {
+      "formula": "work.supportTickets",
+      "unique": 8,
+      "entries": 16,
+      "duplicates": 8
+     },
+     {
+      "formula": "people.leaveDays",
+      "unique": 8,
+      "entries": 16,
+      "duplicates": 8
+     },
+     {
+      "formula": "people.visitDays",
+      "unique": 8,
+      "entries": 16,
+      "duplicates": 8
+     },
+     {
+      "formula": "work.dailyLog",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.sprintCultureFacts",
+      "unique": 48,
+      "entries": 48,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugHistory",
+      "unique": 45,
+      "entries": 45,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.cultureDetail",
+      "unique": 176,
+      "entries": 176,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prStats",
+      "unique": 120,
+      "entries": 120,
+      "duplicates": 0
+     },
+     {
+      "formula": "core.culture",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.kudosReceived",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.periodWork",
+      "unique": 140,
+      "entries": 140,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.effortTotals",
+      "unique": 99,
+      "entries": 99,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugStats",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.effort",
+      "unique": 88,
+      "entries": 88,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.utilization",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     }
+    ]
+   },
+   "heapAfterGc": {
+    "usedKb": 26947,
+    "samplesKb": [
+     26947,
+     26947,
+     27100
+    ]
+   },
+   "retained": {
+    "method": "used-after-full-GC before minus after invalidate(ALL) of one instance; median of 3 GCs",
+    "perInstanceKb": {
+     "http-0": 14291,
+     "scheduler": -92
+    },
+    "beforeKb": 26947,
+    "afterAllKb": 12748,
+    "totalKb": 14199
+   }
+  },
+  {
+   "name": "S4a-warmup-pass",
+   "load": {
+    "phase": "S4a",
+    "requests": 316,
+    "errors": 0,
+    "seconds": 1.221,
+    "throughputRps": 258.8,
+    "latencyMs": {
+     "avg": 119.932,
+     "p50": 88.173,
+     "p95": 415.764,
+     "p99": 448.088,
+     "max": 457.157
+    }
+   },
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 1866,
+     "snapshotEntries": 15,
+     "requests": 316,
+     "topHits": 1732,
+     "nestedHits": 2406,
+     "topCoalesced": 71,
+     "nestedCoalesced": 499,
+     "topMisses": 904,
+     "nestedMisses": 962,
+     "executions": 1486,
+     "snapshotServed": 380,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 172242190277,
+     "evalHistogramLog2Micros": [
+      0,
+      67,
+      159,
+      72,
+      59,
+      41,
+      22,
+      6,
+      3,
+      0,
+      0,
+      1,
+      16,
+      158,
+      318,
+      271,
+      201,
+      144,
+      328,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 4109
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 1866,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 11164,
+    "xact_rollback": 0,
+    "tup_returned": 1151111,
+    "tup_fetched": 65850,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 1866,
+    "snapshotEntries": 15,
+    "requests": 316,
+    "topHits": 1732,
+    "nestedHits": 2406,
+    "topCoalesced": 71,
+    "nestedCoalesced": 499,
+    "topMisses": 904,
+    "nestedMisses": 962,
+    "executions": 1486,
+    "snapshotServed": 380,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 172242190277,
+    "calcQueries": 4109
+   }
+  },
+  {
+   "name": "S4b-warm-pass",
+   "load": {
+    "phase": "S4b",
+    "requests": 316,
+    "errors": 0,
+    "seconds": 0.308,
+    "throughputRps": 1027.3,
+    "latencyMs": {
+     "avg": 30.001,
+     "p50": 27.903,
+     "p95": 48.52,
+     "p99": 57.876,
+     "max": 66.673
+    }
+   },
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 1866,
+     "snapshotEntries": 15,
+     "requests": 316,
+     "topHits": 2707,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 1866,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 2946,
+    "xact_rollback": 0,
+    "tup_returned": 12645,
+    "tup_fetched": 8800,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 1866,
+    "snapshotEntries": 15,
+    "requests": 316,
+    "topHits": 2707,
+    "nestedHits": 0,
+    "topCoalesced": 0,
+    "nestedCoalesced": 0,
+    "topMisses": 0,
+    "nestedMisses": 0,
+    "executions": 0,
+    "snapshotServed": 0,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 0,
+    "calcQueries": 0
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 1866,
+     "scheduler": 0
+    },
+    "totalEntries": 1866,
+    "uniqueKeys": 1866,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 1866,
+    "schedulerEntries": 0,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": [
+     {
+      "formula": "work.dailyLog",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.sprintCultureFacts",
+      "unique": 48,
+      "entries": 48,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugHistory",
+      "unique": 45,
+      "entries": 45,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.cultureDetail",
+      "unique": 176,
+      "entries": 176,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prStats",
+      "unique": 120,
+      "entries": 120,
+      "duplicates": 0
+     },
+     {
+      "formula": "core.culture",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.kudosReceived",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.periodWork",
+      "unique": 140,
+      "entries": 140,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.effortTotals",
+      "unique": 99,
+      "entries": 99,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugStats",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.effort",
+      "unique": 88,
+      "entries": 88,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.utilization",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prPersonView",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.releaseCard",
+      "unique": 32,
+      "entries": 32,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.periodIssues",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     }
+    ]
+   }
+  },
+  {
+   "name": "S4c-invalidate-topic",
+   "load": null,
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 1334,
+     "snapshotEntries": 15,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 1,
+     "invalidatedEntries": 532,
+     "invalidationNanos": 5574323,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 1,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 27050,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 1334,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 0,
+    "xact_rollback": 0,
+    "tup_returned": 0,
+    "tup_fetched": 0,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 1334,
+    "snapshotEntries": 15,
+    "requests": 0,
+    "topHits": 0,
+    "nestedHits": 0,
+    "topCoalesced": 0,
+    "nestedCoalesced": 0,
+    "topMisses": 0,
+    "nestedMisses": 0,
+    "executions": 0,
+    "snapshotServed": 0,
+    "failures": 0,
+    "invalidations": 2,
+    "invalidatedEntries": 532,
+    "invalidationNanos": 5601373,
+    "evalNanos": 0,
+    "calcQueries": 0
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 1334,
+     "scheduler": 0
+    },
+    "totalEntries": 1334,
+    "uniqueKeys": 1334,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 1334,
+    "schedulerEntries": 0,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": [
+     {
+      "formula": "work.sprintCultureFacts",
+      "unique": 48,
+      "entries": 48,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugHistory",
+      "unique": 45,
+      "entries": 45,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prStats",
+      "unique": 120,
+      "entries": 120,
+      "duplicates": 0
+     },
+     {
+      "formula": "people.kudosReceived",
+      "unique": 16,
+      "entries": 16,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.periodWork",
+      "unique": 140,
+      "entries": 140,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.bugStats",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.utilization",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.prPersonView",
+      "unique": 40,
+      "entries": 40,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.releaseCard",
+      "unique": 32,
+      "entries": 32,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.periodIssues",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.utilizationBand",
+      "unique": 32,
+      "entries": 32,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.plannedLoad",
+      "unique": 32,
+      "entries": 32,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.sprintMetrics",
+      "unique": 128,
+      "entries": 128,
+      "duplicates": 0
+     },
+     {
+      "formula": "work.supportTickets",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     },
+     {
+      "formula": "core.training",
+      "unique": 8,
+      "entries": 8,
+      "duplicates": 0
+     }
+    ]
+   }
+  },
+  {
+   "name": "S4d-rewarm-after-topic",
+   "load": {
+    "phase": "S4d",
+    "requests": 316,
+    "errors": 0,
+    "seconds": 0.543,
+    "throughputRps": 582.1,
+    "latencyMs": {
+     "avg": 53.665,
+     "p50": 44.497,
+     "p95": 120.106,
+     "p99": 140.559,
+     "max": 157.126
+    }
+   },
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 1866,
+     "snapshotEntries": 15,
+     "requests": 316,
+     "topHits": 2270,
+     "nestedHits": 1471,
+     "topCoalesced": 29,
+     "nestedCoalesced": 98,
+     "topMisses": 408,
+     "nestedMisses": 124,
+     "executions": 500,
+     "snapshotServed": 32,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 17838971145,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      16,
+      26,
+      18,
+      17,
+      10,
+      3,
+      0,
+      0,
+      0,
+      1,
+      32,
+      156,
+      79,
+      53,
+      121,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 1264
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 1866,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 5474,
+    "xact_rollback": 0,
+    "tup_returned": 250980,
+    "tup_fetched": 18407,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 1866,
+    "snapshotEntries": 15,
+    "requests": 316,
+    "topHits": 2270,
+    "nestedHits": 1471,
+    "topCoalesced": 29,
+    "nestedCoalesced": 98,
+    "topMisses": 408,
+    "nestedMisses": 124,
+    "executions": 500,
+    "snapshotServed": 32,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 17838971145,
+    "calcQueries": 1264
+   }
+  },
+  {
+   "name": "S4e-invalidate-all",
+   "load": null,
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 1,
+     "invalidatedEntries": 1866,
+     "invalidationNanos": 739180,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 1,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 19715,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 0,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 0,
+    "xact_rollback": 0,
+    "tup_returned": 0,
+    "tup_fetched": 0,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 0,
+    "snapshotEntries": 0,
+    "requests": 0,
+    "topHits": 0,
+    "nestedHits": 0,
+    "topCoalesced": 0,
+    "nestedCoalesced": 0,
+    "topMisses": 0,
+    "nestedMisses": 0,
+    "executions": 0,
+    "snapshotServed": 0,
+    "failures": 0,
+    "invalidations": 2,
+    "invalidatedEntries": 1866,
+    "invalidationNanos": 758895,
+    "evalNanos": 0,
+    "calcQueries": 0
+   },
+   "overlap": {
+    "owners": [
+     "http-0",
+     "scheduler"
+    ],
+    "entriesPerOwner": {
+     "http-0": 0,
+     "scheduler": 0
+    },
+    "totalEntries": 0,
+    "uniqueKeys": 0,
+    "duplicateEntries": 0,
+    "duplicationPct": 0,
+    "keysInMoreThanOneInstance": 0,
+    "httpUnique": 0,
+    "schedulerEntries": 0,
+    "httpSchedulerShared": 0,
+    "topDuplicatedFormulas": []
+   }
+  },
+  {
+   "name": "S4f-rewarm-after-all",
+   "load": {
+    "phase": "S4f",
+    "requests": 316,
+    "errors": 0,
+    "seconds": 1.18,
+    "throughputRps": 267.9,
+    "latencyMs": {
+     "avg": 114.932,
+     "p50": 83.883,
+     "p95": 377.268,
+     "p99": 412.857,
+     "max": 432.731
+    }
+   },
+   "calc": [
+    {
+     "owner": "http-0",
+     "entries": 1866,
+     "snapshotEntries": 15,
+     "requests": 316,
+     "topHits": 1702,
+     "nestedHits": 2426,
+     "topCoalesced": 94,
+     "nestedCoalesced": 486,
+     "topMisses": 911,
+     "nestedMisses": 955,
+     "executions": 1486,
+     "snapshotServed": 380,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 159840980392,
+     "evalHistogramLog2Micros": [
+      0,
+      24,
+      187,
+      80,
+      57,
+      46,
+      23,
+      2,
+      0,
+      0,
+      0,
+      3,
+      19,
+      145,
+      369,
+      329,
+      121,
+      244,
+      217,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 4109
+    },
+    {
+     "owner": "scheduler",
+     "entries": 0,
+     "snapshotEntries": 0,
+     "requests": 0,
+     "topHits": 0,
+     "nestedHits": 0,
+     "topCoalesced": 0,
+     "nestedCoalesced": 0,
+     "topMisses": 0,
+     "nestedMisses": 0,
+     "executions": 0,
+     "snapshotServed": 0,
+     "failures": 0,
+     "invalidations": 0,
+     "invalidatedEntries": 0,
+     "invalidationNanos": 0,
+     "evalNanos": 0,
+     "evalHistogramLog2Micros": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "calcQueries": 0
+    }
+   ],
+   "entriesNow": {
+    "http-0": 1866,
+    "scheduler": 0
+   },
+   "db": {
+    "xact_commit": 11164,
+    "xact_rollback": 0,
+    "tup_returned": 1151100,
+    "tup_fetched": 65839,
+    "tup_inserted": 0,
+    "tup_updated": 0,
+    "tup_deleted": 0
+   },
+   "gc": {
+    "ygc": 0,
+    "ygcSec": 0,
+    "fgc": 0,
+    "fgcSec": 0,
+    "note": "excludes the forced GCs of heap measurement"
+   },
+   "calcTotals": {
+    "entries": 1866,
+    "snapshotEntries": 15,
+    "requests": 316,
+    "topHits": 1702,
+    "nestedHits": 2426,
+    "topCoalesced": 94,
+    "nestedCoalesced": 486,
+    "topMisses": 911,
+    "nestedMisses": 955,
+    "executions": 1486,
+    "snapshotServed": 380,
+    "failures": 0,
+    "invalidations": 0,
+    "invalidatedEntries": 0,
+    "invalidationNanos": 0,
+    "evalNanos": 159840980392,
+    "calcQueries": 4109
+   }
+  }
+ ]
+}

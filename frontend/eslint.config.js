@@ -27,7 +27,7 @@ export default [
     rules: { 'vue/multi-word-component-names': 'off' },
   },
   {
-    files: ['*.config.js', 'eslint-rules/**/*.js', 'e2e/**/*.js'],
+    files: ['*.config.js', 'eslint-rules/**/*.js', 'e2e/**/*.js', 'unit/**/*.js'],
     languageOptions: { globals: { ...globals.node } },
   },
 ];

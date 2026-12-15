@@ -1,10 +1,10 @@
 package com.pulse.calc.core;
 
 import com.pulse.platform.db.SqlExecutor;
+import io.vertx.core.Context;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
-import io.vertx.core.eventbus.MessageConsumer;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.slf4j.Logger;
@@ -14,11 +14,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The only public entry to the calculation library (task 4.10, spec platform/calculation-engine,
@@ -32,7 +32,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * when one of the topics it read changes, its own or those of the formulas it called:
  * {@link #invalidate} locally, or {@link #publish} on the event bus ({@value #INVALIDATE_ADDRESS},
  * body {@code {"topics": [...]}}) after an import commit, a confirmation, an override or a rule change.
- * {@link #RULES} drops everything.
+ * {@link #RULES} drops everything. The cache ({@link CalcCache}) may be shared: {@code Main} hands one to
+ * every verticle, so instances share results, coalesce on one another's running calculations and see one
+ * another's invalidations. A result computed by another instance's formulas is handed to a formula body as
+ * is: a formula never changes a value it read.
  *
  * <p><b>Closed periods.</b> A periodic formula ({@link Formula#periodKinds}) asked for a closed sprint
  * or quarter answers from that period's snapshot ({@link SnapshotStore}, kind {@code period}, result
@@ -82,58 +85,44 @@ public final class CalcService
 
     private final FormulaRegistry registry;
 
-    private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+    /** Results, snapshot rows, rules and calendar: this instance's own, or shared with other instances. */
+    private final CalcCache cache;
 
-    private final Map<String, Future<JsonObject>> snapshots = new ConcurrentHashMap<>();
+    /** True when {@link #cache} was created for this instance, which then also closes it. */
+    private final boolean ownsCache;
 
-    private volatile Future<JsonObject> rules;
-
-    private volatile Future<PeriodCalendar> calendar;
-
-    private volatile LocalDate calendarDay;
-
-    private final List<MessageConsumer<JsonObject>> consumers = new ArrayList<>();
-
-    private record Entry(Future<Object> value, Set<String> topics)
+    /** A service with its own cache. */
+    public CalcService(SqlExecutor sql, PulseClock clock, FormulaRegistry registry)
     {
+        this(sql, clock, registry, new CalcCache(), true);
     }
 
-    public CalcService(SqlExecutor sql, PulseClock clock, FormulaRegistry registry)
+    /**
+     * A service over {@code cache}, which other instances share (one per application, created by
+     * {@code Main}). Every sharer must use the same formulas; the cache's owner listens and closes it.
+     */
+    public CalcService(SqlExecutor sql, PulseClock clock, FormulaRegistry registry, CalcCache cache)
+    {
+        this(sql, clock, registry, cache, false);
+    }
+
+    private CalcService(SqlExecutor sql, PulseClock clock, FormulaRegistry registry, CalcCache cache, boolean ownsCache)
     {
         this.sql = sql;
         this.clock = clock;
         this.registry = registry;
+        this.cache = Objects.requireNonNull(cache, "cache");
+        this.ownsCache = ownsCache;
     }
 
     /**
-     * Listens for invalidation events on {@value #INVALIDATE_ADDRESS}, and for CSV import commits and
-     * undos, which drop the topic {@link #importTopic importTopic(type)}; returns this.
+     * Has the cache listen for invalidation events on {@value #INVALIDATE_ADDRESS}, and for CSV import
+     * commits and undos, which drop the topic {@link #importTopic importTopic(type)} ({@link CalcCache#listen});
+     * a cache that already listens is left as it is. Returns this.
      */
     public CalcService listen(Vertx vertx)
     {
-        consumers.add(vertx.eventBus().<JsonObject>consumer(INVALIDATE_ADDRESS, msg ->
-        {
-            JsonArray topics = msg.body() == null ? null : msg.body().getJsonArray("topics");
-
-            if (topics != null)
-            {
-                invalidate(topics.stream().map(String::valueOf).toArray(String[]::new));
-            }
-        }));
-
-        for (String address : List.of(IMPORT_COMMITTED_ADDRESS, IMPORT_UNDONE_ADDRESS))
-        {
-            consumers.add(vertx.eventBus().<JsonObject>consumer(address, msg ->
-            {
-                String type = msg.body() == null ? null : msg.body().getString("type");
-
-                if (type != null)
-                {
-                    // a users import changes rosters, joining dates and which person live tool accounts count for
-                    invalidate("users".equals(type) ? ALL : importTopic(type));
-                }
-            }));
-        }
+        cache.listen(vertx);
 
         return this;
     }
@@ -144,10 +133,10 @@ public final class CalcService
         return "imports." + type;
     }
 
-    /** Stops listening. */
+    /** Stops listening, when this instance owns its cache; a shared cache is closed by its owner. */
     public Future<Void> close()
     {
-        return Future.all(consumers.stream().map(MessageConsumer::unregister).toList()).mapEmpty();
+        return ownsCache ? cache.close() : Future.succeededFuture();
     }
 
     /** Publishes an invalidation event, e.g. after an import commit: {@code publish(vertx, "people.attendance")}. */
@@ -194,30 +183,7 @@ public final class CalcService
     /** Drops every cached result that read one of {@code topics}; {@link #RULES} and {@link #ALL} drop everything. */
     public void invalidate(String... topics)
     {
-        Set<String> ts = Set.of(topics);
-
-        if (ts.contains(RULES) || ts.contains(ALL))
-        {
-            rules = null;
-            calendar = null;
-            snapshots.clear();
-            cache.clear();
-
-            return;
-        }
-
-        if (ts.contains(SPRINTS))
-        {
-            calendar = null;
-        }
-
-        if (ts.contains(SNAPSHOTS))
-        {
-            snapshots.clear();
-            cache.keySet().removeIf(k -> k.contains("|live:"));
-        }
-
-        cache.entrySet().removeIf(e -> e.getValue().topics().stream().anyMatch(ts::contains));
+        cache.invalidate(topics);
     }
 
     // ------------------------------------------------------------------ period close
@@ -509,11 +475,20 @@ public final class CalcService
     }
 
     /**
-     * The raw (unguarded) value; {@code parentTopics} collects the topics read, for the caller's entry.
+     * The raw (unguarded) value; {@code parent} is the calculation that asked, which takes the topics read.
      * {@code liveKey} names a closed period being recomputed: its snapshot is bypassed all the way down,
-     * and those results are cached apart.
+     * and those results are cached apart (and dropped with {@link #SNAPSHOTS}).
      */
-    private Future<Object> raw(String name, JsonObject params, Set<String> parentTopics, String liveKey)
+    private Future<Object> raw(String name, JsonObject params, CalcCache.Entry parent, String liveKey)
+    {
+        return raw(name, params, parent, liveKey, false);
+    }
+
+    /**
+     * {@link #raw}. A caller that joined a running calculation which then finishes stale (it read a topic
+     * invalidated while it ran) asks once more, so it does not get a value older than the invalidation.
+     */
+    private Future<Object> raw(String name, JsonObject params, CalcCache.Entry parent, String liveKey, boolean retried)
     {
         Formula f = registry.formula(name);
 
@@ -536,58 +511,108 @@ public final class CalcService
         {
             String key = cacheKey(name, cp, r.getInteger("version")) + (liveKey == null ? "" : "|live:" + liveKey);
 
-            Entry entry = cache.get(key);
+            CalcCache.Entry entry = cache.get(key);
+
+            boolean joined = true;
 
             if (entry == null)
             {
-                Set<String> topics = ConcurrentHashMap.newKeySet();
+                Set<String> topics = new HashSet<>(f.topics());
 
-                topics.addAll(f.topics());
                 topics.add(RULES);
 
-                Promise<Object> promise = Promise.promise();
+                if (liveKey != null)
+                {
+                    topics.add(SNAPSHOTS);
+                }
 
-                Entry fresh = new Entry(promise.future(), topics);
+                CalcCache.Entry fresh = cache.begin(key, topics);
 
-                entry = cache.putIfAbsent(key, fresh);
+                entry = cache.putIfAbsent(fresh);
 
                 if (entry == null)
                 {
                     entry = fresh;
+                    joined = false;
 
-                    evaluate(f, cp, r, topics, liveKey).onComplete(ar ->
+                    evaluate(f, cp, r, fresh, liveKey).onComplete(ar ->
                     {
-                        if (ar.failed())
+                        if (ar.succeeded())
                         {
-                            cache.remove(key, fresh);
+                            cache.finish(fresh);
+                        }
+                        else
+                        {
+                            cache.fail(fresh);
                         }
 
-                        promise.handle(ar);
+                        fresh.promise.handle(ar);
                     });
                 }
             }
 
-            Entry used = entry;
+            CalcCache.Entry used = entry;
 
-            return used.value().onSuccess(v ->
+            boolean mayRetry = joined && !retried && !used.future().isComplete();
+
+            return onCaller(used.future()).compose(v ->
             {
-                if (parentTopics != null)
+                if (mayRetry && used.stale())
                 {
-                    parentTopics.addAll(used.topics());
+                    return raw(name, params, parent, liveKey, true);
                 }
+
+                if (parent != null)
+                {
+                    cache.inherit(parent, used.topics);
+                }
+
+                return Future.succeededFuture(v);
             });
         }));
     }
 
+    /**
+     * {@code future}, completed on the caller's Vert.x context. A shared calculation, rule set, calendar or
+     * snapshot may be running on another verticle's event loop; its callbacks must not run the caller's code
+     * there. A completed future is answered at once, with no thread hop; a caller with no context is answered
+     * on the thread that completes it.
+     */
+    static <T> Future<T> onCaller(Future<T> future)
+    {
+        if (future.isComplete())
+        {
+            return future.succeeded() ? Future.succeededFuture(future.result()) : Future.failedFuture(future.cause());
+        }
+
+        Context caller = Vertx.currentContext();
+
+        Promise<T> promise = Promise.promise();
+
+        future.onComplete(ar ->
+        {
+            if (caller == null || caller == Vertx.currentContext())
+            {
+                promise.handle(ar);
+            }
+            else
+            {
+                caller.runOnContext(v -> promise.handle(ar));
+            }
+        });
+
+        return promise.future();
+    }
+
     /** A closed period of a periodic formula from its snapshot, otherwise the live computation. */
-    private Future<Object> evaluate(Formula f, JsonObject params, JsonObject rules, Set<String> topics, String liveKey)
+    private Future<Object> evaluate(Formula f, JsonObject params, JsonObject rules, CalcCache.Entry owner, String liveKey)
     {
         if (f.periodKinds().isEmpty() || params.getString("period") == null || params.getString("period").equals(liveKey))
         {
-            return run(f, params, rules, topics, liveKey);
+            return run(f, params, rules, owner, liveKey);
         }
 
-        topics.add(SPRINTS);
+        cache.depend(owner, SPRINTS);
 
         return calendar().compose(cal ->
         {
@@ -595,10 +620,10 @@ public final class CalcService
 
             if (period.getBoolean("live") || !f.periodKinds().contains(period.getString("kind")))
             {
-                return run(f, params, rules, topics, liveKey);
+                return run(f, params, rules, owner, liveKey);
             }
 
-            topics.add(SNAPSHOTS);
+            cache.depend(owner, SNAPSHOTS);
 
             String subject = params.getString("person", NO_SUBJECT);
 
@@ -611,7 +636,7 @@ public final class CalcService
                     return Future.succeededFuture(ResultGuard.unguard(values.getValue(subject)));
                 }
 
-                return run(f, params, rules, topics, liveKey);
+                return run(f, params, rules, owner, liveKey);
             });
         });
     }
@@ -621,17 +646,18 @@ public final class CalcService
     {
         return rules().compose(r ->
         {
-            Set<String> topics = ConcurrentHashMap.newKeySet();
+            // never cached: only the results it reads are, under their |live: keys
+            CalcCache.Entry owner = cache.begin(null, Set.of());
 
-            return canonicalPeriod(params).compose(cp -> run(f, cp, r, topics, cp.getString("period")));
+            return canonicalPeriod(params).compose(cp -> run(f, cp, r, owner, cp.getString("period")));
         });
     }
 
-    private Future<Object> run(Formula f, JsonObject params, JsonObject rules, Set<String> topics, String liveKey)
+    private Future<Object> run(Formula f, JsonObject params, JsonObject rules, CalcCache.Entry owner, String liveKey)
     {
         try
         {
-            return f.compute().apply(new Context(rules, topics, liveKey), params);
+            return f.compute().apply(new FormulaContext(rules, owner, liveKey), params);
         }
         catch (RuntimeException e)
         {
@@ -669,87 +695,63 @@ public final class CalcService
 
     // ------------------------------------------------------------------ shared inputs
 
-    /** {@code {version, rules}} in force. */
+    /** {@code {version, rules}} in force, shared by every instance of the cache. */
     private Future<JsonObject> rules()
     {
-        Future<JsonObject> r = rules;
-
-        if (r == null)
-        {
-            r = SnapshotStore.currentRules(sql).compose(row -> row == null
-                    ? Future.failedFuture(new IllegalStateException("No rule version: the base seed has not run"))
-                    : Future.succeededFuture(row));
-
-            rules = r;
-
-            r.onFailure(e -> rules = null);
-        }
-
-        return r;
+        return onCaller(cache.rules(() -> SnapshotStore.currentRules(sql).compose(row -> row == null
+                ? Future.failedFuture(new IllegalStateException("No rule version: the base seed has not run"))
+                : Future.succeededFuture(row))));
     }
 
+    /** The period calendar of today, reloaded when today changes or the sprints do. */
     private Future<PeriodCalendar> calendar()
     {
         LocalDate today = today();
 
-        Future<PeriodCalendar> c = calendar;
+        return onCaller(cache.calendar(today, () -> loadCalendar(today)));
+    }
 
-        if (c == null || !today.equals(calendarDay))
-        {
-            // name and state come from work migrations V296 and V289, the active sprint set in Pulse from V301 (it
-            // reads as Jira's state active); read through to_jsonb so a schema without the work module (a test that
-            // loads only other modules) still builds the calendar, with none of them
-            c = sql.queryList("SELECT s.key, s.number, to_jsonb(s) ->> 'name' AS name, "
-                            + "CASE WHEN (to_jsonb(s) ->> 'is_manual_active')::boolean THEN 'active' ELSE to_jsonb(s) ->> 'state' END AS state, "
-                            + "coalesce((to_jsonb(s) ->> 'is_manual_active')::boolean, false) AS manual, "
-                            + "s.starts_on AS \"startsOn\", "
-                            + "s.work_ends_on AS \"workEndsOn\", s.ends_on AS \"endsOn\" FROM sprints s ORDER BY s.starts_on")
-                    .compose(sprints -> sql.queryList("SELECT to_regclass('release_windows') IS NOT NULL AS windows")
-                            .compose(found -> sql.queryList(found.getJsonObject(0).getBoolean("windows")
-                                    // the work module's view dates a release from its sprints and issues when Jira gives
-                                    // none (work V397); archived releases and releases nothing dates are no period
-                                    ? "SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", release_date AS "
-                                            + "\"releaseDate\", status FROM release_windows WHERE NOT archived AND starts_on IS NOT NULL "
-                                            + "AND ends_on IS NOT NULL ORDER BY starts_on"
-                                    : "SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", release_date AS "
-                                            + "\"releaseDate\", status FROM releases WHERE starts_on IS NOT NULL AND ends_on IS NOT NULL "
-                                            + "ORDER BY starts_on"))
-                            .map(releases -> new PeriodCalendar(sprints, releases, today)));
-
-            calendar = c;
-            calendarDay = today;
-
-            c.onFailure(e -> calendar = null);
-        }
-
-        return c;
+    private Future<PeriodCalendar> loadCalendar(LocalDate today)
+    {
+        // name and state come from work migrations V296 and V289, the active sprint set in Pulse from V301 (it
+        // reads as Jira's state active); read through to_jsonb so a schema without the work module (a test that
+        // loads only other modules) still builds the calendar, with none of them
+        return sql.queryList("SELECT s.key, s.number, to_jsonb(s) ->> 'name' AS name, "
+                        + "CASE WHEN (to_jsonb(s) ->> 'is_manual_active')::boolean THEN 'active' ELSE to_jsonb(s) ->> 'state' END AS state, "
+                        + "coalesce((to_jsonb(s) ->> 'is_manual_active')::boolean, false) AS manual, "
+                        + "s.starts_on AS \"startsOn\", "
+                        + "s.work_ends_on AS \"workEndsOn\", s.ends_on AS \"endsOn\" FROM sprints s ORDER BY s.starts_on")
+                .compose(sprints -> sql.queryList("SELECT to_regclass('release_windows') IS NOT NULL AS windows")
+                        .compose(found -> sql.queryList(found.getJsonObject(0).getBoolean("windows")
+                                // the work module's view dates a release from its sprints and issues when Jira gives
+                                // none (work V397); archived releases and releases nothing dates are no period
+                                ? "SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", release_date AS "
+                                        + "\"releaseDate\", status FROM release_windows WHERE NOT archived AND starts_on IS NOT NULL "
+                                        + "AND ends_on IS NOT NULL ORDER BY starts_on"
+                                : "SELECT key, name, starts_on AS \"startsOn\", ends_on AS \"endsOn\", release_date AS "
+                                        + "\"releaseDate\", status FROM releases WHERE starts_on IS NOT NULL AND ends_on IS NOT NULL "
+                                        + "ORDER BY starts_on"))
+                        .map(releases -> new PeriodCalendar(sprints, releases, today)));
     }
 
     private Future<JsonObject> snapshot(String key)
     {
-        return snapshots.computeIfAbsent(key, k ->
-        {
-            Future<JsonObject> f = SnapshotStore.find(sql, SnapshotStore.PERIOD, k);
-
-            f.onFailure(e -> snapshots.remove(k));
-
-            return f;
-        });
+        return onCaller(cache.snapshot(key, k -> SnapshotStore.find(sql, SnapshotStore.PERIOD, k)));
     }
 
     /** The context handed to one formula body. */
-    private final class Context implements CalcContext
+    private final class FormulaContext implements CalcContext
     {
         private final JsonObject rules;
 
-        private final Set<String> topics;
+        private final CalcCache.Entry owner;
 
         private final String liveKey;
 
-        Context(JsonObject rules, Set<String> topics, String liveKey)
+        FormulaContext(JsonObject rules, CalcCache.Entry owner, String liveKey)
         {
             this.rules = rules;
-            this.topics = topics;
+            this.owner = owner;
             this.liveKey = liveKey;
         }
 
@@ -786,7 +788,7 @@ public final class CalcService
         @Override
         public Future<PeriodCalendar> calendar()
         {
-            topics.add(SPRINTS);
+            cache.depend(owner, SPRINTS);
 
             return CalcService.this.calendar();
         }
@@ -794,7 +796,7 @@ public final class CalcService
         @Override
         public Future<Object> get(String formula, JsonObject params)
         {
-            return raw(formula, params == null ? new JsonObject() : params, topics, liveKey);
+            return raw(formula, params == null ? new JsonObject() : params, owner, liveKey);
         }
 
         @Override

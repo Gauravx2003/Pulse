@@ -202,6 +202,8 @@ public final class VisitsRoutes
     {
         JsonObject body = BodySchema.body(rc);
 
+        System.out.println("Update body: " + body);
+
         visits.update(PolicyService.user(rc), Ids.path(rc, "id"), body, ExpectedVersion.of(rc, body))
                 .onSuccess(rc::json)
                 .onFailure(rc::fail);

@@ -1,0 +1,1949 @@
+{
+ "periods": [
+  "s:S43",
+  "s:S42",
+  "q:2026-Q3",
+  "q:2026-Q2",
+  "m:2026-09"
+ ],
+ "people": 8,
+ "smokeStatusByEndpoint": {
+  "work.overview": {
+   "200": 40
+  },
+  "effort.person": {
+   "200": 40
+  },
+  "attendance.person": {
+   "200": 40
+  },
+  "culture.person": {
+   "200": 16,
+   "400": 24
+  },
+  "bugs.person": {
+   "200": 40
+  },
+  "prs.person": {
+   "200": 40
+  },
+  "roadmap.person": {
+   "200": 40
+  },
+  "reviews.performance": {
+   "200": 40
+  },
+  "effort.team": {
+   "200": 5
+  },
+  "utilization.team": {
+   "200": 5
+  },
+  "bugs.team": {
+   "200": 5
+  },
+  "attendance.team": {
+   "200": 5
+  }
+ },
+ "smokeTopLevelCalcCalls": 3307,
+ "validCombos": 316,
+ "valid": [
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/work/people/0c4113a9-ae5e-4954-be09-7edd6726e330/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/work/people/554514a2-6ef5-4d01-91a8-3c04421ae855/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/work/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/work/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/work/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/work/people/e6382e53-c4f2-4a62-91b3-feec36f1da52/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/work/people/f7913455-3eda-46d9-8893-6c871141f7c9/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S43",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/work/people/f8089467-d29a-4764-87c5-07f83d5c2ff1/overview?period=s%3AS43"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/work/people/0c4113a9-ae5e-4954-be09-7edd6726e330/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/work/people/554514a2-6ef5-4d01-91a8-3c04421ae855/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/work/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/work/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/work/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/work/people/e6382e53-c4f2-4a62-91b3-feec36f1da52/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/work/people/f7913455-3eda-46d9-8893-6c871141f7c9/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "s:S42",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/work/people/f8089467-d29a-4764-87c5-07f83d5c2ff1/overview?period=s%3AS42"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/work/people/0c4113a9-ae5e-4954-be09-7edd6726e330/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/work/people/554514a2-6ef5-4d01-91a8-3c04421ae855/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/work/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/work/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/work/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/work/people/e6382e53-c4f2-4a62-91b3-feec36f1da52/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/work/people/f7913455-3eda-46d9-8893-6c871141f7c9/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/work/people/f8089467-d29a-4764-87c5-07f83d5c2ff1/overview?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/work/people/0c4113a9-ae5e-4954-be09-7edd6726e330/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/work/people/554514a2-6ef5-4d01-91a8-3c04421ae855/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/work/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/work/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/work/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/work/people/e6382e53-c4f2-4a62-91b3-feec36f1da52/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/work/people/f7913455-3eda-46d9-8893-6c871141f7c9/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/work/people/f8089467-d29a-4764-87c5-07f83d5c2ff1/overview?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/work/people/0c4113a9-ae5e-4954-be09-7edd6726e330/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/work/people/554514a2-6ef5-4d01-91a8-3c04421ae855/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/work/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/work/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/work/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/work/people/e6382e53-c4f2-4a62-91b3-feec36f1da52/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/work/people/f7913455-3eda-46d9-8893-6c871141f7c9/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "work.overview",
+   "period": "m:2026-09",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/work/people/f8089467-d29a-4764-87c5-07f83d5c2ff1/overview?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/effort/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/effort/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/effort/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/effort/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/effort/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/effort/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/effort/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S43",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/effort/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/effort/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/effort/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/effort/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/effort/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/effort/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/effort/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/effort/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "s:S42",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/effort/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/effort/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/effort/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/effort/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/effort/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/effort/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/effort/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/effort/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/effort/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/effort/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/effort/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/effort/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/effort/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/effort/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/effort/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/effort/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/effort/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/effort/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/effort/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/effort/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/effort/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/effort/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/effort/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/effort/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.person",
+   "period": "m:2026-09",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/effort/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/attendance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/attendance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/attendance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/attendance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/attendance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/attendance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/attendance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S43",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/attendance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/attendance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/attendance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/attendance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/attendance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/attendance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/attendance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/attendance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "s:S42",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/attendance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/attendance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/attendance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/attendance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/attendance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/attendance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/attendance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/attendance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/attendance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/attendance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/attendance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/attendance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/attendance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/attendance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/attendance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/attendance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/attendance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/attendance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/attendance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/attendance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/attendance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/attendance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/attendance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/attendance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.person",
+   "period": "m:2026-09",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/attendance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/culture/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/culture/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/culture/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/culture/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/culture/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/culture/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/culture/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/culture/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/culture/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/culture/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/culture/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/culture/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/culture/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/culture/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/culture/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "culture.person",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/culture/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/bugs/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/bugs/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/bugs/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/bugs/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/bugs/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/bugs/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/bugs/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S43",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/bugs/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/bugs/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/bugs/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/bugs/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/bugs/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/bugs/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/bugs/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/bugs/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "s:S42",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/bugs/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/bugs/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/bugs/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/bugs/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/bugs/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/bugs/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/bugs/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/bugs/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/bugs/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/bugs/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/bugs/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/bugs/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/bugs/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/bugs/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/bugs/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/bugs/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/bugs/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/bugs/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/bugs/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/bugs/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/bugs/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/bugs/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/bugs/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/bugs/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.person",
+   "period": "m:2026-09",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/bugs/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/pull_requests/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/pull_requests/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/pull_requests/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/pull_requests/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/pull_requests/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/pull_requests/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/pull_requests/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S43",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/pull_requests/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS43"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/pull_requests/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/pull_requests/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/pull_requests/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/pull_requests/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/pull_requests/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/pull_requests/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/pull_requests/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "s:S42",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/pull_requests/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS42"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/pull_requests/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/pull_requests/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/pull_requests/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/pull_requests/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/pull_requests/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/pull_requests/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/pull_requests/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/pull_requests/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/pull_requests/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/pull_requests/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/pull_requests/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/pull_requests/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/pull_requests/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/pull_requests/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/pull_requests/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/pull_requests/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/pull_requests/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/pull_requests/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/pull_requests/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/pull_requests/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/pull_requests/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/pull_requests/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/pull_requests/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "prs.person",
+   "period": "m:2026-09",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/pull_requests/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/roadmap/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/roadmap/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/roadmap/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/roadmap/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/roadmap/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/roadmap/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/roadmap/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S43",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/roadmap/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS43"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/roadmap/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/roadmap/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/roadmap/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/roadmap/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/roadmap/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/roadmap/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/roadmap/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "s:S42",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/roadmap/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS42"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/roadmap/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/roadmap/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/roadmap/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/roadmap/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/roadmap/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/roadmap/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/roadmap/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/roadmap/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/roadmap/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/roadmap/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/roadmap/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/roadmap/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/roadmap/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/roadmap/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/roadmap/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/roadmap/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/roadmap/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/roadmap/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/roadmap/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/roadmap/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/roadmap/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/roadmap/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/roadmap/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "roadmap.person",
+   "period": "m:2026-09",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/roadmap/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/reviews/performance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/reviews/performance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/reviews/performance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/reviews/performance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/reviews/performance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/reviews/performance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/reviews/performance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S43",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/reviews/performance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS43"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/reviews/performance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/reviews/performance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/reviews/performance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/reviews/performance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/reviews/performance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/reviews/performance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/reviews/performance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "s:S42",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/reviews/performance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=s%3AS42"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/reviews/performance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/reviews/performance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/reviews/performance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/reviews/performance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/reviews/performance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/reviews/performance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/reviews/performance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q3",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/reviews/performance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/reviews/performance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/reviews/performance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/reviews/performance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/reviews/performance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/reviews/performance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/reviews/performance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/reviews/performance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "q:2026-Q2",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/reviews/performance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "0c4113a9-ae5e-4954-be09-7edd6726e330",
+   "path": "/api/v1/reviews/performance/people/0c4113a9-ae5e-4954-be09-7edd6726e330?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "554514a2-6ef5-4d01-91a8-3c04421ae855",
+   "path": "/api/v1/reviews/performance/people/554514a2-6ef5-4d01-91a8-3c04421ae855?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "5e5647d7-b9a4-432f-bc48-3bc1f634edf7",
+   "path": "/api/v1/reviews/performance/people/5e5647d7-b9a4-432f-bc48-3bc1f634edf7?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "9e8d1419-2ca4-4b8f-92ce-c678771cc351",
+   "path": "/api/v1/reviews/performance/people/9e8d1419-2ca4-4b8f-92ce-c678771cc351?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "dcef30c3-fff3-437d-bdd4-3cbf96b2be3e",
+   "path": "/api/v1/reviews/performance/people/dcef30c3-fff3-437d-bdd4-3cbf96b2be3e?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "e6382e53-c4f2-4a62-91b3-feec36f1da52",
+   "path": "/api/v1/reviews/performance/people/e6382e53-c4f2-4a62-91b3-feec36f1da52?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "f7913455-3eda-46d9-8893-6c871141f7c9",
+   "path": "/api/v1/reviews/performance/people/f7913455-3eda-46d9-8893-6c871141f7c9?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "reviews.performance",
+   "period": "m:2026-09",
+   "person": "f8089467-d29a-4764-87c5-07f83d5c2ff1",
+   "path": "/api/v1/reviews/performance/people/f8089467-d29a-4764-87c5-07f83d5c2ff1?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "effort.team",
+   "period": "s:S43",
+   "person": null,
+   "path": "/api/v1/effort/team?period=s%3AS43"
+  },
+  {
+   "endpoint": "effort.team",
+   "period": "s:S42",
+   "person": null,
+   "path": "/api/v1/effort/team?period=s%3AS42"
+  },
+  {
+   "endpoint": "effort.team",
+   "period": "q:2026-Q3",
+   "person": null,
+   "path": "/api/v1/effort/team?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "effort.team",
+   "period": "q:2026-Q2",
+   "person": null,
+   "path": "/api/v1/effort/team?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "effort.team",
+   "period": "m:2026-09",
+   "person": null,
+   "path": "/api/v1/effort/team?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "utilization.team",
+   "period": "s:S43",
+   "person": null,
+   "path": "/api/v1/utilization/team?period=s%3AS43"
+  },
+  {
+   "endpoint": "utilization.team",
+   "period": "s:S42",
+   "person": null,
+   "path": "/api/v1/utilization/team?period=s%3AS42"
+  },
+  {
+   "endpoint": "utilization.team",
+   "period": "q:2026-Q3",
+   "person": null,
+   "path": "/api/v1/utilization/team?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "utilization.team",
+   "period": "q:2026-Q2",
+   "person": null,
+   "path": "/api/v1/utilization/team?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "utilization.team",
+   "period": "m:2026-09",
+   "person": null,
+   "path": "/api/v1/utilization/team?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "bugs.team",
+   "period": "s:S43",
+   "person": null,
+   "path": "/api/v1/bugs/team?period=s%3AS43"
+  },
+  {
+   "endpoint": "bugs.team",
+   "period": "s:S42",
+   "person": null,
+   "path": "/api/v1/bugs/team?period=s%3AS42"
+  },
+  {
+   "endpoint": "bugs.team",
+   "period": "q:2026-Q3",
+   "person": null,
+   "path": "/api/v1/bugs/team?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "bugs.team",
+   "period": "q:2026-Q2",
+   "person": null,
+   "path": "/api/v1/bugs/team?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "bugs.team",
+   "period": "m:2026-09",
+   "person": null,
+   "path": "/api/v1/bugs/team?period=m%3A2026-09"
+  },
+  {
+   "endpoint": "attendance.team",
+   "period": "s:S43",
+   "person": null,
+   "path": "/api/v1/attendance/team?period=s%3AS43"
+  },
+  {
+   "endpoint": "attendance.team",
+   "period": "s:S42",
+   "person": null,
+   "path": "/api/v1/attendance/team?period=s%3AS42"
+  },
+  {
+   "endpoint": "attendance.team",
+   "period": "q:2026-Q3",
+   "person": null,
+   "path": "/api/v1/attendance/team?period=q%3A2026-Q3"
+  },
+  {
+   "endpoint": "attendance.team",
+   "period": "q:2026-Q2",
+   "person": null,
+   "path": "/api/v1/attendance/team?period=q%3A2026-Q2"
+  },
+  {
+   "endpoint": "attendance.team",
+   "period": "m:2026-09",
+   "person": null,
+   "path": "/api/v1/attendance/team?period=m%3A2026-09"
+  }
+ ]
+}

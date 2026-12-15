@@ -70,6 +70,8 @@ const more = computed(() => Math.max((val(props.card.stalled?.total) ?? 0) - sta
     :title="`Phase bottlenecks · ${card.period?.short ?? ''}`"
     subtitle="Working days per phase of the issues done · issues waiting on review or QA now"
   >
+    <!-- optional, for the PODs prototype's Demo badge; People passes none, so its card is unchanged -->
+    <template v-if="$slots.actions" #actions><slot name="actions" /></template>
     <h3 class="pl-eyebrow">Average time per phase</h3>
     <p v-if="!n" class="pl-caption">No status history in this period</p>
     <template v-else>

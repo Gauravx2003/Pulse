@@ -1,5 +1,6 @@
 package com.pulse;
 
+import com.pulse.calc.core.CalcCache;
 import com.pulse.platform.config.RuntimeProfile;
 import com.pulse.platform.db.DatabaseBootstrap;
 import com.pulse.platform.db.Db;
@@ -19,6 +20,10 @@ import org.slf4j.LoggerFactory;
  * files once, then deploys the HTTP verticle and the single scheduler verticle (task 5.5). Migrations
  * run here, not in a verticle, so they run exactly once per process, as the owner account; the HTTP
  * verticle then uses the shared app-role pool ({@link Db#pool}).
+ *
+ * <p>It also owns the application's one {@link CalcCache}: every verticle's CalcService calculates through
+ * it. Main registers its invalidation consumers once, so a verticle that stops or is redeployed does not take
+ * them with it, and closes them when start-up fails; closing the Vert.x instance unregisters them too.
  */
 public class Main
 {
@@ -58,13 +63,24 @@ public class Main
 
         PgPool migrationPool = Db.migrationPool(vertx, config);
         ClassLoader loader = Main.class.getClassLoader();
+        CalcCache calcCache = new CalcCache();
         return vertx.executeBlocking(() -> ModuleRegistry.discover(loader))
                 .compose(registry -> DatabaseBootstrap.run(vertx, migrationPool, registry, loader, profile))
                 .eventually(v -> migrationPool.close())
-                .compose(migrated -> vertx.deployVerticle(new HttpServerVerticle(),
-                        new DeploymentOptions().setConfig(config)))
+                // a supplier, so every HTTP instance gets the shared cache (one instance today)
+                .compose(migrated ->
+                {
+                    // registered here, outside any verticle, so no undeployment unregisters them
+                    calcCache.listen(vertx);
+
+                    return vertx.deployVerticle(() -> new HttpServerVerticle(calcCache),
+                            new DeploymentOptions().setConfig(config));
+                })
                 // exactly one scheduler instance (design decision 1): more would fire every job more than once
-                .compose(httpId -> vertx.deployVerticle(new SchedulerVerticle(),
-                        new DeploymentOptions().setConfig(config).setInstances(1)).map(httpId));
+                .compose(httpId -> vertx.deployVerticle(new SchedulerVerticle(calcCache),
+                                new DeploymentOptions().setConfig(config).setInstances(1)).map(httpId)
+                        // no HTTP server left running on a cache whose consumers are about to close
+                        .recover(err -> vertx.undeploy(httpId).transform(v -> Future.<String>failedFuture(err))))
+                .onFailure(err -> calcCache.close());
     }
 }

@@ -29,6 +29,14 @@ export const RISK_SIGNALS = {
   refactor: { label: 'Refactor / perf PR', parameter: 'Core refactoring / perf PRs' },
 };
 
+/**
+ * The label of an item's link (its `url`): "Open PR" when the ref is a pull request ("PR !8524", a refactor / perf
+ * Risk Appetite candidate), otherwise "Open in Jira".
+ */
+export function linkLabel(item) {
+  return /^PR\s/.test(item?.ref ?? '') ? 'Open PR' : 'Open in Jira';
+}
+
 /** An item's kind label, with the signal for a Risk Appetite candidate: "Early risk / POC · Raised early". */
 export function kindLabel(item) {
   const base = kind(item?.kind).label;

@@ -1,0 +1,4147 @@
+{
+  "recording": {
+    "events": [{
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:20:49.357242090+05:30", 
+        "duration": "PT0.006685815S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 0, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.006685815S", 
+        "longestPause": "PT0.006685815S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:20:52.588185749+05:30", 
+        "duration": "PT0.008022819S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 1, 
+        "name": "G1New", 
+        "cause": "Metadata GC Threshold", 
+        "sumOfPauses": "PT0.008022819S", 
+        "longestPause": "PT0.008022819S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:20:52.596286691+05:30", 
+        "duration": "PT0.028322245S", 
+        "eventThread": {
+          "osName": "G1 Main Marker", 
+          "osThreadId": 70921, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 2, 
+        "name": "G1Old", 
+        "cause": "Metadata GC Threshold", 
+        "sumOfPauses": "PT0.00486756S", 
+        "longestPause": "PT0.004174887S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:16.409583565+05:30", 
+        "duration": "PT0.041579705S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 3, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.041579705S", 
+        "longestPause": "PT0.041579705S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:16.744097611+05:30", 
+        "duration": "PT0.020192958S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 4, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.020192958S", 
+        "longestPause": "PT0.020192958S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:17.085452075+05:30", 
+        "duration": "PT0.0165477S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 5, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.0165477S", 
+        "longestPause": "PT0.0165477S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:17.400139475+05:30", 
+        "duration": "PT0.017042749S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 6, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.017042749S", 
+        "longestPause": "PT0.017042749S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:17.737959491+05:30", 
+        "duration": "PT0.017765043S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 7, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.017765043S", 
+        "longestPause": "PT0.017765043S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:29.394509578+05:30", 
+        "duration": "PT0.016839877S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 8, 
+        "name": "G1Full", 
+        "cause": "Heap Inspection Initiated GC", 
+        "sumOfPauses": "PT0.016839877S", 
+        "longestPause": "PT0.016839877S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:31.971899005+05:30", 
+        "duration": "PT0.009847932S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 9, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.009847932S", 
+        "longestPause": "PT0.009847932S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:56.846261103+05:30", 
+        "duration": "PT0.035196455S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 10, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.035196455S", 
+        "longestPause": "PT0.035196455S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:57.191600215+05:30", 
+        "duration": "PT0.028404757S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 11, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028404757S", 
+        "longestPause": "PT0.028404757S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:57.521962491+05:30", 
+        "duration": "PT0.021971078S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 12, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021971078S", 
+        "longestPause": "PT0.021971078S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:57.870949271+05:30", 
+        "duration": "PT0.022721765S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 13, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022721765S", 
+        "longestPause": "PT0.022721765S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:58.307750645+05:30", 
+        "duration": "PT0.02175744S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 14, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02175744S", 
+        "longestPause": "PT0.02175744S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:11.500921739+05:30", 
+        "duration": "PT0.004439795S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 15, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.004439795S", 
+        "longestPause": "PT0.004439795S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:24.107026593+05:30", 
+        "duration": "PT0.029725311S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 16, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.029725311S", 
+        "longestPause": "PT0.029725311S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:24.476292745+05:30", 
+        "duration": "PT0.027710556S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 17, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027710556S", 
+        "longestPause": "PT0.027710556S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:24.859889499+05:30", 
+        "duration": "PT0.02459992S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 18, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02459992S", 
+        "longestPause": "PT0.02459992S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:25.214284890+05:30", 
+        "duration": "PT0.032825725S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 19, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032825725S", 
+        "longestPause": "PT0.032825725S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:25.574570294+05:30", 
+        "duration": "PT0.026173563S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 20, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026173563S", 
+        "longestPause": "PT0.026173563S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:25.864009681+05:30", 
+        "duration": "PT0.024116383S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 21, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024116383S", 
+        "longestPause": "PT0.024116383S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:26.161167221+05:30", 
+        "duration": "PT0.030770194S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 22, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030770194S", 
+        "longestPause": "PT0.030770194S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:26.471298220+05:30", 
+        "duration": "PT0.026300687S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 23, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026300687S", 
+        "longestPause": "PT0.026300687S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:26.777717978+05:30", 
+        "duration": "PT0.029942091S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 24, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.029942091S", 
+        "longestPause": "PT0.029942091S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:27.114095489+05:30", 
+        "duration": "PT0.024522763S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 25, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024522763S", 
+        "longestPause": "PT0.024522763S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:27.421665136+05:30", 
+        "duration": "PT0.026994973S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 26, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026994973S", 
+        "longestPause": "PT0.026994973S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:27.769693060+05:30", 
+        "duration": "PT0.028302911S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 27, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028302911S", 
+        "longestPause": "PT0.028302911S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:28.093523471+05:30", 
+        "duration": "PT0.03230266S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 28, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.03230266S", 
+        "longestPause": "PT0.03230266S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:28.508218434+05:30", 
+        "duration": "PT0.02609214S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 29, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02609214S", 
+        "longestPause": "PT0.02609214S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:28.799104927+05:30", 
+        "duration": "PT0.028262512S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 30, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028262512S", 
+        "longestPause": "PT0.028262512S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:29.133101655+05:30", 
+        "duration": "PT0.028624214S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 31, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028624214S", 
+        "longestPause": "PT0.028624214S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:29.467365382+05:30", 
+        "duration": "PT0.026244561S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 32, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026244561S", 
+        "longestPause": "PT0.026244561S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:29.747448337+05:30", 
+        "duration": "PT0.025009936S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 33, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025009936S", 
+        "longestPause": "PT0.025009936S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:30.134061023+05:30", 
+        "duration": "PT0.025340482S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 34, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025340482S", 
+        "longestPause": "PT0.025340482S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:30.610505001+05:30", 
+        "duration": "PT0.024087623S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 35, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024087623S", 
+        "longestPause": "PT0.024087623S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.002518599+05:30", 
+        "duration": "PT0.025704518S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 36, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025704518S", 
+        "longestPause": "PT0.025704518S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.313314953+05:30", 
+        "duration": "PT0.025987705S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 37, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025987705S", 
+        "longestPause": "PT0.025987705S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.597591055+05:30", 
+        "duration": "PT0.030055738S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 38, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030055738S", 
+        "longestPause": "PT0.030055738S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.925777468+05:30", 
+        "duration": "PT0.028618913S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 39, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028618913S", 
+        "longestPause": "PT0.028618913S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:32.235563183+05:30", 
+        "duration": "PT0.025099832S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 40, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025099832S", 
+        "longestPause": "PT0.025099832S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:32.545892024+05:30", 
+        "duration": "PT0.023519826S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 41, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.023519826S", 
+        "longestPause": "PT0.023519826S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:32.856856525+05:30", 
+        "duration": "PT0.032489886S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 42, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032489886S", 
+        "longestPause": "PT0.032489886S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:33.204910461+05:30", 
+        "duration": "PT0.025580157S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 43, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025580157S", 
+        "longestPause": "PT0.025580157S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:33.532376356+05:30", 
+        "duration": "PT0.024223266S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 44, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024223266S", 
+        "longestPause": "PT0.024223266S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:33.843558183+05:30", 
+        "duration": "PT0.027159508S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 45, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027159508S", 
+        "longestPause": "PT0.027159508S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:48.545434635+05:30", 
+        "duration": "PT0.015433742S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 46, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.015433742S", 
+        "longestPause": "PT0.015433742S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:50.550883472+05:30", 
+        "duration": "PT0.010879815S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 47, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.010879815S", 
+        "longestPause": "PT0.010879815S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:03.431126826+05:30", 
+        "duration": "PT0.040395263S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 48, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.040395263S", 
+        "longestPause": "PT0.040395263S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:03.766682638+05:30", 
+        "duration": "PT0.036243538S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 49, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.036243538S", 
+        "longestPause": "PT0.036243538S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:04.122309615+05:30", 
+        "duration": "PT0.031176122S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 50, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031176122S", 
+        "longestPause": "PT0.031176122S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:04.464428356+05:30", 
+        "duration": "PT0.031227365S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 51, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031227365S", 
+        "longestPause": "PT0.031227365S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:04.794982608+05:30", 
+        "duration": "PT0.031430286S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 52, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031430286S", 
+        "longestPause": "PT0.031430286S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:05.090745865+05:30", 
+        "duration": "PT0.035922801S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 53, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.035922801S", 
+        "longestPause": "PT0.035922801S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:05.496846387+05:30", 
+        "duration": "PT0.035718196S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 54, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.035718196S", 
+        "longestPause": "PT0.035718196S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:05.803761856+05:30", 
+        "duration": "PT0.033245525S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 55, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033245525S", 
+        "longestPause": "PT0.033245525S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:06.111125095+05:30", 
+        "duration": "PT0.033207259S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 56, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033207259S", 
+        "longestPause": "PT0.033207259S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:06.396644768+05:30", 
+        "duration": "PT0.033182992S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 57, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033182992S", 
+        "longestPause": "PT0.033182992S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:06.763032601+05:30", 
+        "duration": "PT0.031136993S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 58, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031136993S", 
+        "longestPause": "PT0.031136993S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:07.109303888+05:30", 
+        "duration": "PT0.032904157S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 59, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032904157S", 
+        "longestPause": "PT0.032904157S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:07.419605900+05:30", 
+        "duration": "PT0.031500423S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 60, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031500423S", 
+        "longestPause": "PT0.031500423S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:07.719829155+05:30", 
+        "duration": "PT0.033549339S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 61, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033549339S", 
+        "longestPause": "PT0.033549339S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:08.002862816+05:30", 
+        "duration": "PT0.031951836S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 62, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031951836S", 
+        "longestPause": "PT0.031951836S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:08.367628912+05:30", 
+        "duration": "PT0.026909651S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 63, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026909651S", 
+        "longestPause": "PT0.026909651S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:08.695988946+05:30", 
+        "duration": "PT0.025859671S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 64, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025859671S", 
+        "longestPause": "PT0.025859671S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.012292226+05:30", 
+        "duration": "PT0.026032119S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 65, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026032119S", 
+        "longestPause": "PT0.026032119S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.316538325+05:30", 
+        "duration": "PT0.025171251S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 66, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025171251S", 
+        "longestPause": "PT0.025171251S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.619660749+05:30", 
+        "duration": "PT0.032017305S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 67, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032017305S", 
+        "longestPause": "PT0.032017305S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.948260228+05:30", 
+        "duration": "PT0.021654546S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 68, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021654546S", 
+        "longestPause": "PT0.021654546S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:10.258682318+05:30", 
+        "duration": "PT0.023442381S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 69, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.023442381S", 
+        "longestPause": "PT0.023442381S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:10.559995339+05:30", 
+        "duration": "PT0.021932215S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 70, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021932215S", 
+        "longestPause": "PT0.021932215S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:10.872930919+05:30", 
+        "duration": "PT0.025430815S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 71, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025430815S", 
+        "longestPause": "PT0.025430815S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:11.165855940+05:30", 
+        "duration": "PT0.021750632S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 72, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021750632S", 
+        "longestPause": "PT0.021750632S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:11.512762643+05:30", 
+        "duration": "PT0.022711581S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 73, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022711581S", 
+        "longestPause": "PT0.022711581S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:11.830584581+05:30", 
+        "duration": "PT0.024148948S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 74, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024148948S", 
+        "longestPause": "PT0.024148948S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:12.141297586+05:30", 
+        "duration": "PT0.025000579S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 75, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025000579S", 
+        "longestPause": "PT0.025000579S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:12.467230194+05:30", 
+        "duration": "PT0.024679897S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 76, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024679897S", 
+        "longestPause": "PT0.024679897S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:12.789412180+05:30", 
+        "duration": "PT0.021956258S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 77, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021956258S", 
+        "longestPause": "PT0.021956258S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:24.452729131+05:30", 
+        "duration": "PT0.021123428S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 78, 
+        "name": "G1Full", 
+        "cause": "Heap Inspection Initiated GC", 
+        "sumOfPauses": "PT0.021123428S", 
+        "longestPause": "PT0.021123428S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:00.446932856+05:30", 
+        "duration": "PT0.084519123S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 79, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.084519123S", 
+        "longestPause": "PT0.084519123S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:00.951226648+05:30", 
+        "duration": "PT0.056274436S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 80, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.056274436S", 
+        "longestPause": "PT0.056274436S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:01.361814677+05:30", 
+        "duration": "PT0.029393285S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 81, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.029393285S", 
+        "longestPause": "PT0.029393285S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:01.708150668+05:30", 
+        "duration": "PT0.028323904S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 82, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028323904S", 
+        "longestPause": "PT0.028323904S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.069887958+05:30", 
+        "duration": "PT0.02777755S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 83, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02777755S", 
+        "longestPause": "PT0.02777755S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.354058792+05:30", 
+        "duration": "PT0.030195854S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 84, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030195854S", 
+        "longestPause": "PT0.030195854S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.687597208+05:30", 
+        "duration": "PT0.027171267S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 85, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027171267S", 
+        "longestPause": "PT0.027171267S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.969219504+05:30", 
+        "duration": "PT0.027208119S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 86, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027208119S", 
+        "longestPause": "PT0.027208119S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:03.269790045+05:30", 
+        "duration": "PT0.030840074S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 87, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030840074S", 
+        "longestPause": "PT0.030840074S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:03.586112399+05:30", 
+        "duration": "PT0.02993643S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 88, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02993643S", 
+        "longestPause": "PT0.02993643S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:03.925490343+05:30", 
+        "duration": "PT0.027817823S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 89, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027817823S", 
+        "longestPause": "PT0.027817823S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:04.233279621+05:30", 
+        "duration": "PT0.028432421S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 90, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028432421S", 
+        "longestPause": "PT0.028432421S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:04.561312093+05:30", 
+        "duration": "PT0.030305623S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 91, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030305623S", 
+        "longestPause": "PT0.030305623S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:04.881414084+05:30", 
+        "duration": "PT0.028308955S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 92, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028308955S", 
+        "longestPause": "PT0.028308955S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:05.209335308+05:30", 
+        "duration": "PT0.030639675S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 93, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030639675S", 
+        "longestPause": "PT0.030639675S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:05.492185767+05:30", 
+        "duration": "PT0.028299758S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 94, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028299758S", 
+        "longestPause": "PT0.028299758S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:05.770960481+05:30", 
+        "duration": "PT0.024638529S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 95, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024638529S", 
+        "longestPause": "PT0.024638529S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:06.070488254+05:30", 
+        "duration": "PT0.026508594S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 96, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026508594S", 
+        "longestPause": "PT0.026508594S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:06.393250156+05:30", 
+        "duration": "PT0.024849316S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 97, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024849316S", 
+        "longestPause": "PT0.024849316S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:06.719205943+05:30", 
+        "duration": "PT0.024204774S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 98, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024204774S", 
+        "longestPause": "PT0.024204774S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.061736591+05:30", 
+        "duration": "PT0.022945914S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 99, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022945914S", 
+        "longestPause": "PT0.022945914S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.386464126+05:30", 
+        "duration": "PT0.02257042S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 100, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02257042S", 
+        "longestPause": "PT0.02257042S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.673154315+05:30", 
+        "duration": "PT0.021275626S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 101, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021275626S", 
+        "longestPause": "PT0.021275626S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.964398012+05:30", 
+        "duration": "PT0.021376785S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 102, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021376785S", 
+        "longestPause": "PT0.021376785S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:08.254252634+05:30", 
+        "duration": "PT0.022061696S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 103, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022061696S", 
+        "longestPause": "PT0.022061696S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:08.581591515+05:30", 
+        "duration": "PT0.021125526S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 104, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021125526S", 
+        "longestPause": "PT0.021125526S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:08.875142141+05:30", 
+        "duration": "PT0.021946887S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 105, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021946887S", 
+        "longestPause": "PT0.021946887S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:09.204356745+05:30", 
+        "duration": "PT0.023133928S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 106, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.023133928S", 
+        "longestPause": "PT0.023133928S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:09.501073213+05:30", 
+        "duration": "PT0.026129158S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 107, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026129158S", 
+        "longestPause": "PT0.026129158S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:09.783250308+05:30", 
+        "duration": "PT0.02302515S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 108, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02302515S", 
+        "longestPause": "PT0.02302515S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:20:49.357242090+05:30", 
+        "duration": "PT0.006685815S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 0, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.006685815S", 
+        "longestPause": "PT0.006685815S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:20:52.588185749+05:30", 
+        "duration": "PT0.008022819S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 1, 
+        "name": "G1New", 
+        "cause": "Metadata GC Threshold", 
+        "sumOfPauses": "PT0.008022819S", 
+        "longestPause": "PT0.008022819S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:20:52.596286691+05:30", 
+        "duration": "PT0.028322245S", 
+        "eventThread": {
+          "osName": "G1 Main Marker", 
+          "osThreadId": 70921, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 2, 
+        "name": "G1Old", 
+        "cause": "Metadata GC Threshold", 
+        "sumOfPauses": "PT0.00486756S", 
+        "longestPause": "PT0.004174887S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:16.409583565+05:30", 
+        "duration": "PT0.041579705S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 3, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.041579705S", 
+        "longestPause": "PT0.041579705S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:16.744097611+05:30", 
+        "duration": "PT0.020192958S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 4, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.020192958S", 
+        "longestPause": "PT0.020192958S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:17.085452075+05:30", 
+        "duration": "PT0.0165477S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 5, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.0165477S", 
+        "longestPause": "PT0.0165477S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:17.400139475+05:30", 
+        "duration": "PT0.017042749S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 6, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.017042749S", 
+        "longestPause": "PT0.017042749S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:17.737959491+05:30", 
+        "duration": "PT0.017765043S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 7, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.017765043S", 
+        "longestPause": "PT0.017765043S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:29.394509578+05:30", 
+        "duration": "PT0.016839877S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 8, 
+        "name": "G1Full", 
+        "cause": "Heap Inspection Initiated GC", 
+        "sumOfPauses": "PT0.016839877S", 
+        "longestPause": "PT0.016839877S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:31.971899005+05:30", 
+        "duration": "PT0.009847932S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 9, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.009847932S", 
+        "longestPause": "PT0.009847932S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:56.846261103+05:30", 
+        "duration": "PT0.035196455S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 10, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.035196455S", 
+        "longestPause": "PT0.035196455S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:57.191600215+05:30", 
+        "duration": "PT0.028404757S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 11, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028404757S", 
+        "longestPause": "PT0.028404757S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:57.521962491+05:30", 
+        "duration": "PT0.021971078S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 12, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021971078S", 
+        "longestPause": "PT0.021971078S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:57.870949271+05:30", 
+        "duration": "PT0.022721765S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 13, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022721765S", 
+        "longestPause": "PT0.022721765S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:21:58.307750645+05:30", 
+        "duration": "PT0.02175744S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 14, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02175744S", 
+        "longestPause": "PT0.02175744S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:11.500921739+05:30", 
+        "duration": "PT0.004439795S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 15, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.004439795S", 
+        "longestPause": "PT0.004439795S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:24.107026593+05:30", 
+        "duration": "PT0.029725311S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 16, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.029725311S", 
+        "longestPause": "PT0.029725311S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:24.476292745+05:30", 
+        "duration": "PT0.027710556S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 17, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027710556S", 
+        "longestPause": "PT0.027710556S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:24.859889499+05:30", 
+        "duration": "PT0.02459992S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 18, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02459992S", 
+        "longestPause": "PT0.02459992S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:25.214284890+05:30", 
+        "duration": "PT0.032825725S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 19, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032825725S", 
+        "longestPause": "PT0.032825725S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:25.574570294+05:30", 
+        "duration": "PT0.026173563S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 20, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026173563S", 
+        "longestPause": "PT0.026173563S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:25.864009681+05:30", 
+        "duration": "PT0.024116383S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 21, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024116383S", 
+        "longestPause": "PT0.024116383S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:26.161167221+05:30", 
+        "duration": "PT0.030770194S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 22, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030770194S", 
+        "longestPause": "PT0.030770194S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:26.471298220+05:30", 
+        "duration": "PT0.026300687S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 23, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026300687S", 
+        "longestPause": "PT0.026300687S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:26.777717978+05:30", 
+        "duration": "PT0.029942091S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 24, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.029942091S", 
+        "longestPause": "PT0.029942091S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:27.114095489+05:30", 
+        "duration": "PT0.024522763S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 25, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024522763S", 
+        "longestPause": "PT0.024522763S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:27.421665136+05:30", 
+        "duration": "PT0.026994973S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 26, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026994973S", 
+        "longestPause": "PT0.026994973S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:27.769693060+05:30", 
+        "duration": "PT0.028302911S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 27, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028302911S", 
+        "longestPause": "PT0.028302911S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:28.093523471+05:30", 
+        "duration": "PT0.03230266S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 28, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.03230266S", 
+        "longestPause": "PT0.03230266S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:28.508218434+05:30", 
+        "duration": "PT0.02609214S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 29, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02609214S", 
+        "longestPause": "PT0.02609214S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:28.799104927+05:30", 
+        "duration": "PT0.028262512S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 30, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028262512S", 
+        "longestPause": "PT0.028262512S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:29.133101655+05:30", 
+        "duration": "PT0.028624214S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 31, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028624214S", 
+        "longestPause": "PT0.028624214S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:29.467365382+05:30", 
+        "duration": "PT0.026244561S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 32, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026244561S", 
+        "longestPause": "PT0.026244561S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:29.747448337+05:30", 
+        "duration": "PT0.025009936S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 33, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025009936S", 
+        "longestPause": "PT0.025009936S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:30.134061023+05:30", 
+        "duration": "PT0.025340482S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 34, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025340482S", 
+        "longestPause": "PT0.025340482S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:30.610505001+05:30", 
+        "duration": "PT0.024087623S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 35, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024087623S", 
+        "longestPause": "PT0.024087623S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.002518599+05:30", 
+        "duration": "PT0.025704518S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 36, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025704518S", 
+        "longestPause": "PT0.025704518S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.313314953+05:30", 
+        "duration": "PT0.025987705S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 37, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025987705S", 
+        "longestPause": "PT0.025987705S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.597591055+05:30", 
+        "duration": "PT0.030055738S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 38, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030055738S", 
+        "longestPause": "PT0.030055738S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:31.925777468+05:30", 
+        "duration": "PT0.028618913S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 39, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028618913S", 
+        "longestPause": "PT0.028618913S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:32.235563183+05:30", 
+        "duration": "PT0.025099832S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 40, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025099832S", 
+        "longestPause": "PT0.025099832S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:32.545892024+05:30", 
+        "duration": "PT0.023519826S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 41, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.023519826S", 
+        "longestPause": "PT0.023519826S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:32.856856525+05:30", 
+        "duration": "PT0.032489886S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 42, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032489886S", 
+        "longestPause": "PT0.032489886S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:33.204910461+05:30", 
+        "duration": "PT0.025580157S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 43, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025580157S", 
+        "longestPause": "PT0.025580157S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:33.532376356+05:30", 
+        "duration": "PT0.024223266S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 44, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024223266S", 
+        "longestPause": "PT0.024223266S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:33.843558183+05:30", 
+        "duration": "PT0.027159508S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 45, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027159508S", 
+        "longestPause": "PT0.027159508S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:48.545434635+05:30", 
+        "duration": "PT0.015433742S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 46, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.015433742S", 
+        "longestPause": "PT0.015433742S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:22:50.550883472+05:30", 
+        "duration": "PT0.010879815S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 47, 
+        "name": "G1New", 
+        "cause": "G1 Evacuation Pause", 
+        "sumOfPauses": "PT0.010879815S", 
+        "longestPause": "PT0.010879815S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:03.431126826+05:30", 
+        "duration": "PT0.040395263S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 48, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.040395263S", 
+        "longestPause": "PT0.040395263S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:03.766682638+05:30", 
+        "duration": "PT0.036243538S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 49, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.036243538S", 
+        "longestPause": "PT0.036243538S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:04.122309615+05:30", 
+        "duration": "PT0.031176122S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 50, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031176122S", 
+        "longestPause": "PT0.031176122S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:04.464428356+05:30", 
+        "duration": "PT0.031227365S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 51, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031227365S", 
+        "longestPause": "PT0.031227365S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:04.794982608+05:30", 
+        "duration": "PT0.031430286S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 52, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031430286S", 
+        "longestPause": "PT0.031430286S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:05.090745865+05:30", 
+        "duration": "PT0.035922801S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 53, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.035922801S", 
+        "longestPause": "PT0.035922801S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:05.496846387+05:30", 
+        "duration": "PT0.035718196S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 54, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.035718196S", 
+        "longestPause": "PT0.035718196S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:05.803761856+05:30", 
+        "duration": "PT0.033245525S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 55, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033245525S", 
+        "longestPause": "PT0.033245525S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:06.111125095+05:30", 
+        "duration": "PT0.033207259S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 56, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033207259S", 
+        "longestPause": "PT0.033207259S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:06.396644768+05:30", 
+        "duration": "PT0.033182992S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 57, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033182992S", 
+        "longestPause": "PT0.033182992S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:06.763032601+05:30", 
+        "duration": "PT0.031136993S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 58, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031136993S", 
+        "longestPause": "PT0.031136993S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:07.109303888+05:30", 
+        "duration": "PT0.032904157S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 59, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032904157S", 
+        "longestPause": "PT0.032904157S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:07.419605900+05:30", 
+        "duration": "PT0.031500423S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 60, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031500423S", 
+        "longestPause": "PT0.031500423S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:07.719829155+05:30", 
+        "duration": "PT0.033549339S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 61, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.033549339S", 
+        "longestPause": "PT0.033549339S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:08.002862816+05:30", 
+        "duration": "PT0.031951836S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 62, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.031951836S", 
+        "longestPause": "PT0.031951836S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:08.367628912+05:30", 
+        "duration": "PT0.026909651S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 63, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026909651S", 
+        "longestPause": "PT0.026909651S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:08.695988946+05:30", 
+        "duration": "PT0.025859671S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 64, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025859671S", 
+        "longestPause": "PT0.025859671S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.012292226+05:30", 
+        "duration": "PT0.026032119S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 65, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026032119S", 
+        "longestPause": "PT0.026032119S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.316538325+05:30", 
+        "duration": "PT0.025171251S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 66, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025171251S", 
+        "longestPause": "PT0.025171251S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.619660749+05:30", 
+        "duration": "PT0.032017305S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 67, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.032017305S", 
+        "longestPause": "PT0.032017305S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:09.948260228+05:30", 
+        "duration": "PT0.021654546S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 68, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021654546S", 
+        "longestPause": "PT0.021654546S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:10.258682318+05:30", 
+        "duration": "PT0.023442381S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 69, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.023442381S", 
+        "longestPause": "PT0.023442381S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:10.559995339+05:30", 
+        "duration": "PT0.021932215S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 70, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021932215S", 
+        "longestPause": "PT0.021932215S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:10.872930919+05:30", 
+        "duration": "PT0.025430815S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 71, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025430815S", 
+        "longestPause": "PT0.025430815S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:11.165855940+05:30", 
+        "duration": "PT0.021750632S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 72, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021750632S", 
+        "longestPause": "PT0.021750632S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:11.512762643+05:30", 
+        "duration": "PT0.022711581S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 73, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022711581S", 
+        "longestPause": "PT0.022711581S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:11.830584581+05:30", 
+        "duration": "PT0.024148948S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 74, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024148948S", 
+        "longestPause": "PT0.024148948S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:12.141297586+05:30", 
+        "duration": "PT0.025000579S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 75, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.025000579S", 
+        "longestPause": "PT0.025000579S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:12.467230194+05:30", 
+        "duration": "PT0.024679897S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 76, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024679897S", 
+        "longestPause": "PT0.024679897S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:12.789412180+05:30", 
+        "duration": "PT0.021956258S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 77, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021956258S", 
+        "longestPause": "PT0.021956258S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:23:24.452729131+05:30", 
+        "duration": "PT0.021123428S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 78, 
+        "name": "G1Full", 
+        "cause": "Heap Inspection Initiated GC", 
+        "sumOfPauses": "PT0.021123428S", 
+        "longestPause": "PT0.021123428S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:00.446932856+05:30", 
+        "duration": "PT0.084519123S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 79, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.084519123S", 
+        "longestPause": "PT0.084519123S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:00.951226648+05:30", 
+        "duration": "PT0.056274436S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 80, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.056274436S", 
+        "longestPause": "PT0.056274436S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:01.361814677+05:30", 
+        "duration": "PT0.029393285S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 81, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.029393285S", 
+        "longestPause": "PT0.029393285S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:01.708150668+05:30", 
+        "duration": "PT0.028323904S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 82, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028323904S", 
+        "longestPause": "PT0.028323904S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.069887958+05:30", 
+        "duration": "PT0.02777755S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 83, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02777755S", 
+        "longestPause": "PT0.02777755S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.354058792+05:30", 
+        "duration": "PT0.030195854S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 84, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030195854S", 
+        "longestPause": "PT0.030195854S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.687597208+05:30", 
+        "duration": "PT0.027171267S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 85, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027171267S", 
+        "longestPause": "PT0.027171267S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:02.969219504+05:30", 
+        "duration": "PT0.027208119S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 86, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027208119S", 
+        "longestPause": "PT0.027208119S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:03.269790045+05:30", 
+        "duration": "PT0.030840074S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 87, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030840074S", 
+        "longestPause": "PT0.030840074S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:03.586112399+05:30", 
+        "duration": "PT0.02993643S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 88, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02993643S", 
+        "longestPause": "PT0.02993643S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:03.925490343+05:30", 
+        "duration": "PT0.027817823S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 89, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.027817823S", 
+        "longestPause": "PT0.027817823S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:04.233279621+05:30", 
+        "duration": "PT0.028432421S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 90, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028432421S", 
+        "longestPause": "PT0.028432421S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:04.561312093+05:30", 
+        "duration": "PT0.030305623S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 91, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030305623S", 
+        "longestPause": "PT0.030305623S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:04.881414084+05:30", 
+        "duration": "PT0.028308955S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 92, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028308955S", 
+        "longestPause": "PT0.028308955S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:05.209335308+05:30", 
+        "duration": "PT0.030639675S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 93, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.030639675S", 
+        "longestPause": "PT0.030639675S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:05.492185767+05:30", 
+        "duration": "PT0.028299758S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 94, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.028299758S", 
+        "longestPause": "PT0.028299758S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:05.770960481+05:30", 
+        "duration": "PT0.024638529S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 95, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024638529S", 
+        "longestPause": "PT0.024638529S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:06.070488254+05:30", 
+        "duration": "PT0.026508594S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 96, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026508594S", 
+        "longestPause": "PT0.026508594S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:06.393250156+05:30", 
+        "duration": "PT0.024849316S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 97, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024849316S", 
+        "longestPause": "PT0.024849316S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:06.719205943+05:30", 
+        "duration": "PT0.024204774S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 98, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.024204774S", 
+        "longestPause": "PT0.024204774S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.061736591+05:30", 
+        "duration": "PT0.022945914S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 99, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022945914S", 
+        "longestPause": "PT0.022945914S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.386464126+05:30", 
+        "duration": "PT0.02257042S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 100, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02257042S", 
+        "longestPause": "PT0.02257042S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.673154315+05:30", 
+        "duration": "PT0.021275626S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 101, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021275626S", 
+        "longestPause": "PT0.021275626S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:07.964398012+05:30", 
+        "duration": "PT0.021376785S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 102, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021376785S", 
+        "longestPause": "PT0.021376785S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:08.254252634+05:30", 
+        "duration": "PT0.022061696S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 103, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.022061696S", 
+        "longestPause": "PT0.022061696S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:08.581591515+05:30", 
+        "duration": "PT0.021125526S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 104, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021125526S", 
+        "longestPause": "PT0.021125526S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:08.875142141+05:30", 
+        "duration": "PT0.021946887S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 105, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.021946887S", 
+        "longestPause": "PT0.021946887S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:09.204356745+05:30", 
+        "duration": "PT0.023133928S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 106, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.023133928S", 
+        "longestPause": "PT0.023133928S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:09.501073213+05:30", 
+        "duration": "PT0.026129158S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 107, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.026129158S", 
+        "longestPause": "PT0.026129158S"
+      }
+    }, {
+      "type": "jdk.GarbageCollection", 
+      "values": {
+        "startTime": "2026-12-14T19:24:09.783250308+05:30", 
+        "duration": "PT0.02302515S", 
+        "eventThread": {
+          "osName": "VM Thread", 
+          "osThreadId": 70933, 
+          "javaName": null, 
+          "javaThreadId": 0, 
+          "group": null, 
+          "virtual": false
+        }, 
+        "gcId": 108, 
+        "name": "G1Full", 
+        "cause": "Diagnostic Command", 
+        "sumOfPauses": "PT0.02302515S", 
+        "longestPause": "PT0.02302515S"
+      }
+    }]
+  }
+}

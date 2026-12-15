@@ -1,0 +1,626 @@
+diff --git a/backend/calc/core/CalcBench.java b/backend/calc/core/CalcBench.java
+new file mode 100644
+index 0000000..9a31054
+--- /dev/null
++++ b/backend/calc/core/CalcBench.java
+@@ -0,0 +1,213 @@
++package com.pulse.calc.core;
++
++import io.vertx.core.Context;
++import io.vertx.core.Future;
++import io.vertx.core.Promise;
++import io.vertx.core.Vertx;
++import io.vertx.core.json.JsonArray;
++import io.vertx.core.json.JsonObject;
++
++import java.lang.ref.WeakReference;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.util.ArrayList;
++import java.util.HexFormat;
++import java.util.List;
++import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.LongAdder;
++
++/**
++ * BENCHMARK-ONLY (benchmarks/cache-baseline/instrumentation.patch). Counters for one {@link CalcService}
++ * and a registry of the live instances. Fixed size per instance: nothing grows per request or per key.
++ * Never part of the production build.
++ */
++public final class CalcBench
++{
++    public static final boolean ENABLED = Boolean.getBoolean("pulse.bench");
++
++    private static final AtomicInteger IDS = new AtomicInteger();
++
++    private static final List<WeakReference<CalcService>> INSTANCES = new CopyOnWriteArrayList<>();
++
++    /** Execution-time histogram: bucket i counts durations in [2^i, 2^(i+1)) µs; bucket 0 also holds &lt;1 µs. */
++    static final int BUCKETS = 32;
++
++    final int id = IDS.getAndIncrement();
++
++    volatile String owner = "unassigned";
++
++    volatile Context context;
++
++    final LongAdder topHits = new LongAdder(), nestedHits = new LongAdder();
++    final LongAdder topCoalesced = new LongAdder(), nestedCoalesced = new LongAdder();
++    final LongAdder topMisses = new LongAdder(), nestedMisses = new LongAdder();
++    final LongAdder executions = new LongAdder(), snapshotServed = new LongAdder(), failures = new LongAdder();
++    final LongAdder invalidations = new LongAdder(), invalidatedEntries = new LongAdder(), invalidationNanos = new LongAdder();
++    final LongAdder evalNanos = new LongAdder();
++    final LongAdder[] evalHistogram = new LongAdder[BUCKETS];
++    /** SQL statements issued through this instance's counting executor (calc-attributable queries). */
++    final LongAdder queries = new LongAdder();
++    /** HTTP requests the owning verticle served (set by the verticle, HTTP only). */
++    final LongAdder requests = new LongAdder();
++
++    CalcBench()
++    {
++        for (int i = 0; i < BUCKETS; i++)
++        {
++            evalHistogram[i] = new LongAdder();
++        }
++    }
++
++    static void register(CalcService calc)
++    {
++        INSTANCES.add(new WeakReference<>(calc));
++
++        calc.bench.context = Vertx.currentContext();
++    }
++
++    void recordEval(long nanos)
++    {
++        evalNanos.add(nanos);
++
++        long micros = nanos / 1000;
++
++        int b = micros <= 1 ? 0 : Math.min(BUCKETS - 1, 63 - Long.numberOfLeadingZeros(micros));
++
++        evalHistogram[b].increment();
++    }
++
++    /** Names the verticle that owns {@code calc}: {@code http-0}, {@code scheduler}. */
++    public static void owner(CalcService calc, String owner)
++    {
++        calc.bench.owner = owner;
++    }
++
++    /** Counts one HTTP request served by the verticle that owns {@code calc}. */
++    public static void request(CalcService calc)
++    {
++        calc.bench.requests.increment();
++    }
++
++    public static List<CalcService> instances()
++    {
++        List<CalcService> out = new ArrayList<>();
++
++        for (WeakReference<CalcService> r : INSTANCES)
++        {
++            CalcService c = r.get();
++
++            if (c != null)
++            {
++                out.add(c);
++            }
++        }
++
++        return out;
++    }
++
++    public static JsonArray stats()
++    {
++        JsonArray out = new JsonArray();
++
++        for (CalcService c : instances())
++        {
++            CalcBench b = c.bench;
++
++            JsonArray hist = new JsonArray();
++
++            for (LongAdder a : b.evalHistogram)
++            {
++                hist.add(a.sum());
++            }
++
++            out.add(new JsonObject()
++                    .put("id", b.id).put("owner", b.owner)
++                    .put("entries", c.benchEntryCount()).put("snapshotEntries", c.benchSnapshotCount())
++                    .put("requests", b.requests.sum())
++                    .put("topHits", b.topHits.sum()).put("nestedHits", b.nestedHits.sum())
++                    .put("topCoalesced", b.topCoalesced.sum()).put("nestedCoalesced", b.nestedCoalesced.sum())
++                    .put("topMisses", b.topMisses.sum()).put("nestedMisses", b.nestedMisses.sum())
++                    .put("executions", b.executions.sum()).put("snapshotServed", b.snapshotServed.sum())
++                    .put("failures", b.failures.sum())
++                    .put("invalidations", b.invalidations.sum()).put("invalidatedEntries", b.invalidatedEntries.sum())
++                    .put("invalidationNanos", b.invalidationNanos.sum())
++                    .put("evalNanos", b.evalNanos.sum()).put("evalHistogramLog2Micros", hist)
++                    .put("calcQueries", b.queries.sum()));
++        }
++
++        return out;
++    }
++
++    /** Per instance: {@code formula:hash} of every cached key. Parameter values never leave the process. */
++    public static JsonArray keys()
++    {
++        JsonArray out = new JsonArray();
++
++        for (CalcService c : instances())
++        {
++            JsonArray keys = new JsonArray();
++
++            for (String k : c.benchKeys())
++            {
++                int bar = k.indexOf('|');
++
++                keys.add(k.substring(0, bar) + ":" + hash(k.substring(bar)));
++            }
++
++            out.add(new JsonObject().put("owner", c.bench.owner).put("keys", keys));
++        }
++
++        return out;
++    }
++
++    /** Runs {@code invalidate(ALL)} on the owning event loop of every instance whose owner matches ("all": every one). */
++    public static Future<JsonArray> clear(String owner)
++    {
++        List<Future<String>> done = new ArrayList<>();
++
++        for (CalcService c : instances())
++        {
++            if ("all".equals(owner) || c.bench.owner.equals(owner))
++            {
++                Promise<String> p = Promise.promise();
++
++                Context ctx = c.bench.context;
++
++                Runnable r = () ->
++                {
++                    c.invalidate(CalcService.ALL);
++
++                    p.complete(c.bench.owner);
++                };
++
++                if (ctx == null)
++                {
++                    r.run();
++                }
++                else
++                {
++                    ctx.runOnContext(v -> r.run());
++                }
++
++                done.add(p.future());
++            }
++        }
++
++        return Future.all(done).map(cf -> new JsonArray(cf.list()));
++    }
++
++    private static String hash(String s)
++    {
++        try
++        {
++            byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
++
++            return HexFormat.of().formatHex(d, 0, 8);
++        }
++        catch (Exception e)
++        {
++            throw new IllegalStateException(e);
++        }
++    }
++}
+diff --git a/backend/calc/core/CalcService.java b/backend/calc/core/CalcService.java
+index 5970b50..8fa32ed 100644
+--- a/backend/calc/core/CalcService.java
++++ b/backend/calc/core/CalcService.java
+@@ -94,15 +94,23 @@ public final class CalcService
+ 
+     private final List<MessageConsumer<JsonObject>> consumers = new ArrayList<>();
+ 
++    /** BENCHMARK-ONLY counters (CalcBench). */
++    final CalcBench bench = new CalcBench();
++
+     private record Entry(Future<Object> value, Set<String> topics)
+     {
+     }
+ 
+     public CalcService(SqlExecutor sql, PulseClock clock, FormulaRegistry registry)
+     {
+-        this.sql = sql;
++        this.sql = CalcBench.ENABLED ? sql.benchCounting(bench.queries) : sql;
+         this.clock = clock;
+         this.registry = registry;
++
++        if (CalcBench.ENABLED)
++        {
++            CalcBench.register(this);
++        }
+     }
+ 
+     /**
+@@ -193,6 +201,24 @@ public final class CalcService
+ 
+     /** Drops every cached result that read one of {@code topics}; {@link #RULES} and {@link #ALL} drop everything. */
+     public void invalidate(String... topics)
++    {
++        long benchStart = System.nanoTime();
++
++        int benchBefore = cache.size();
++
++        try
++        {
++            invalidate0(topics);
++        }
++        finally
++        {
++            bench.invalidations.increment();
++            bench.invalidatedEntries.add(Math.max(0, benchBefore - cache.size()));
++            bench.invalidationNanos.add(System.nanoTime() - benchStart);
++        }
++    }
++
++    private void invalidate0(String... topics)
+     {
+         Set<String> ts = Set.of(topics);
+ 
+@@ -538,6 +564,20 @@ public final class CalcService
+ 
+             Entry entry = cache.get(key);
+ 
++            boolean benchTop = parentTopics == null;
++
++            if (entry != null)
++            {
++                if (entry.value().isComplete())
++                {
++                    (benchTop ? bench.topHits : bench.nestedHits).increment();
++                }
++                else
++                {
++                    (benchTop ? bench.topCoalesced : bench.nestedCoalesced).increment();
++                }
++            }
++
+             if (entry == null)
+             {
+                 Set<String> topics = ConcurrentHashMap.newKeySet();
+@@ -551,14 +591,27 @@ public final class CalcService
+ 
+                 entry = cache.putIfAbsent(key, fresh);
+ 
++                if (entry != null)
++                {
++                    (benchTop ? bench.topCoalesced : bench.nestedCoalesced).increment();
++                }
++
+                 if (entry == null)
+                 {
+                     entry = fresh;
+ 
++                    (benchTop ? bench.topMisses : bench.nestedMisses).increment();
++
++                    long benchStart = System.nanoTime();
++
+                     evaluate(f, cp, r, topics, liveKey).onComplete(ar ->
+                     {
++                        bench.recordEval(System.nanoTime() - benchStart);
++
+                         if (ar.failed())
+                         {
++                            bench.failures.increment();
++
+                             cache.remove(key, fresh);
+                         }
+ 
+@@ -608,6 +661,8 @@ public final class CalcService
+ 
+                 if (values != null && values.containsKey(subject))
+                 {
++                    bench.snapshotServed.increment();
++
+                     return Future.succeededFuture(ResultGuard.unguard(values.getValue(subject)));
+                 }
+ 
+@@ -629,6 +684,8 @@ public final class CalcService
+ 
+     private Future<Object> run(Formula f, JsonObject params, JsonObject rules, Set<String> topics, String liveKey)
+     {
++        bench.executions.increment();
++
+         try
+         {
+             return f.compute().apply(new Context(rules, topics, liveKey), params);
+@@ -804,6 +861,24 @@ public final class CalcService
+         }
+     }
+ 
++    /** BENCHMARK-ONLY: cached result entries. */
++    int benchEntryCount()
++    {
++        return cache.size();
++    }
++
++    /** BENCHMARK-ONLY: cached snapshot rows. */
++    int benchSnapshotCount()
++    {
++        return snapshots.size();
++    }
++
++    /** BENCHMARK-ONLY: a copy of the cache keys. */
++    List<String> benchKeys()
++    {
++        return new ArrayList<>(cache.keySet());
++    }
++
+     /** Formula names, for diagnostics. */
+     public Collection<String> formulas()
+     {
+diff --git a/backend/src/main/java/com/pulse/BenchMain.java b/backend/src/main/java/com/pulse/BenchMain.java
+new file mode 100644
+index 0000000..6eeb58d
+--- /dev/null
++++ b/backend/src/main/java/com/pulse/BenchMain.java
+@@ -0,0 +1,63 @@
++package com.pulse;
++
++import com.pulse.platform.config.RuntimeProfile;
++import com.pulse.platform.db.DatabaseBootstrap;
++import com.pulse.platform.db.Db;
++import com.pulse.platform.jobs.SchedulerVerticle;
++import com.pulse.platform.module.ModuleRegistry;
++import io.vertx.core.DeploymentOptions;
++import io.vertx.core.Vertx;
++import io.vertx.core.json.JsonObject;
++import io.vertx.pgclient.PgPool;
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++
++/**
++ * BENCHMARK-ONLY entry point (benchmarks/cache-baseline). {@link Main#start} with N HTTP instances
++ * ({@code -Dbench.httpInstances}, default 1) deployed from a supplier, one scheduler, and a fixed config:
++ * no cron ticks, no period closing at start (unless {@code -Dbench.closePeriods=true}), rate limits out of
++ * the way. Logs {@code BENCH READY} once everything is deployed.
++ */
++public final class BenchMain
++{
++    private static final Logger log = LoggerFactory.getLogger(BenchMain.class);
++
++    public static void main(String[] args)
++    {
++        if (!Boolean.getBoolean("pulse.bench"))
++        {
++            throw new IllegalStateException("BenchMain needs -Dpulse.bench=true");
++        }
++
++        int instances = Integer.getInteger("bench.httpInstances", 1);
++
++        JsonObject config = new JsonObject()
++                .put("http.ipPerMinute", 1_000_000)
++                .put("http.userPerMinute", 1_000_000)
++                .put("jobs.enabled", false)
++                .put("calc.closePeriods", Boolean.getBoolean("bench.closePeriods"));
++
++        Vertx vertx = Vertx.vertx();
++
++        RuntimeProfile profile = RuntimeProfile.from(config).guard();
++
++        PgPool migrationPool = Db.migrationPool(vertx, config);
++
++        ClassLoader loader = BenchMain.class.getClassLoader();
++
++        vertx.executeBlocking(() -> ModuleRegistry.discover(loader))
++                .compose(registry -> DatabaseBootstrap.run(vertx, migrationPool, registry, loader, profile))
++                .eventually(v -> migrationPool.close())
++                .compose(v -> vertx.deployVerticle(HttpServerVerticle::new,
++                        new DeploymentOptions().setConfig(config).setInstances(instances)))
++                .compose(v -> vertx.deployVerticle(new SchedulerVerticle(),
++                        new DeploymentOptions().setConfig(config).setInstances(1)))
++                .onSuccess(v -> log.info("BENCH READY httpInstances={}", instances))
++                .onFailure(e ->
++                {
++                    log.error("Bench start failed", e);
++
++                    System.exit(1);
++                });
++    }
++}
+diff --git a/backend/src/main/java/com/pulse/HttpServerVerticle.java b/backend/src/main/java/com/pulse/HttpServerVerticle.java
+index b915190..867383d 100644
+--- a/backend/src/main/java/com/pulse/HttpServerVerticle.java
++++ b/backend/src/main/java/com/pulse/HttpServerVerticle.java
+@@ -1,5 +1,6 @@
+ package com.pulse;
+ 
++import com.pulse.calc.core.CalcBench;
+ import com.pulse.calc.core.CalcService;
+ import com.pulse.calc.core.FormulaRegistry;
+ import com.pulse.calc.core.PulseClock;
+@@ -59,6 +60,9 @@ public class HttpServerVerticle extends AbstractVerticle
+ 
+     private CalcService calc;
+ 
++    /** BENCHMARK-ONLY: numbers the HTTP instances http-0, http-1, ... */
++    private static final java.util.concurrent.atomic.AtomicInteger BENCH_IDS = new java.util.concurrent.atomic.AtomicInteger();
++
+     @Override
+     public void start(Promise<Void> startPromise)
+     {
+@@ -116,6 +120,11 @@ public class HttpServerVerticle extends AbstractVerticle
+     {
+         Router router = Router.router(vertx);
+ 
++        if (CalcBench.ENABLED)
++        {
++            benchRoutes(router);
++        }
++
+         AuthSettings authSettings = AuthSettings.from(config());
+         SecuritySettings security = SecuritySettings.from(config());
+ 
+@@ -176,6 +185,8 @@ public class HttpServerVerticle extends AbstractVerticle
+ 
+         calc = new CalcService(sql, PulseClock.from(config(), RuntimeProfile.from(config())), formulas).listen(vertx);
+ 
++        CalcBench.owner(calc, "http-" + BENCH_IDS.getAndIncrement());
++
+         ShellRoutes.mount(router, API_PREFIX, shell, policy, calc);
+ 
+         ModuleContext moduleContext = new ModuleContext(vertx, config(), pool, policy, calc, registry);
+@@ -206,4 +217,52 @@ public class HttpServerVerticle extends AbstractVerticle
+ 
+         return router;
+     }
++
++    /**
++     * BENCHMARK-ONLY (-Dpulse.bench=true): counts requests per instance and serves /__bench/* on loopback only.
++     * Mounted before every other handler, so the security chain never sees these routes.
++     */
++    private void benchRoutes(Router router)
++    {
++        router.route().handler(ctx ->
++        {
++            if (ctx.request().path().startsWith("/__bench/"))
++            {
++                String host = ctx.request().remoteAddress().host();
++
++                if (!("127.0.0.1".equals(host) || "0:0:0:0:0:0:0:1".equals(host) || "::1".equals(host)))
++                {
++                    ctx.response().setStatusCode(404).end();
++
++                    return;
++                }
++            }
++            else if (calc != null && ctx.request().path().startsWith(API_PREFIX + "/"))
++            {
++                CalcBench.request(calc);
++            }
++
++            ctx.next();
++        });
++
++        router.get("/__bench/stats").handler(ctx -> ctx.json(CalcBench.stats()));
++
++        router.get("/__bench/keys").handler(ctx -> ctx.json(CalcBench.keys()));
++
++        router.post("/__bench/clear").handler(ctx -> CalcBench.clear(ctx.request().getParam("owner", "all"))
++                .onSuccess(ctx::json).onFailure(ctx::fail));
++
++        router.post("/__bench/publish").handler(ctx ->
++        {
++            CalcService.publish(vertx, ctx.request().getParam("topics", "").split(","));
++
++            ctx.json(new JsonObject().put("published", ctx.request().getParam("topics")));
++        });
++
++        router.post("/__bench/scheduler/run").handler(ctx -> vertx.eventBus()
++                .<JsonObject>request("bench.scheduler.run", new JsonObject().put("job", ctx.request().getParam("job")),
++                        new io.vertx.core.eventbus.DeliveryOptions().setSendTimeout(600_000))
++                .onSuccess(reply -> ctx.json(reply.body()))
++                .onFailure(ctx::fail));
++    }
+ }
+diff --git a/backend/src/main/java/com/pulse/platform/db/SqlExecutor.java b/backend/src/main/java/com/pulse/platform/db/SqlExecutor.java
+index a4adaac..9aabcea 100644
+--- a/backend/src/main/java/com/pulse/platform/db/SqlExecutor.java
++++ b/backend/src/main/java/com/pulse/platform/db/SqlExecutor.java
+@@ -34,12 +34,32 @@ public final class SqlExecutor {
+ 
+     private final SqlClient client;
+ 
++    /** BENCHMARK-ONLY: counts statements when set (calc-attributable queries). */
++    private final java.util.concurrent.atomic.LongAdder benchCounter;
++
+     public SqlExecutor(SqlClient client) {
++        this(client, null);
++    }
++
++    private SqlExecutor(SqlClient client, java.util.concurrent.atomic.LongAdder benchCounter) {
+         this.client = Objects.requireNonNull(client, "client");
++        this.benchCounter = benchCounter;
++    }
++
++    /** BENCHMARK-ONLY: the same client, counting every statement into {@code counter}. */
++    public SqlExecutor benchCounting(java.util.concurrent.atomic.LongAdder counter) {
++        return new SqlExecutor(client, counter);
++    }
++
++    private void benchCount() {
++        if (benchCounter != null) {
++            benchCounter.increment();
++        }
+     }
+ 
+     /** All rows. */
+     public Future<JsonArray> queryList(String sql, Tuple params) {
++        benchCount();
+         return client.preparedQuery(sql).execute(params).map(SqlExecutor::toJsonArray);
+     }
+ 
+@@ -49,6 +69,7 @@ public final class SqlExecutor {
+ 
+     /** The first row, or {@code null} when there is none. */
+     public Future<JsonObject> queryOne(String sql, Tuple params) {
++        benchCount();
+         return client.preparedQuery(sql).execute(params).map(rows -> {
+             var it = rows.iterator();
+             return it.hasNext() ? toJson(it.next()) : null;
+@@ -61,6 +82,7 @@ public final class SqlExecutor {
+ 
+     /** INSERT, UPDATE or DELETE; resolves to the number of rows affected. */
+     public Future<Integer> execute(String sql, Tuple params) {
++        benchCount();
+         return client.preparedQuery(sql).execute(params).map(RowSet::rowCount);
+     }
+ 
+@@ -74,7 +96,7 @@ public final class SqlExecutor {
+             // Already inside a transaction: join it.
+             return work.apply(this);
+         }
+-        return pool.withTransaction(conn -> work.apply(new SqlExecutor(conn)));
++        return pool.withTransaction(conn -> work.apply(new SqlExecutor(conn, benchCounter)));
+     }
+ 
+     static JsonArray toJsonArray(RowSet<Row> rows) {
+diff --git a/backend/src/main/java/com/pulse/platform/jobs/SchedulerVerticle.java b/backend/src/main/java/com/pulse/platform/jobs/SchedulerVerticle.java
+index 58cbd22..feab747 100644
+--- a/backend/src/main/java/com/pulse/platform/jobs/SchedulerVerticle.java
++++ b/backend/src/main/java/com/pulse/platform/jobs/SchedulerVerticle.java
+@@ -1,5 +1,6 @@
+ package com.pulse.platform.jobs;
+ 
++import com.pulse.calc.core.CalcBench;
+ import com.pulse.calc.core.CalcService;
+ import com.pulse.calc.core.FormulaRegistry;
+ import com.pulse.calc.core.PulseClock;
+@@ -86,12 +87,23 @@ public class SchedulerVerticle extends AbstractVerticle
+                     calc = new CalcService(sql, PulseClock.from(config(), RuntimeProfile.from(config())), formulas)
+                             .listen(vertx);
+ 
++                    CalcBench.owner(calc, "scheduler");
++
+                     ModuleContext moduleContext = new ModuleContext(vertx, config(), pool, policy, calc, registry);
+ 
+                     registry.modules().forEach(module -> module.start(moduleContext));
+ 
+                     runner = new JobRunner(moduleContext);
+ 
++                    if (CalcBench.ENABLED)
++                    {
++                        // BENCHMARK-ONLY: run a job through this verticle's runner, so it fills the scheduler's cache
++                        vertx.eventBus().<JsonObject>consumer("bench.scheduler.run", message -> runner
++                                .run(message.body().getString("job"), JobRunner.SCHEDULE, null)
++                                .onSuccess(message::reply)
++                                .onFailure(e -> message.fail(500, String.valueOf(e.getMessage()))));
++                    }
++
+                     // webhook-requested syncs run here, debounced per tool, whichever HTTP instance got the
+                     // webhook (change jira-scheduled-sync-and-webhooks task 4.4, design.md decision 5)
+                     WebhookDebouncer debouncer = WebhookDebouncer.of(vertx, config(), new LiveSyncDriver(moduleContext));

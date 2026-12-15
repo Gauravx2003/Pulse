@@ -1,5 +1,6 @@
 package com.pulse;
 
+import com.pulse.calc.core.CalcCache;
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.FormulaRegistry;
 import com.pulse.calc.core.PulseClock;
@@ -57,7 +58,25 @@ public class HttpServerVerticle extends AbstractVerticle
 
     private static final long CLOSE_PERIODS_EVERY_MS = 60 * 60 * 1000L;
 
+    /** The application's shared calculation cache, or null for one of this verticle's own. */
+    private final CalcCache sharedCache;
+
     private CalcService calc;
+
+    /** A verticle with its own calculation cache, which it listens for invalidations on (tests). */
+    public HttpServerVerticle()
+    {
+        this(null);
+    }
+
+    /**
+     * A verticle whose calculations go through {@code sharedCache}, which every verticle of the application
+     * shares; its owner ({@code Main}) listens for invalidations and closes it.
+     */
+    public HttpServerVerticle(CalcCache sharedCache)
+    {
+        this.sharedCache = sharedCache;
+    }
 
     @Override
     public void start(Promise<Void> startPromise)
@@ -174,7 +193,12 @@ public class HttpServerVerticle extends AbstractVerticle
 
         AuditRoutes.mount(router, API_PREFIX, policy, sql);
 
-        calc = new CalcService(sql, PulseClock.from(config(), RuntimeProfile.from(config())), formulas).listen(vertx);
+        PulseClock clock = PulseClock.from(config(), RuntimeProfile.from(config()));
+
+        // a shared cache is listened on by its owner: a consumer registered here would go with this verticle
+        calc = sharedCache == null
+                ? new CalcService(sql, clock, formulas).listen(vertx)
+                : new CalcService(sql, clock, formulas, sharedCache);
 
         ShellRoutes.mount(router, API_PREFIX, shell, policy, calc);
 

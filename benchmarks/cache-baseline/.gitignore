@@ -1,0 +1,6 @@
+# throw-away worktree, build output, template log
+.work/
+# large or verbose raw files: regenerate with run.sh (summaries are kept)
+results/*/run-*/recording.jfr
+results/*/run-*/app.log
+results/*/run-*/gc.log

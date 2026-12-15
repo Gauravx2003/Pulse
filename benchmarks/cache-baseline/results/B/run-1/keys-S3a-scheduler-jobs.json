@@ -1,0 +1,39 @@
+[
+ {
+  "owner": "http-1",
+  "keys": []
+ },
+ {
+  "owner": "http-0",
+  "keys": []
+ },
+ {
+  "owner": "scheduler",
+  "keys": [
+   "work.supportTickets:fab4f063038d023c",
+   "work.supportTickets:f93b50512b6cc0b1",
+   "people.visitDays:f93b50512b6cc0b1",
+   "people.leaveDays:0259a191282cbe34",
+   "people.leaveDays:f93b50512b6cc0b1",
+   "people.leaveDays:899b1785fd490efd",
+   "work.supportTickets:cff95f73566be1a2",
+   "work.supportTickets:0259a191282cbe34",
+   "people.visitDays:cff95f73566be1a2",
+   "people.leaveDays:930039591ff5c6ac",
+   "work.supportTickets:a02bcadadd38d510",
+   "work.supportTickets:e6469b47c938f80b",
+   "people.visitDays:a02bcadadd38d510",
+   "people.visitDays:930039591ff5c6ac",
+   "work.supportTickets:899b1785fd490efd",
+   "people.visitDays:e6469b47c938f80b",
+   "people.leaveDays:fab4f063038d023c",
+   "people.visitDays:fab4f063038d023c",
+   "people.leaveDays:cff95f73566be1a2",
+   "people.visitDays:899b1785fd490efd",
+   "people.leaveDays:e6469b47c938f80b",
+   "people.leaveDays:a02bcadadd38d510",
+   "work.supportTickets:930039591ff5c6ac",
+   "people.visitDays:0259a191282cbe34"
+  ]
+ }
+]

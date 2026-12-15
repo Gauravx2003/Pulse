@@ -153,6 +153,10 @@ public class WorkService
      * in {@code keys} (comma-separated, at most {@link #MAX_KEYS}): the open view an Action center row opens, so
      * the list shows only the issues the row names. Keys are allowed in the open view only.
      */
+
+    // GET /api/v1/work/people/:personId/work-items?period=&filter=stale&source=jira&q=snmp&sort=-signals
+    // GET /api/v1/work/people/:personId/work-items?view=open&filter=dormant (no period)
+    // GET /api/v1/work/people/:personId/work-items?view=open&keys=PROJ-1,PROJ-2 (only these issues: an Action center row)
     public Future<JsonObject> workItems(JsonObject user, String personId, String view, String periodKey, String filter,
                                         String source, String query, String sort, String keys)
     {

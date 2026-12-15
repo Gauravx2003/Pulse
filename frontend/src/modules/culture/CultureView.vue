@@ -28,9 +28,10 @@
       <CultureValues
         v-if="page.scored || page.dataOnly"
         title="DO — our 11 values"
-        :caption="page.scored ? `Culture pillar ${fixed(page.pillar, 2)} · click a value to open it` : 'From Jira data only · click a value to open it'"
+        :caption="page.scored ? 'Click a value to open it' : 'From Jira data only · click a value to open it'"
         :scores="scores"
         :comparison="teamAverage"
+        :pillar="pillar"
         :weights="weights"
         :series-label="firstName"
         comparison-label="Team average"
@@ -124,7 +125,7 @@ import { useViewedPerson } from '../work/useViewedPerson.js';
 import DisciplinePanel from './DisciplinePanel.vue';
 import RiskCandidates from './RiskCandidates.vue';
 import ValueDetail from './ValueDetail.vue';
-import { fixed, OVERRIDE_SCORES } from './presentation.js';
+import { culturePillar, fixed, OVERRIDE_SCORES, pillarTooltip, scoreTone } from './presentation.js';
 import './culture.css';
 
 const RULE_COLUMNS = [
@@ -170,6 +171,27 @@ const caption = computed(() => (page.value?.person ? `${page.value.person.name} 
 const scores = computed(() => (page.value?.values ?? []).map((v) => v.score));
 const teamAverage = computed(() => (page.value?.teamAverage?.length === VALUES.length ? page.value.teamAverage : null));
 const weights = computed(() => rules.value?.values.map((v) => v.weight) ?? null);
+
+// The culture pillar (25% of the performance index): the weighted average of the shown scores, values with no score
+// yet left out and the other weights re-normalised. A data-only quarter gets the same average labelled as a preview,
+// never "Culture pillar": the pillar waits for the 360°.
+const pillar = computed(() => {
+  if (!(page.value?.scored || page.value?.dataOnly)) {
+    return null;
+  }
+
+  const p = culturePillar(scores.value, weights.value, VALUES);
+
+  if (!p) {
+    return null;
+  }
+
+  const label = page.value.scored ? 'Culture pillar' : 'Data-only average';
+
+  const note = page.value.scored ? '' : '\nPreview only: not used in the performance index or appraisal until the 360° is published.';
+
+  return { label, score: p.score, tone: scoreTone(p.score, page.value.tones?.score ?? []), tooltip: pillarTooltip(p) + note };
+});
 
 const ruleRows = computed(() =>
   (rules.value?.values ?? []).map((v, i) => ({

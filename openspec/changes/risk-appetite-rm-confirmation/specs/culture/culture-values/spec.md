@@ -25,7 +25,7 @@ A Risk Appetite parameter with no confirmed candidate SHALL be not applicable an
 - **THEN** all three parameters show not applicable and Risk Appetite equals the 360° rating plus the extra-mile bonus
 
 ### Requirement: Pending Risk Appetite candidates in the value detail
-The Risk Appetite detail view SHALL list the person's pending candidates with their signal, evidence and date. A viewer allowed to confirm the person's effort items SHALL see Confirm and Reject on each, and other viewers SHALL see the list without the actions.
+The Risk Appetite detail view SHALL list the person's pending candidates with their signal, evidence and date, and a link that opens the issue in Jira, or the pull request in TFS, in a new tab. A viewer allowed to confirm the person's effort items SHALL see Confirm and Reject on each, and other viewers SHALL see the list without the actions.
 
 #### Scenario: Manager confirms from Culture values
 - **WHEN** a manager clicks Confirm on a pending candidate in Culture values → Risk Appetite

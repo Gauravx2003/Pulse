@@ -35,7 +35,9 @@
 ## 7. Integration checks
 
 - [x] 7.1 Run the full backend test suite, then `npm run lint` and `npm run build` in `frontend/`. Verify: all green, no DB test skipped.
-- [ ] 7.2 On `pulse_live`, run `SELECT DISTINCT field FROM issue_events WHERE kind = 'field_change'` to confirm the link field name. Then run `effort.detect-extra` once and check the candidates in Culture values → Risk Appetite and Action center. Verify: candidates appear as pending for real people, no person's Risk Appetite counts an unconfirmed item, and design §2 is updated if the link field differs.
+- [x] 7.2 On `pulse_live`, run `SELECT DISTINCT field FROM issue_events WHERE kind = 'field_change'` to confirm the link field name. Then run `effort.detect-extra` once and check the candidates in Culture values → Risk Appetite and Action center. Verify: candidates appear as pending for real people, no person's Risk Appetite counts an unconfirmed item, and design §2 is updated if the link field differs.
+
+- [x] 7.3 After the screen check: the Risk Appetite candidate's button opens its Jira issue (Open in Jira) or TFS pull request (Open PR) in a new tab, in the Action Center (instead of going to Effort) and in Culture values → Risk Appetite (design §5, §6). Verify: `ActionCenterRoutesTest` shows the Jira and PR links in `target.url` with their labels, and Open with no link for an unsynced ref. `npm run lint` and `npm run build` pass.
 
 ## Workflow follow-up
 

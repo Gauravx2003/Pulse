@@ -7,6 +7,8 @@
 // - A slice with an `id` is clickable (Enter too) and emits `select`.
 // - Parts with a zero count stay in the legend and get no slice.
 // - `format` writes a count and the total (hours as "12.5 h"); whole counts are shown as they are by default.
+// - `shares` adds each part's share of the whole to the legend ("7%", or "7% of effort" with `shareSuffix`), for a
+//   chart whose percentages must be readable without hovering (the PODs effort distribution). Off by default.
 import { computed, ref } from 'vue';
 
 const props = defineProps({
@@ -20,6 +22,10 @@ const props = defineProps({
   emptyText: { type: String, default: 'Nothing in this period.' },
   /** Writes a count or the total, e.g. hours as "12.5 h". */
   format: { type: Function, default: (n) => String(n) },
+  /** Shows each part's share of the whole in the legend. */
+  shares: { type: Boolean, default: false },
+  /** Written after a legend share, e.g. "of effort". */
+  shareSuffix: { type: String, default: '' },
 });
 
 const emit = defineEmits(['select']);
@@ -97,6 +103,17 @@ function pick(slice) {
   }
 }
 
+/** A legend part's share of the whole, rounded as the slices are: "7%" or "7% of effort"; '—' for an empty whole. */
+function shareText(item) {
+  if (!total.value) {
+    return '—';
+  }
+
+  const share = `${Math.round(((Number(item.count) || 0) / total.value) * 100)}%`;
+
+  return props.shareSuffix ? `${share} ${props.shareSuffix}` : share;
+}
+
 function text(slice) {
   return `${slice.label}: ${props.format(slice.count)} (${slice.share}%)`;
 }
@@ -141,13 +158,14 @@ function text(slice) {
         <li
           v-for="i in items"
           :key="i.key"
-          :class="{ on: active === i.key, zero: !Number(i.count) }"
+          :class="{ on: active === i.key, zero: !Number(i.count), 'with-share': shares }"
           @mouseenter="Number(i.count) && (active = i.key)"
           @mouseleave="active = null"
         >
           <span class="key" :class="`s${i.slot % 8}`" aria-hidden="true" />
           <span class="name">{{ i.label }}</span>
           <span class="pl-mono">{{ format(i.count) }}</span>
+          <span v-if="shares" class="pl-mono pl-caption share" data-test="pie-share">{{ shareText(i) }}</span>
         </li>
       </ul>
     </template>
@@ -285,6 +303,16 @@ svg {
   align-items: center;
   padding: 2px var(--space-1);
   border-radius: var(--radius-sm);
+}
+
+.legend li.with-share {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.legend .share {
+  min-width: 3ch;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .legend li.on {

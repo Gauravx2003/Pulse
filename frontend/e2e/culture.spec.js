@@ -37,6 +37,13 @@ test.describe('Culture values as priya@', () => {
     await expect(page.getByRole('img', { name: /Culture values: Priya vs Team average/ })).toBeVisible();
     await expect(page.locator('.pl-value-row')).toHaveCount(11);
 
+    // the culture pillar beside the team-average legend and as a badge on the values, with the weights on hover
+    await expect(page.locator('.legend .pillar-line')).toHaveText(/^Culture pillar · \d\.\d{2} \/ 5$/);
+    const badge = page.locator('.pillar-badge');
+    await expect(badge).toHaveText(/^Culture pillar \d\.\d{2} \/ 5$/);
+    await expect(badge).toHaveAttribute('title', /^Weighted average of 11 values\nOutcome Ownership: \d\.\d{2} × 15%/);
+    expect(await badge.textContent()).toContain(((await page.locator('.legend .pillar-line b').textContent()) ?? '').trim());
+
     await value(page, 'Decision Making').click();
     const calc = card(page, 'How Decision Making is calculated');
     await expect(calc.getByRole('group', { name: 'Score formula' })).toContainText('360° rating');
@@ -197,6 +204,9 @@ test('without a 360° this quarter the values show as a labelled data-only previ
   await expect(page.locator('.pl-alert')).toContainText('these scores come from Jira data alone');
   await expect(page.getByText('From Jira data only · click a value to open it')).toBeVisible();
   await expect(page.getByText(/^Culture pillar/)).toHaveCount(0);
+  // the same weighted average, labelled a preview, with Moral & Ethics (no score) left out
+  await expect(page.locator('.pillar-badge')).toHaveText(/^Data-only average \d\.\d{2} \/ 5$/);
+  await expect(page.locator('.pillar-badge')).toHaveAttribute('title', /left out: Moral & Ethics\..*re-normalised.*\nPreview only/s);
 
   const how = card(page, 'How Outcome Ownership is calculated');
 
@@ -206,4 +216,44 @@ test('without a 360° this quarter the values show as a labelled data-only previ
   await expect(how.getByRole('table', { name: 'Data parameters' }).locator('tbody tr')).not.toHaveCount(0);
 
   await expectNoHorizontalScroll(page);
+});
+
+test('the culture pillar re-normalises the weights over the values that have a score', async ({ page }) => {
+  // fixed scores and weights: every value 4.0 but Moral & Ethics 2.0 and Discipline with no score yet
+  const WEIGHTS = [15, 10, 10, 10, 5, 5, 10, 10, 5, 10, 10];
+
+  await page.route(/\/api\/v1\/culture\/rules/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+
+    body.values = body.values.map((v, i) => ({ ...v, weight: WEIGHTS[i] }));
+    await route.fulfill({ response: res, json: body });
+  });
+
+  await page.route(/\/api\/v1\/culture\/people\/[^/]+\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+
+    body.scored = true;
+    body.dataOnly = false;
+    body.values = body.values.map((v) => ({
+      ...v,
+      score: v.value === 'Discipline' ? null : v.value === 'Moral & Ethics' ? 2 : 4,
+      parts: null,
+    }));
+    await route.fulfill({ response: res, json: body });
+  });
+
+  await open(page, DEMO.employee);
+
+  // (4 × 80 + 2 × 10) ÷ 90 = 3.78: Discipline's 10% is left out and the other 90% re-normalised
+  await expect(page.locator('.legend .pillar-line')).toHaveText('Culture pillar · 3.78 / 5');
+
+  const badge = page.locator('.pillar-badge');
+
+  await expect(badge).toHaveText('Culture pillar 3.78 / 5');
+  await expect(badge).toHaveAttribute('title', /^Weighted average of 10 values\nOutcome Ownership: 4\.00 × 15% \(→ 16\.7%\)/);
+  await expect(badge).toHaveAttribute('title', /Moral & Ethics: 2\.00 × 10% \(→ 11\.1%\)/);
+  await expect(badge).toHaveAttribute('title', /left out: Discipline\. The other weights \(90%\) are re-normalised to 100%\.$/);
+  await expect(value(page, 'Discipline')).toContainText('Not enough input');
 });

@@ -5,7 +5,7 @@ import { Badge } from '@/kit/index.js';
 import { formatDateWithYear } from '@/ui/format.js';
 import { PlModal } from '@/ui/index.js';
 import { num } from '../work/presentation.js';
-import { kind, kindLabel, state } from './presentation.js';
+import { kind, kindLabel, linkLabel, state } from './presentation.js';
 
 defineProps({
   item: { type: Object, default: null },
@@ -43,7 +43,7 @@ const emit = defineEmits(['close']);
     </div>
     <template #actions>
       <a v-if="item && item.url" class="pl-btn" :href="item.url" target="_blank" rel="noopener noreferrer" data-test="evidence-jira">
-        Open in Jira<span class="pl-sr-only"> {{ item.ref }}, opens in a new tab</span>
+        {{ linkLabel(item) }}<span class="pl-sr-only"> {{ item.ref }}, opens in a new tab</span>
       </a>
       <button type="button" class="pl-btn" @click="emit('close')">Close</button>
     </template>

@@ -18,16 +18,20 @@
 // An issue behind a past day whose End date was pushed shows the End date pushed pill (pushes ignored as a typo or bulk
 // update left out), with Mark legit and Flag for a manager of the person; the day's header splits out the hours on
 // pushed issues, which still count toward the day.
-import { computed, nextTick, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+// The header's People / PODs switch (change pod-utilization-prototype, design decisions 1 and 2) shows the POD
+// prototype on mock data instead of the People body, which stays as it is below its v-if. The choice lives in the
+// query (?view=pods) and in the session view state, so a reload and a return to the screen keep it.
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/client.js';
 import { Badge, StatTile, TeamHeatmap, UtilizationMeter } from '@/kit/index.js';
 import { statusTone } from '@/kit/tones.js';
 import { setPerson } from '@/shell/person.js';
 import { can } from '@/shell/session.js';
 import { useSharedPeriod } from '@/shell/period.js';
+import { readView, writeView } from '@/shell/viewState.js';
 import { formatDate } from '@/ui/format.js';
-import { PlAlert, PlCard, PlDrawer, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, releaseSprints, releaseState, releaseTitle, showToast } from '@/ui/index.js';
+import { kindOf, PlAlert, PlCard, PlDrawer, PlKpiRow, PlLoading, PlPageHeader, PlPeriodControl, PlTable, PlTabs, releaseSprints, releaseState, releaseTitle, showToast } from '@/ui/index.js';
 import ActiveSprintDialog from '../work/ActiveSprintDialog.vue';
 import IssueDrawer from '../work/IssueDrawer.vue';
 import PushPill from '../work/PushPill.vue';
@@ -83,6 +87,34 @@ const HISTORY_LEGEND = [...LEGEND.slice(0, 5), { label: 'Leave, visit or not joi
 
 const router = useRouter();
 const { key: periodKey, periods, kinds } = useSharedPeriod(['sprint', 'month', 'release']);
+
+// People / PODs switch: the PODs prototype is its own chunk, so the People bundle does not grow
+const PodsView = defineAsyncComponent(() => import('./pods/PodsView.vue'));
+const VIEW_KEY = 'utilization.view';
+const VIEW_TABS = [
+  { key: 'people', label: 'People' },
+  { key: 'pods', label: 'PODs' },
+];
+const route = useRoute();
+
+const view = computed({
+  get: () => (route.query.view === 'pods' ? 'pods' : 'people'),
+  // a push, so browser Back returns to the other view; People drops the PODs sub-navigation
+  set: (value) => router.push({ query: value === 'pods' ? { view: 'pods' } : {} }),
+});
+
+// returning to the screen without ?view reopens the view chosen earlier in the session
+if (!route.query.view && readView(VIEW_KEY) === 'pods') {
+  router.replace({ query: { ...route.query, view: 'pods' } });
+}
+
+watch(view, (value) => writeView(VIEW_KEY, value === 'pods' ? 'pods' : null), { immediate: true });
+
+const podsTitle = computed(() => {
+  const list = periods.value?.[`${kindOf(periodKey.value)}s`] ?? [];
+
+  return `PODs · ${list.find((p) => p.key === periodKey.value)?.label ?? ''}`;
+});
 
 const data = ref(null);
 const error = ref('');
@@ -721,13 +753,21 @@ function reassign() {
 
 <template>
   <div class="pl-page">
-    <PlPageHeader eyebrow="Manager view" :title="title" :caption="caption">
+    <PlPageHeader
+      :eyebrow="view === 'pods' ? 'Manager view · Demo data' : 'Manager view'"
+      :title="view === 'pods' ? podsTitle : title"
+      :caption="view === 'pods' ? 'Cross-functional PODs: capacity, delivery and shared people' : caption"
+    >
       <template #actions>
-        <button v-if="canSetSprint" type="button" class="pl-btn pl-btn-sm" @click="sprintDialog = true">Set active sprint</button>
+        <PlTabs v-model="view" :tabs="VIEW_TABS" label="Utilization view" />
+        <button v-if="canSetSprint && view === 'people'" type="button" class="pl-btn pl-btn-sm" @click="sprintDialog = true">Set active sprint</button>
         <PlPeriodControl v-model="periodKey" :kinds="kinds" :periods="periods" />
       </template>
     </PlPageHeader>
 
+    <PodsView v-if="view === 'pods'" :period-key="periodKey" :periods="periods" />
+
+    <template v-else>
     <PlAlert v-if="error" badge="Error" tone="danger">
       {{ error }}
       <template #action>
@@ -1134,6 +1174,7 @@ function reassign() {
     </PlDrawer>
     <IssueDrawer :issue-key="drawerKey" @close="issueClosed" />
     <ActiveSprintDialog v-if="canSetSprint" :open="sprintDialog" @close="sprintDialog = false" @changed="sprintChanged" />
+    </template>
   </div>
 </template>
 

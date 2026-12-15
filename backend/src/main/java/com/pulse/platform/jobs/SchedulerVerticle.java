@@ -1,5 +1,6 @@
 package com.pulse.platform.jobs;
 
+import com.pulse.calc.core.CalcCache;
 import com.pulse.calc.core.CalcService;
 import com.pulse.calc.core.FormulaRegistry;
 import com.pulse.calc.core.PulseClock;
@@ -50,21 +51,41 @@ public class SchedulerVerticle extends AbstractVerticle
 
     private final Clock clock;
 
+    /** The application's shared calculation cache, or null for one of this verticle's own. */
+    private final CalcCache sharedCache;
+
     private JobRunner runner;
 
     private CalcService calc;
 
     private LocalDateTime lastMinute;
 
+    /** A scheduler with its own calculation cache, which it listens for invalidations on (tests). */
     public SchedulerVerticle()
     {
-        this(Clock.system(PulseClock.ZONE));
+        this(Clock.system(PulseClock.ZONE), null);
     }
 
-    /** Visible for tests: a scheduler over {@code clock}. */
+    /**
+     * A scheduler whose calculations go through {@code sharedCache}, which every verticle of the application
+     * shares; its owner ({@code Main}) listens for invalidations and closes it.
+     */
+    public SchedulerVerticle(CalcCache sharedCache)
+    {
+        this(Clock.system(PulseClock.ZONE), sharedCache);
+    }
+
+    /** Visible for tests: a scheduler over {@code clock}, with its own calculation cache. */
     public SchedulerVerticle(Clock clock)
     {
+        this(clock, null);
+    }
+
+    /** Visible for tests: a scheduler over {@code clock} and {@code sharedCache} (null: its own). */
+    public SchedulerVerticle(Clock clock, CalcCache sharedCache)
+    {
         this.clock = clock;
+        this.sharedCache = sharedCache;
     }
 
     @Override
@@ -83,8 +104,12 @@ public class SchedulerVerticle extends AbstractVerticle
                             registry.visibilityRelations(), AuthSettings.from(config()).trustProxy(),
                             registry.selfRefusedActions());
 
-                    calc = new CalcService(sql, PulseClock.from(config(), RuntimeProfile.from(config())), formulas)
-                            .listen(vertx);
+                    PulseClock calcClock = PulseClock.from(config(), RuntimeProfile.from(config()));
+
+                    // a shared cache is listened on and closed by its owner, never by this verticle
+                    calc = sharedCache == null
+                            ? new CalcService(sql, calcClock, formulas).listen(vertx)
+                            : new CalcService(sql, calcClock, formulas, sharedCache);
 
                     ModuleContext moduleContext = new ModuleContext(vertx, config(), pool, policy, calc, registry);
 

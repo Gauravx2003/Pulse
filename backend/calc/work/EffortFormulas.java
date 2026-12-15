@@ -85,8 +85,10 @@ public final class EffortFormulas implements FormulaModule
                    x.detection_note AS "detectionNote", x.evidence_source AS "evidenceSource", x.occurred_on AS "occurredOn",
                    x.hours, x.is_done AS "isDone", x.values_credited AS "valuesCredited", x.state,
                    x.decided_at AS "decidedAt", x.version, x.person_id AS "personId",
-                   (SELECT i.html_url FROM issues i WHERE i.key = x.ref AND i.html_url IS NOT NULL
-                    ORDER BY i.updated_at DESC LIMIT 1) AS "url"
+                   coalesce((SELECT i.html_url FROM issues i WHERE i.key = x.ref AND i.html_url IS NOT NULL
+                             ORDER BY i.updated_at DESC LIMIT 1),
+                            (SELECT p.url FROM pull_requests p WHERE x.kind = 'risk' AND 'PR ' || p.number = x.ref
+                             AND p.url IS NOT NULL ORDER BY p.merged_at DESC NULLS LAST LIMIT 1)) AS "url"
             FROM extra_items x
             """;
 

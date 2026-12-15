@@ -18,7 +18,9 @@ globalThis.localStorage = {
 
 const store = await import('../src/modules/utilization/pods/podStore.js');
 const {
+  DRAFT_POD_ID,
   STORAGE_KEY,
+  afterSave,
   classify,
   jqlPreview,
   loadPodState,
@@ -226,4 +228,29 @@ test('reset clears everything: PODs, memberships, assignments and storage', () =
   assert.deepEqual(plain(podState), seedState());
   assert.equal(backing.has(STORAGE_KEY), false);
   assert.equal(backing.has(LEGACY_KEY), false);
+});
+
+test('afterSave: a Dedicated Logs member added to NET is Shared in both once saved; a new POD takes the draft id', () => {
+  const state = seedState();
+  const dedicated = state.memberships
+    .filter((m) => m.podId === 'logs')
+    .map((m) => m.employeeId)
+    .find((id) => classify(id, state).kind === 'Dedicated');
+  const net = state.pods.find((p) => p.id === 'net');
+  const netMembers = state.memberships.filter((m) => m.podId === 'net').map((m) => ({ employeeId: m.employeeId }));
+  const next = afterSave(net, [...netMembers, { employeeId: dedicated }], state);
+
+  assert.equal(classify(dedicated, state).kind, 'Dedicated');
+  assert.deepEqual(classify(dedicated, next), { kind: 'Shared', podIds: classify(dedicated, next).podIds });
+  assert.deepEqual(new Set(classify(dedicated, next).podIds), new Set(['logs', 'net']));
+  // nothing saved
+  assert.equal(classify(dedicated, state).kind, 'Dedicated');
+
+  const created = afterSave({ name: 'Security', code: 'SEC', owningPodValue: 'Security' }, [{ employeeId: dedicated }], state);
+
+  assert.ok(created.pods.some((p) => p.id === DRAFT_POD_ID));
+  assert.ok(classify(dedicated, created).podIds.includes(DRAFT_POD_ID));
+
+  // an inactive draft does not count
+  assert.equal(classify(dedicated, afterSave({ ...net, active: false }, [...netMembers, { employeeId: dedicated }], state)).kind, 'Dedicated');
 });

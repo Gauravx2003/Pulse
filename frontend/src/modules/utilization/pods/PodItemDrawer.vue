@@ -10,7 +10,7 @@ import { hours, num } from '../../work/presentation.js';
 const props = defineProps({
   /** The item key to show; null keeps the drawer closed. */
   itemKey: { type: String, default: null },
-  /** `{ pods, memberships, employees, period }` (podMetrics) */
+  /** `{ pods, memberships, employees, team }` (podMetrics) */
   model: { type: Object, required: true },
 });
 
@@ -32,7 +32,10 @@ const EFFORT_COLUMNS = [
 
 const employees = computed(() => new Map(props.model.employees.map((e) => [e.id, e])));
 
-const item = computed(() => (props.itemKey ? props.model.period.items.find((i) => i.key === props.itemKey) ?? null : null));
+// the mock period behind the Team utilization response
+const period = computed(() => props.model.team?.internal?.period ?? { items: [], effort: [] });
+
+const item = computed(() => (props.itemKey ? period.value.items.find((i) => i.key === props.itemKey) ?? null : null));
 
 // the POD whose Owning POD value the item carries (ignoring case); none for Unmapped work (transition, see 12.4)
 const owner = computed(() => {
@@ -54,7 +57,7 @@ const contributors = computed(() => {
   const members = new Set(props.model.memberships.filter((m) => m.podId === owner.value?.id).map((m) => m.employeeId));
   const byEmployee = new Map();
 
-  for (const e of props.model.period.effort) {
+  for (const e of period.value.effort) {
     if (e.itemKey === item.value.key) {
       byEmployee.set(e.employeeId, (byEmployee.get(e.employeeId) ?? 0) + e.hours);
     }

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  availableForMore,
   bottlenecks,
   capacity,
   contributionMatrix,
@@ -9,15 +10,21 @@ import {
   effortByOwner,
   effortDistribution,
   headcount,
+  memberDetail,
+  memberHeatmap,
+  membersBySprint,
+  memberTable,
   memberLoad,
   podEffort,
   podOpenWork,
+  podRow,
   quality,
   ratio,
   staleBlocked,
   statusDistribution,
+  unassignedWork,
 } from '../src/modules/utilization/pods/podMetrics.js';
-import { closedKpis, teamFor } from '../src/modules/utilization/pods/podTeamAdapter.js';
+import { closedKpis, teamFor, utilizationBySprint } from '../src/modules/utilization/pods/podTeamAdapter.js';
 import { seed, seedEmployees } from '../src/modules/utilization/pods/podMock.js';
 
 const TODAY = '2026-09-18';
@@ -394,6 +401,159 @@ test('the seed: 3 active PODs, 20 unique members, the members\' live load only i
   assert.equal(work.unassignedHours, 128); // scenario 7
   assert.equal(podOpenWork(seeded('s:S42'), 'rum'), null);
   assert.ok(podOpenWork(m, 'net').unestimated >= 1);
+});
+
+test('overview (11.1): available for more work, unassigned work and the POD comparison row', () => {
+  const m = seeded(ACTIVE);
+  const available = availableForMore(m);
+  const ids = available.map((p) => p.employeeId);
+
+  // liveKpis.underUtilized over everyone: below 60%, never onboarding; sorted by name
+  assert.deepEqual(new Set(ids), new Set(m.team.kpis.underUtilized.map((b) => b.id)));
+  assert.ok(ids.includes('e04') && ids.includes('e05')); // scenario 1 (20%) and employee A (33%)
+  assert.equal(ids.includes('e10'), false); // employee B (70%)
+  assert.equal(ids.includes('e14'), false); // onboarding
+  assert.deepEqual(available.map((p) => p.name), [...available.map((p) => p.name)].sort((a, b) => a.localeCompare(b)));
+
+  const e04 = available.find((p) => p.employeeId === 'e04');
+
+  assert.equal(e04.utilization, 20);
+  assert.equal(e04.freeHours, 24); // 30 h left − 6 h remaining
+  assert.ok(e04.pods.some((p) => p.podId === 'rum'));
+
+  const tickets = unassignedWork(m);
+
+  assert.equal(tickets.length, m.team.unassigned.items.filter((i) => i.status !== 'Done').length);
+  assert.ok(tickets.some((t) => t.podId === null)); // Unmapped work
+  assert.ok(tickets.some((t) => !t.estimated)); // scenario 9
+  assert.equal(
+    tickets.filter((t) => t.podId === 'rum').reduce((s, t) => s + t.remainingHours, 0),
+    podOpenWork(m, 'rum').unassignedHours,
+  );
+
+  const row = podRow(m, 'rum');
+
+  assert.equal(row.dedicated + row.shared, row.members);
+  assert.equal(row.unassignedHours, 128);
+  assert.equal(row.attributed, podEffort(m, 'rum').attributed);
+  assert.equal(row.blocked, staleBlocked(m, 'rum').blocked.length);
+  assert.equal('utilization' in row || 'fte' in row || 'capacity' in row, false);
+
+  // outside the live sprint: no forecast list; a closed period has no unassigned queue either
+  const closed = seeded('s:S42');
+
+  assert.equal(availableForMore(closed), null);
+  assert.equal(unassignedWork(closed), null);
+  assert.equal(podRow(closed, 'rum').remainingHours, null);
+});
+
+test('detail (11.3): member table, heatmap rows and a release by sprint over the members, one forecast per person', () => {
+  const m = seeded(ACTIVE);
+
+  for (const podId of ['rum', 'logs', 'net']) {
+    const rows = memberTable(m, podId);
+    const members = rows.filter((r) => !r.contributor).map((r) => r.employeeId);
+
+    assert.deepEqual(new Set(members), new Set(m.memberships.filter((x) => x.podId === podId).map((x) => x.employeeId)));
+    assert.deepEqual(rows.map((r) => r.name), [...rows.map((r) => r.name)].sort((a, b) => a.localeCompare(b)));
+    // the effort split sums to the POD's attributed effort: members plus contributors
+    assert.equal(Math.round(rows.reduce((s, r) => s + r.effortHere, 0) * 100) / 100, podEffort(m, podId).attributed);
+
+    for (const r of rows.filter((x) => x.contributor)) {
+      assert.ok(r.effortHere > 0);
+    }
+  }
+
+  // scenario 8: a Logs member's effort on NET items makes them a NET contributor (Sprint 42: the live sprint's first
+  // days have no non-member effort)
+  const net42 = memberTable(seeded('s:S42'), 'net').filter((r) => r.contributor);
+
+  assert.deepEqual(net42.map((r) => r.employeeId), ['e06']);
+  assert.equal(net42[0].kind, 'Dedicated'); // Dedicated in Logs
+
+  // scenario 3: one forecast and one heatmap row for e12, the same in every POD
+  const e12 = ['rum', 'logs', 'net'].map((id) => memberTable(m, id).find((r) => r.employeeId === 'e12'));
+  const heat = ['rum', 'logs', 'net'].map((id) => memberHeatmap(m, id).rows.find((r) => r.id === 'e12'));
+
+  assert.equal(e12[0].person.utilization, 120);
+  assert.equal(e12[0].kind, 'Shared');
+  assert.equal(e12[0].freeHours, -6);
+  assert.deepEqual(e12[1].person, e12[0].person);
+  assert.deepEqual(e12[2].person, e12[0].person);
+  assert.deepEqual(heat[1], heat[0]);
+  assert.deepEqual(heat[2], heat[0]);
+  assert.deepEqual(heat[0].cells.filter((c) => c.kind === 'planned').map((c) => c.value), [120, 120, 120, 120, 120]);
+
+  // closed: no free hours; release: no heatmap, utilization by sprint over the members only
+  assert.equal(memberTable(seeded('s:S42'), 'rum')[0].freeHours, null);
+  assert.deepEqual(membersBySprint(m, 'rum'), []);
+
+  const release = seeded('r:8.2');
+  const rumIds = new Set(release.memberships.filter((x) => x.podId === 'rum').map((x) => x.employeeId));
+
+  assert.equal(memberHeatmap(release, 'rum'), null);
+  assert.deepEqual(
+    membersBySprint(release, 'rum'),
+    utilizationBySprint(
+      [{ key: 's:S42', short: 's:S42' }, { key: ACTIVE, short: ACTIVE }],
+      release.employees.filter((e) => rumIds.has(e.id)),
+      undefined,
+      { activeSprint: ACTIVE },
+    ),
+  );
+});
+
+test('member drawer (11.4): the scenario 3 forecast by owning POD, the unestimated count, contribution and contributed-not-assigned', () => {
+  const m = seeded(ACTIVE);
+  const d = memberDetail(m, 'e12');
+
+  // People's forecast, as is: 5 days × 6 h = 30 h, 36 h remaining → 120%
+  assert.equal(d.forecast, m.team.people.find((p) => p.id === 'e12').forecast);
+  assert.equal(d.forecast.capacityDays, 5);
+  assert.equal(d.forecast.capacityHoursLeft, 30);
+  assert.equal(d.forecast.remainingHours, 36);
+  assert.equal(d.forecast.util, 120);
+  assert.deepEqual(
+    d.byPod.map((r) => [r.podId, r.hours]),
+    [['logs', 18], ['net', 12], ['rum', 6]],
+  );
+  assert.equal(d.forecastIssues.length, d.forecast.issues.length);
+  assert.equal(d.kind, 'Shared');
+
+  // scenario 9: a member with an unestimated open issue
+  assert.equal(memberDetail(m, 'e16').unestimated, 1);
+  assert.equal(d.unestimated, 0);
+
+  // scenario 10: excluded leave days come with the forecast
+  assert.equal(memberDetail(m, 'e17').forecast.excluded.length, 2);
+
+  // onboarding: no forecast
+  assert.equal(memberDetail(m, 'e14').forecast, null);
+
+  // contribution reconciles: by POD = the person's issue hours, by activity = their effort
+  const closed = seeded('s:S42');
+  const e06 = memberDetail(closed, 'e06');
+  const people = closed.team.internal.periodPeople.find((p) => p.id === 'e06');
+  const issueTotal = (people.breakdown?.issues ?? []).reduce((s, i) => s + i.hours, 0);
+
+  assert.equal(Math.round(e06.contributionByPod.reduce((s, r) => s + r.hours, 0) * 100) / 100, Math.round(issueTotal * 100) / 100);
+  assert.ok(e06.contributionByPod.some((r) => r.podId === 'net')); // scenario 8: effort on NET items
+  assert.equal(Math.round(e06.contributionByActivity.reduce((s, r) => s + r.hours, 0) * 100) / 100, e06.effortTotal);
+  assert.equal(e06.forecast, null);
+
+  // contributed, not assigned: never their own tickets
+  const items = new Map(closed.team.internal.period.items.map((it) => [it.key, it]));
+
+  assert.ok(e06.contributedNotAssigned.length > 0);
+
+  for (const t of e06.contributedNotAssigned) {
+    assert.notEqual(items.get(t.key).assigneeId, 'e06');
+  }
+
+  for (const t of e06.completed) {
+    assert.equal(items.get(t.key).assigneeId, 'e06');
+    assert.equal(items.get(t.key).status, 'Done');
+  }
 });
 
 test('no FTE, allocation or POD-level utilization field', () => {

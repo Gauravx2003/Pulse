@@ -191,6 +191,27 @@ export function classify(employeeId, context = podState) {
   return { kind, podIds };
 }
 
+/** The id a POD being created has in `afterSave`, until `savePod` gives it a real one. */
+export const DRAFT_POD_ID = '__draft';
+
+/**
+ * The configuration as it will be once a draft POD is saved (Manage PODs shows each member's classification "after
+ * save"): `{ pods, memberships }` with the draft's details and members in place of the stored ones. A new POD (no
+ * `id`) takes `DRAFT_POD_ID`. Pure: nothing is saved.
+ */
+export function afterSave(pod, members, context = podState) {
+  const id = pod?.id && context.pods.some((p) => p.id === pod.id) ? pod.id : DRAFT_POD_ID;
+  const draft = { ...pod, id, active: pod?.active !== false };
+
+  return {
+    pods: [...context.pods.filter((p) => p.id !== id), draft],
+    memberships: [
+      ...context.memberships.filter((m) => m.podId !== id),
+      ...[...new Set((members ?? []).map((m) => m.employeeId))].map((employeeId) => ({ podId: id, employeeId })),
+    ],
+  };
+}
+
 /**
  * The items whose Owning POD value equals `value`, ignoring case and surrounding spaces (decision 5). Counting only:
  * it never changes an item. An empty value matches nothing.

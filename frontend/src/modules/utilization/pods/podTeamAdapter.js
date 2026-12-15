@@ -1632,6 +1632,8 @@ function closedTeam(period, roster, rules, options) {
       looseIssues: [],
       toDo: {},
       applied: [],
+      // the simulated assignments a release's live sprint applies (its utilization by sprint), for POD views
+      assignments: options.assignments ?? [],
       periodRows: closed.rows,
       periodPeople: roster.map((e) => closed.table.get(e.id)),
     },
@@ -1827,6 +1829,14 @@ export function podRebalance(team, memberIds, rules = RULES) {
   return rebalance(team.internal.loadRows.filter((r) => ids.has(r.id)), team.internal.toDo, anyone, rules);
 }
 
+/**
+ * A person's free focus hours in the live (or planned) sprint: capacity left (`cap` × `focus`) − remaining hours, as
+ * the rebalance projection reads them. Negative when the person is above 100%.
+ */
+export function freeHours(row, rules = RULES) {
+  return round2(number(row, 'cap') * (rules.focus ?? 6) - number(row, 'rem'));
+}
+
 /** Why a person is not free for more work: the rebalance target rule, failed parts in this order. */
 export const NOT_FREE_REASONS = Object.freeze({
   onboarding: 'On an onboarding plan',
@@ -1936,7 +1946,7 @@ export function capacityFit(team, itemKey, hours, podId, { includeAll = false, m
       const rem = round2(number(row, 'rem'));
       const open = (team.internal.liveIssues[row.id] ?? []).filter((issue) => issue.status !== 'Done');
       const unestimatedCount = open.filter((issue) => items.get(issue.key)?.estimated === false && !issue.simulated).length;
-      const now = { util: row.util, band: row.band, freeHours: round2(capacityHoursLeft - rem), remainingHours: rem };
+      const now = { util: row.util, band: row.band, freeHours: freeHours(row, rules), remainingHours: rem };
       let after = null;
       let fit = null;
 

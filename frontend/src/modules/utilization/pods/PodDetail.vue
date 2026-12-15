@@ -1,53 +1,76 @@
 <script setup>
-// One POD's detail (change pod-utilization-prototype, tasks 4.2 and 8.3, spec work/pod-utilization "POD detail"):
-// the collective summary KPIs, the POD effort distribution by work type, the cross-functional contribution matrix,
-// members, the member heatmap, the status distribution, the
-// filterable work items, phase bottlenecks, blocked and stale work, quality and the members shared with other PODs.
-// Every figure comes from podMetrics; this component only formats them. People are listed by name, never ranked by
-// utilization, and no one's mix of work types, score or target is shown (design decision 11).
+// One POD's detail (change pod-utilization-prototype, tasks 4.2, 8.3 and 11.3, design decisions 2, 3, 6, 7 and 11;
+// spec work/pod-utilization "POD detail" and "Member utilization and forecast"). Its KPIs; Member utilization &
+// forecast (People's daily heatmap rows and live table figures for its members, plus role, membership, effort here and
+// elsewhere and free hours); the per-POD rebalance suggestion; its unassigned (or upcoming) tickets; the effort
+// distribution and contribution matrix; status, work items, phase bottlenecks, blocked and stale work, and quality.
+// Every figure comes from the Team utilization rows (`teamFor`) through podMetrics; this component only formats them.
+// People are listed by name, never ranked, and no POD utilization is shown (a person has one forecast in every POD).
 import { computed, reactive, ref, watch } from 'vue';
 import { Badge, StatTile, statusTone, TeamHeatmap, UtilizationMeter } from '@/kit/index.js';
-import { PlCard, PlField, PlKpiRow, PlTable } from '@/ui/index.js';
-import { hours, num, pct } from '../../work/presentation.js';
+import { PlAlert, PlCard, PlField, PlKpiRow, PlTable } from '@/ui/index.js';
+import { formatDate } from '@/ui/format.js';
+import { band, hours, initials, num, pct, val } from '../../work/presentation.js';
 import BuildPie from '../../pull_requests/BuildPie.vue';
 import PhaseBottlenecksCard from '../PhaseBottlenecksCard.vue';
-import { ITEM_TYPES, STATUSES } from './podMock.js';
+import { dayTip, forecastTip } from '../heatmapPresentation.js';
+import { ITEM_TYPES, ROLES, STATUSES } from './podMock.js';
 import {
-  bandOf,
   bottlenecks,
-  DEMO_BANDS,
   contributionMatrix,
   effortDistribution,
-  heatmapRows,
-  memberRows,
-  podSummary,
+  memberHeatmap,
+  memberIds,
+  membersBySprint,
+  memberTable,
+  podEffort,
+  podItems,
+  podOpenWork,
+  podRow,
   quality,
-  STALE_DAYS,
   staleBlocked,
   statusDistribution,
-} from './podMetricsLegacy.js';
+} from './podMetrics.js';
+import { podRebalance, RULES } from './podTeamAdapter.js';
 import PodItemDrawer from './PodItemDrawer.vue';
+import PodMemberDrawer from './PodMemberDrawer.vue';
 
 const props = defineProps({
-  /** `{ pods, memberships, employees, period }` (podMetrics) */
+  /** `{ pods, memberships, employees, team }` (podMetrics) */
   model: { type: Object, required: true },
   pod: { type: Object, required: true },
   periodLabel: { type: String, default: '' },
+  /** The live sprint's label, for the note outside it. */
+  liveLabel: { type: String, default: '' },
 });
 
-defineEmits(['back']);
+const emit = defineEmits(['back', 'assign', 'live']);
 
-const LEGEND = [...DEMO_BANDS.map((b) => ({ band: b.tone, label: b.label })), { label: 'Leave' }];
+// People's legend (TeamUtilizationView): the band names only, their limits are rules
+const LEGEND = [
+  { band: 'info', label: 'Under' },
+  { band: 'ok', label: 'Healthy' },
+  { band: 'accent', label: 'At capacity' },
+  { band: 'warn', label: 'Over' },
+  { band: 'danger', label: 'Critical' },
+  { label: 'Leave, visit, training or not joined yet' },
+];
 
-const MEMBER_COLUMNS = [
-  { key: 'name', label: 'Member' },
+const HISTORY_LEGEND = [...LEGEND.slice(0, 5), { label: 'Leave, visit or not joined yet' }];
+
+const LIVE_MEMBER_COLUMNS = [
+  { key: 'person', label: 'Member', sortBy: 'name' },
   { key: 'role', label: 'Role' },
-  { key: 'allocationText', label: 'Allocation', num: true, sortBy: 'allocation' },
-  { key: 'availableText', label: 'Available', num: true, sortBy: 'available' },
-  { key: 'capacityText', label: 'Capacity', num: true, sortBy: 'capacity' },
-  { key: 'effortText', label: 'Effort', num: true, sortBy: 'effort' },
-  { key: 'utilization', label: 'Utilization', sortBy: 'utilization' },
-  { key: 'otherPods', label: 'Other PODs', num: true },
+  { key: 'membership', label: 'Membership' },
+  { key: 'open', label: 'Open', num: true },
+  { key: 'stale', label: 'Stale', sortBy: 'staleCount' },
+  { key: 'overdue', label: 'Overdue', sortBy: 'overdueCount' },
+  { key: 'work', label: 'Work', num: true, sortBy: 'workDays' },
+  { key: 'capacity', label: 'Capacity', num: true, sortBy: 'capacityDays' },
+  { key: 'utilization', label: 'Forecast', sortBy: 'utilizationValue' },
+  { key: 'free', label: 'Free', num: true, sortBy: 'freeHours' },
+  { key: 'here', label: 'Effort here', num: true, sortBy: 'effortHere' },
+  { key: 'elsewhere', label: 'Effort elsewhere', num: true, sortBy: 'effortElsewhere' },
 ];
 
 const ITEM_COLUMNS = [
@@ -58,6 +81,14 @@ const ITEM_COLUMNS = [
   { key: 'assignee', label: 'Assignee' },
   { key: 'committedText', label: 'Committed' },
   { key: 'remainingText', label: 'Remaining', num: true, sortBy: 'remainingHours' },
+];
+
+const TICKET_COLUMNS = [
+  { key: 'key', label: 'Key' },
+  { key: 'summary', label: 'Summary' },
+  { key: 'priority', label: 'Priority' },
+  { key: 'dueText', label: 'Due', sortBy: 'dueDate' },
+  { key: 'remaining', label: 'Remaining', num: true, sortBy: 'remainingHours' },
 ];
 
 const BLOCKED_COLUMNS = [
@@ -81,27 +112,188 @@ const BUG_COLUMNS = [
   { key: 'assignee', label: 'Assignee' },
 ];
 
-const SHARED_COLUMNS = [
-  { key: 'name', label: 'Member' },
-  { key: 'role', label: 'Role' },
-  { key: 'here', label: 'This POD', num: true },
-  { key: 'others', label: 'Other PODs' },
-  { key: 'totalText', label: 'Total planned', num: true, sortBy: 'total' },
-];
+const KIND_TONES = { Dedicated: 'ok', Shared: 'brand', Unassigned: '' };
 
 function itemTone(status) {
   return status === 'Blocked' ? 'danger' : statusTone(status);
 }
 
-function meterOf(utilization) {
-  return utilization == null ? null : { value: Math.round(utilization), tone: bandOf(utilization).tone };
+// People's meter scale (TeamUtilizationView.meterWidth)
+function meterWidth(value) {
+  return `${(Math.min(Math.max(value, 0), 140) / 140) * 100}%`;
 }
+
+const layout = computed(() => props.model.team?.internal?.layout ?? 'closed');
+
+const live = computed(() => layout.value === 'live');
+
+const planned = computed(() => layout.value === 'planned');
 
 const employees = computed(() => new Map(props.model.employees.map((e) => [e.id, e])));
 
-const summary = computed(() => podSummary(props.model, props.pod.id));
+// ---- KPIs
 
-const summaryBand = computed(() => bandOf(summary.value.utilization));
+const figures = computed(() => podRow(props.model, props.pod.id));
+
+const effort = computed(() => podEffort(props.model, props.pod.id));
+
+const effortFoot = computed(() => {
+  const e = effort.value;
+  return `${hours(e.dedicated)} dedicated · ${hours(e.shared)} shared · ${hours(e.nonMember)} non-members`;
+});
+
+// ---- Member utilization & forecast
+
+const members = computed(() => memberTable(props.model, props.pod.id));
+
+const memberRows = computed(() =>
+  members.value.map((m) => {
+    const p = m.person ?? {};
+    const b = band(p.band);
+    const utilization = val(p.utilization);
+
+    return {
+      id: m.employeeId,
+      name: m.name,
+      person: m.name,
+      initials: initials(m.name),
+      role: m.role,
+      kind: m.kind,
+      contributor: m.contributor,
+      membership: m.contributor ? 'Contributor' : m.kind,
+      open: num(p.open, 0),
+      staleCount: val(p.stale) ?? 0,
+      overdueCount: val(p.overdue) ?? 0,
+      workDays: val(p.work),
+      capacityDays: val(p.capacity),
+      work: p.work == null ? '—' : `${num(p.work)} d`,
+      capacity: p.capacity == null ? '—' : `${num(p.capacity, 0)} d`,
+      utilizationValue: utilization,
+      band: b,
+      onboarding: !!p.onboarding,
+      freeHours: m.freeHours,
+      free: m.freeHours == null ? '—' : hours(m.freeHours),
+      effortHere: m.effortHere,
+      effortElsewhere: m.effortElsewhere,
+      here: hours(m.effortHere),
+      elsewhere: hours(m.effortElsewhere),
+    };
+  }),
+);
+
+const memberColumns = computed(() => {
+  if (live.value) {
+    return LIVE_MEMBER_COLUMNS;
+  }
+
+  return [
+    ...LIVE_MEMBER_COLUMNS.slice(0, 3),
+    { key: 'utilization', label: planned.value ? 'Planned load' : 'Period utilization', sortBy: 'utilizationValue' },
+    ...(planned.value ? [{ key: 'free', label: 'Free', num: true, sortBy: 'freeHours' }] : []),
+    ...LIVE_MEMBER_COLUMNS.slice(-2),
+  ];
+});
+
+const memberFilters = reactive({ role: '', membership: '', band: '' });
+
+const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: r }));
+const MEMBERSHIP_OPTIONS = ['Dedicated', 'Shared', 'Contributor'].map((m) => ({ value: m, label: m }));
+const BAND_OPTIONS = LEGEND.slice(0, 5).map((b) => ({ value: b.label, label: b.label }));
+
+const memberFiltered = computed(() => !!(memberFilters.role || memberFilters.membership || memberFilters.band));
+
+function clearMemberFilters() {
+  memberFilters.role = '';
+  memberFilters.membership = '';
+  memberFilters.band = '';
+}
+
+const shownMembers = computed(() =>
+  memberRows.value.filter(
+    (m) =>
+      (!memberFilters.role || m.role === memberFilters.role) &&
+      (!memberFilters.membership || m.membership === memberFilters.membership) &&
+      (!memberFilters.band || (!m.onboarding && m.band.label === memberFilters.band)),
+  ),
+);
+
+const memberCount = computed(() => memberRows.value.filter((m) => !m.contributor).length);
+
+// People's heatmap rows for the members and contributors, with People's tooltips (TeamUtilizationView.cellTip)
+function cellTip(cell, row) {
+  if (cell.label) {
+    return null;
+  }
+
+  if (cell.kind === 'logged' && cell.breakdown) {
+    return dayTip(cell);
+  }
+
+  return cell.kind === 'planned' && row.forecast ? forecastTip(cell, row.forecast) : null;
+}
+
+const heatmap = computed(() => {
+  const h = memberHeatmap(props.model, props.pod.id);
+
+  if (!h || !h.days.length) {
+    return null;
+  }
+
+  const contributors = new Set(members.value.filter((m) => m.contributor).map((m) => m.employeeId));
+
+  return {
+    days: h.days.map((d) => `${formatDate(d).split(' ')[0]}${live.value && d === h.today ? ' ●' : ''}`),
+    rows: h.rows.map((r) => ({
+      id: r.id,
+      name: contributors.has(r.id) ? `${r.name} (contributor)` : r.name,
+      initials: initials(r.name),
+      cells: (r.cells ?? []).map((c) =>
+        c.label ? { label: c.label } : { value: num(c.value, 0), band: band(c.band).tone, tip: cellTip(c, r) },
+      ),
+      avg: r.onboarding ? '—' : 'avg' in r ? (r.avg == null ? '—' : pct(r.avg)) : pct(r.now),
+    })),
+  };
+});
+
+const heatmapCaption = computed(() =>
+  live.value
+    ? 'People’s daily utilization for this POD’s members · before today: issues in progress and worklogs · today onward: remaining ÷ capacity left, across every POD · hover a day for its issues'
+    : 'People’s daily utilization for this POD’s members · issues in progress and worklogs per working day, across every POD · hover a day for its issues',
+);
+
+const bySprint = computed(() =>
+  membersBySprint(props.model, props.pod.id).map((x) => ({
+    period: x.period,
+    label: `${x.short}${x.live ? ' · forecast' : ''}`,
+    value: val(x.utilization) ?? 0,
+    tone: band(x.band).tone || 'ok',
+  })),
+);
+
+// the per-POD rebalance suggestion over the members' live rows (no skills, no Jira link)
+const suggestion = computed(() => podRebalance(props.model.team, memberIds(props.model, props.pod.id), RULES));
+
+// ---- unassigned (live) or upcoming (planned sprint) tickets
+
+const openWork = computed(() => podOpenWork(props.model, props.pod.id));
+
+const ticketRows = computed(() => {
+  const items = new Map(podItems(props.model, props.pod.id).map((it) => [it.key, it]));
+
+  return (openWork.value?.unassigned ?? []).map((t) => {
+    const it = items.get(t.key);
+
+    return {
+      ...t,
+      priority: it?.priority ?? '—',
+      dueDate: it?.dueDate ?? null,
+      dueText: it?.dueDate ? formatDate(it.dueDate) : '—',
+      remaining: t.estimated ? hours(t.remainingHours) : 'No estimate',
+    };
+  });
+});
+
+// ---- effort distribution and contribution matrix (kept)
 
 // a share of the POD's effort per work type, never a utilization: no capacity is allocated per work type
 const distribution = computed(() => effortDistribution(props.model, props.pod.id));
@@ -141,25 +333,7 @@ const matrixRows = computed(() => [
   },
 ]);
 
-const members = computed(() =>
-  memberRows(props.model, props.pod.id).map((m) => ({
-    ...m,
-    id: m.employeeId,
-    allocationText: `${m.allocation}%`,
-    availableText: hours(m.available),
-    capacityText: hours(m.capacity),
-    effortText: hours(m.effort),
-    meter: meterOf(m.utilization),
-  })),
-);
-
-const heatmap = computed(() => heatmapRows(props.model, props.pod.id));
-
-const heatmapCaption = computed(() =>
-  props.model.period.kind === 'release'
-    ? 'Effort on this POD’s items ÷ (daily hours × allocation), one column per week · a week fully on leave reads Leave · click a member for their items'
-    : 'Effort on this POD’s items ÷ (daily hours × allocation), one column per working day · click a member for their items',
-);
+// ---- status, bottlenecks, blocked and stale, quality
 
 const statuses = computed(() => statusDistribution(props.model, props.pod.id));
 
@@ -180,33 +354,6 @@ const bugs = computed(() => {
   return { ...q, items: q.items.map((i) => ({ ...i, assignee: i.assignee ?? 'Unassigned' })) };
 });
 
-// members who also sit in other PODs, with their allocation there and their total planned share
-const shared = computed(() => {
-  const pods = new Map(props.model.pods.map((p) => [p.id, p]));
-
-  return members.value
-    .filter((m) => m.otherPods > 0)
-    .map((m) => {
-      const others = props.model.memberships.filter((x) => x.employeeId === m.employeeId && x.podId !== props.pod.id);
-      // transition (task 9): memberships carry no allocation; 11.3 replaces this card
-      const total = m.allocation + others.reduce((s, x) => s + (x.allocation ?? 100), 0);
-
-      return {
-        id: m.employeeId,
-        name: m.name,
-        initials: m.initials,
-        role: m.role,
-        here: `${m.allocation}%`,
-        others: others
-          .map((x) => `${pods.get(x.podId)?.name ?? x.podId} ${x.allocation ?? 100}%`)
-          .sort()
-          .join(' · '),
-        total,
-        totalText: `${total}%`,
-      };
-    });
-});
-
 // ---- work item filters
 
 const filters = reactive({ status: '', type: '', assignee: '' });
@@ -220,13 +367,12 @@ function clearFilters() {
 }
 
 const items = computed(() =>
-  props.model.period.items
-    .filter((i) => String(i.owningPod ?? '').toLowerCase() === props.pod.owningPodValue.toLowerCase())
+  podItems(props.model, props.pod.id)
     .map((i) => ({
       ...i,
       assignee: employees.value.get(i.assigneeId)?.name ?? 'Unassigned',
       committedText: i.committed ? 'Yes' : 'No',
-      remainingText: i.status === 'Done' ? '0 h' : hours(i.remainingHours),
+      remainingText: i.status === 'Done' ? '0 h' : i.estimated === false ? 'No estimate' : hours(i.remainingHours),
     }))
     .sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true })),
 );
@@ -257,61 +403,187 @@ function showStatus(status) {
   itemsCard.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
-function showAssignee(id) {
-  clearFilters();
-  filters.assignee = id;
-  itemsCard.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-}
+// ---- member and item drawers
 
-// ---- item drawer
+const memberId = ref(null);
+
+// the member drawer to reopen when an item opened from it closes (one drawer at a time, as in People)
+const memberReturn = ref(null);
 
 const openKey = ref(null);
+
+function openMember(id) {
+  memberId.value = id;
+}
+
+function openMemberCell({ id }) {
+  openMember(id);
+}
+
+function openItemFromMember(key) {
+  memberReturn.value = memberId.value;
+  memberId.value = null;
+  openKey.value = key;
+}
+
+function itemClosed() {
+  openKey.value = null;
+
+  if (memberReturn.value) {
+    memberId.value = memberReturn.value;
+    memberReturn.value = null;
+  }
+}
 
 watch(
   () => props.pod.id,
   () => {
     clearFilters();
+    clearMemberFilters();
     openKey.value = null;
+    memberId.value = null;
+    memberReturn.value = null;
   },
 );
 </script>
 
 <template>
   <div class="detail-bar">
-    <button type="button" class="pl-btn pl-btn-sm" @click="$emit('back')"><span aria-hidden="true">←</span> Back to PODs</button>
+    <button type="button" class="pl-btn pl-btn-sm" @click="emit('back')"><span aria-hidden="true">←</span> Back to PODs</button>
     <span class="pl-caption">{{ pod.code }} · {{ periodLabel }}</span>
     <Badge v-if="pod.active === false" text="Inactive" />
   </div>
 
-  <PlKpiRow :columns="4" :label="`${pod.name} this period`">
-    <StatTile eyebrow="Members" :value="num(summary.members, 0)" :foot="`${num(summary.fte, 2)} effective FTE`" badge="Demo" badge-tone="accent" />
-    <StatTile eyebrow="Allocated capacity" :value="num(summary.capacity)" unit="h" foot="available hours × allocation" badge="Demo" badge-tone="accent" />
+  <PlKpiRow :columns="5" :label="`${pod.name} this period`">
+    <StatTile eyebrow="Dedicated members" :value="num(figures.dedicated, 0)" foot="in this POD only" badge="Demo" badge-tone="accent" />
+    <StatTile eyebrow="Shared members" :value="num(figures.shared, 0)" foot="also in other PODs" badge="Demo" badge-tone="accent" />
+    <StatTile eyebrow="Attributed effort" :value="num(figures.attributed)" unit="h" :foot="effortFoot" badge="Demo" badge-tone="accent" />
     <StatTile
-      eyebrow="Consumed effort"
-      :value="num(summary.effort)"
-      unit="h"
-      :foot="summary.nonMemberEffort ? `${hours(summary.nonMemberEffort)} from non-members` : 'all from members'"
+      eyebrow="Remaining work"
+      :value="figures.remainingHours == null ? '—' : num(figures.remainingHours)"
+      :unit="figures.remainingHours == null ? '' : 'h'"
+      :foot="figures.remainingHours == null ? 'live or planned sprint only' : `assigned open issues · ${hours(figures.unassignedHours)} unassigned`"
       badge="Demo"
       badge-tone="accent"
     />
     <StatTile
-      eyebrow="Utilization"
-      :value="pct(summary.utilization)"
-      foot="effort ÷ capacity"
-      :badge="summaryBand ? `${summaryBand.label} · Demo` : 'Demo'"
-      :badge-tone="summaryBand?.tone ?? 'accent'"
-    />
-    <StatTile
-      eyebrow="Completion"
-      :value="pct(summary.completion)"
-      :foot="`${num(summary.completed, 0)} of ${num(summary.committed, 0)} committed done`"
-      badge="Demo"
+      eyebrow="Unestimated"
+      :value="figures.unestimated == null ? '—' : num(figures.unestimated, 0)"
+      :foot="figures.unestimated == null ? 'live or planned sprint only' : 'open items counted as 0 h'"
+      :badge="figures.unestimated ? 'Check' : 'Demo'"
       badge-tone="accent"
     />
-    <StatTile eyebrow="Blocked" :value="num(summary.blocked, 0)" :foot="`of ${num(summary.items, 0)} items`" badge="Demo" badge-tone="accent" />
-    <StatTile eyebrow="Remaining workload" :value="num(summary.remaining)" unit="h" foot="items not Done" badge="Demo" badge-tone="accent" />
-    <StatTile eyebrow="Production bugs" :value="num(summary.productionBugs, 0)" :foot="`${num(bugs.openProductionBugs, 0)} still open`" badge="Demo" badge-tone="accent" />
   </PlKpiRow>
+
+  <PlAlert v-if="suggestion" badge="Suggestion" tone="accent">
+    {{ suggestion.text }} Advisory only: RM or the POD lead decides, and nothing changes in Jira.
+  </PlAlert>
+
+  <p v-if="!live" class="pl-note live-note">
+    Forecast and capacity fit are shown for the live sprint<template v-if="liveLabel"> ({{ liveLabel }})</template>.
+    <button v-if="liveLabel" type="button" class="pl-btn pl-btn-sm" @click="emit('live')">Open {{ liveLabel }}</button>
+  </p>
+
+  <section class="member-section" :aria-label="`Member utilization and forecast of ${pod.name}`">
+    <h2 class="pl-h2">Member utilization &amp; forecast</h2>
+
+    <div v-if="heatmap && heatmap.rows.length" class="heat-scroll" role="region" :aria-label="`Daily utilization of ${pod.name}’s members`" tabindex="0">
+      <TeamHeatmap
+        title="Daily utilization · Demo"
+        :caption="heatmapCaption"
+        :days="heatmap.days"
+        :rows="heatmap.rows"
+        :legend="live ? LEGEND : HISTORY_LEGEND"
+        interactive-cells
+        :show-avg="!live"
+        @select="openMember"
+        @cell="openMemberCell"
+      />
+    </div>
+
+    <PlCard v-if="bySprint.length" title="Members’ utilization by sprint" subtitle="The members’ load across all their work, as People shows a release · not the POD’s utilization">
+      <template #actions><Badge text="Demo" tone="accent" /></template>
+      <div v-for="x in bySprint" :key="x.period" class="sprint-row">
+        <UtilizationMeter :label="x.label" :value="x.value" :band="x.tone" />
+      </div>
+    </PlCard>
+
+    <PlCard
+      title="Members"
+      :subtitle="`${memberCount} members, by name · ${live ? 'one forecast per person, the same in every POD' : 'their Team utilization rows'} · click a member for their forecast and contribution`"
+    >
+      <template #actions><Badge text="Demo" tone="accent" /></template>
+      <div class="filters">
+        <PlField v-model="memberFilters.role" type="select" label="Role" placeholder="All roles" :options="ROLE_OPTIONS" />
+        <PlField v-model="memberFilters.membership" type="select" label="Membership" placeholder="All" :options="MEMBERSHIP_OPTIONS" />
+        <PlField v-model="memberFilters.band" type="select" label="Band" placeholder="All bands" :options="BAND_OPTIONS" />
+        <button type="button" class="pl-btn pl-btn-sm clear" :disabled="!memberFiltered" @click="clearMemberFilters">Clear</button>
+      </div>
+      <PlTable
+        :columns="memberColumns"
+        :rows="shownMembers"
+        row-key="id"
+        :label="`Members of ${pod.name}`"
+        sortable
+        clickable
+        :empty-text="memberRows.length ? 'No member matches these filters.' : 'This POD has no members. Use Manage PODs to add some.'"
+        @row-click="openMember($event.id)"
+      >
+        <template #cell-person="{ row }">
+          <span class="who"><span class="pl-avatar" aria-hidden="true">{{ row.initials }}</span>{{ row.person }}</span>
+        </template>
+        <template #cell-membership="{ row }">
+          <Badge v-if="row.contributor" text="Contributor" tone="info" />
+          <Badge v-else :text="row.kind" :tone="KIND_TONES[row.kind]" />
+        </template>
+        <template #cell-stale="{ row }">
+          <Badge :text="row.staleCount ? `${row.staleCount} stale` : 'Fresh'" :tone="row.staleCount ? 'accent' : 'ok'" />
+        </template>
+        <template #cell-overdue="{ row }">
+          <Badge v-if="row.overdueCount" :text="`${row.overdueCount} overdue`" tone="danger" />
+          <span v-else class="pl-caption">—</span>
+        </template>
+        <template #cell-utilization="{ row }">
+          <span v-if="row.onboarding" class="meter-cell"><Badge text="Onboarding" tone="info" /></span>
+          <span v-else-if="row.utilizationValue == null" class="pl-caption">—</span>
+          <span v-else class="meter-cell">
+            <span class="pl-meter" aria-hidden="true">
+              <span class="pl-meter-fill" :class="row.band.tone && row.band.tone !== 'ok' ? `is-${row.band.tone}` : ''" :style="{ width: meterWidth(row.utilizationValue) }" />
+            </span>
+            <Badge :text="`${num(row.utilizationValue, 0)}%`" :tone="row.band.tone" />
+          </span>
+        </template>
+      </PlTable>
+      <p class="pl-caption">
+        Issue counts and hours show load, not productivity or performance. Role is context only. A contributor logged effort on
+        this POD’s items without being a member: their effort counts here, and they add no member.
+      </p>
+    </PlCard>
+  </section>
+
+  <PlCard
+    v-if="openWork"
+    :title="planned ? 'Upcoming unassigned work' : 'Unassigned work'"
+    :subtitle="`${ticketRows.length} open tickets with no assignee · ${hours(openWork.unassignedHours)}${planned ? ' · judged on the planned load' : ''} · click a ticket for its capacity fit`"
+  >
+    <template #actions><Badge text="Demo" tone="accent" /></template>
+    <PlTable
+      :columns="TICKET_COLUMNS"
+      :rows="ticketRows"
+      row-key="key"
+      :label="`Unassigned work of ${pod.name}`"
+      sortable
+      clickable
+      empty-text="Every open ticket of this POD has an assignee."
+      @row-click="emit('assign', $event.key)"
+    >
+      <template #cell-key="{ row }"><span class="pl-key nowrap">{{ row.key }}</span></template>
+      <template #cell-remaining="{ row }">
+        <Badge v-if="!row.estimated" text="No estimate" tone="accent" />
+        <span v-else class="pl-mono">{{ row.remaining }}</span>
+      </template>
+    </PlTable>
+  </PlCard>
 
   <div class="pod-grid">
     <PlCard title="POD effort distribution" :subtitle="`${hours(distribution.total)} of effort on ${pod.name}’s items, by type of work · share of effort, not utilization`">
@@ -326,16 +598,16 @@ watch(
       />
     </PlCard>
 
-    <PlCard title="Work item status" :subtitle="`${num(summary.items, 0)} items owned by ${pod.name} · click a status to filter the items`">
+    <PlCard title="Work item status" :subtitle="`${items.length} items owned by ${pod.name} · click a status to filter the items`">
       <template #actions><Badge text="Demo" tone="accent" /></template>
       <ul class="status-list">
-        <li v-for="s in statuses" :key="s.status">
-          <button type="button" class="status-btn" @click="showStatus(s.status)">
-            <Badge :text="s.status" :tone="itemTone(s.status)" />
-            <span class="pl-meter" aria-hidden="true"><span class="pl-meter-fill" :style="{ width: `${s.share ?? 0}%` }" /></span>
-            <span class="pl-mono">{{ s.count }}</span>
-            <span class="pl-mono pl-caption">{{ pct(s.share) }}</span>
-            <span class="pl-sr-only">: show the {{ s.status }} items</span>
+        <li v-for="x in statuses" :key="x.status">
+          <button type="button" class="status-btn" @click="showStatus(x.status)">
+            <Badge :text="x.status" :tone="itemTone(x.status)" />
+            <span class="pl-meter" aria-hidden="true"><span class="pl-meter-fill" :style="{ width: `${x.share ?? 0}%` }" /></span>
+            <span class="pl-mono">{{ x.count }}</span>
+            <span class="pl-mono pl-caption">{{ pct(x.share) }}</span>
+            <span class="pl-sr-only">: show the {{ x.status }} items</span>
           </button>
         </li>
       </ul>
@@ -364,48 +636,6 @@ watch(
       A primary role is a person’s core expertise, not a limit on their work. Effort from non-members counts under their role.
     </p>
   </PlCard>
-
-  <PlCard title="Members" subtitle="Sorted by name · utilization shows load against allocation, not performance">
-    <template #actions><Badge text="Demo" tone="accent" /></template>
-    <PlTable
-      :columns="MEMBER_COLUMNS"
-      :rows="members"
-      row-key="id"
-      :label="`Members of ${pod.name}`"
-      sortable
-      clickable
-      empty-text="This POD has no members. Use Manage PODs to add some."
-      @row-click="showAssignee($event.id)"
-    >
-      <template #cell-name="{ row }">
-        <span class="who"><span class="pl-avatar" aria-hidden="true">{{ row.initials }}</span>{{ row.name }}</span>
-      </template>
-      <template #cell-utilization="{ row }">
-        <span v-if="row.meter" class="meter-cell">
-          <UtilizationMeter :label="`${row.name} utilization`" :value="row.meter.value" :band="row.meter.tone" />
-        </span>
-        <span v-else class="pl-caption">—</span>
-      </template>
-      <template #cell-otherPods="{ row }">
-        <span class="pl-mono">{{ row.otherPods || '—' }}</span>
-      </template>
-    </PlTable>
-    <p v-if="summary.nonMemberEffort" class="pl-caption">
-      {{ hours(summary.nonMemberEffort) }} of effort on this POD’s items came from people who are not members: it counts toward the POD’s
-      effort, and adds no capacity.
-    </p>
-  </PlCard>
-
-  <div v-if="heatmap.rows.length" class="heat-scroll" role="region" :aria-label="`Member heatmap of ${pod.name}`" tabindex="0">
-    <TeamHeatmap
-      title="Member heatmap · Demo"
-      :caption="heatmapCaption"
-      :days="heatmap.days"
-      :rows="heatmap.rows"
-      :legend="LEGEND"
-      @select="showAssignee"
-    />
-  </div>
 
   <PlCard ref="itemsCard" title="Work items" :subtitle="`${shownItems.length} of ${items.length} items · click an item for its detail`">
     <template #actions><Badge text="Demo" tone="accent" /></template>
@@ -453,7 +683,7 @@ watch(
       </PlTable>
     </PlCard>
 
-    <PlCard title="Stale" :subtitle="`${stuck.stale.length} open items idle ${STALE_DAYS} days or more · longest first`">
+    <PlCard title="Stale" :subtitle="`${stuck.stale.length} open items idle more than ${RULES.staleDays} days (Team utilization’s rule) · longest first`">
       <template #actions><Badge text="Demo" tone="accent" /></template>
       <PlTable
         :columns="STALE_COLUMNS"
@@ -470,52 +700,30 @@ watch(
     </PlCard>
   </div>
 
-  <div class="pod-grid">
-    <PlCard title="Quality" :subtitle="`${num(bugs.bugs, 0)} bugs · ${num(bugs.productionBugs, 0)} from production`">
-      <template #actions><Badge text="Demo" tone="accent" /></template>
-      <div class="severity">
-        <span v-for="(count, severity) in bugs.bySeverity" :key="severity" class="severity-item">
-          <span class="pl-eyebrow">{{ severity }}</span>
-          <span class="pl-mono">{{ count }}</span>
-        </span>
-      </div>
-      <PlTable
-        :columns="BUG_COLUMNS"
-        :rows="bugs.items"
-        row-key="key"
-        :label="`Production bugs of ${pod.name}`"
-        clickable
-        empty-text="No production bug in this period."
-        @row-click="openKey = $event.key"
-      >
-        <template #cell-key="{ row }"><span class="pl-key nowrap">{{ row.key }}</span></template>
-        <template #cell-status="{ row }"><Badge :text="row.status" :tone="itemTone(row.status)" /></template>
-      </PlTable>
-    </PlCard>
+  <PlCard title="Quality" :subtitle="`${num(bugs.bugs, 0)} bugs · ${num(bugs.productionBugs, 0)} from production`">
+    <template #actions><Badge text="Demo" tone="accent" /></template>
+    <div class="severity">
+      <span v-for="(count, severity) in bugs.bySeverity" :key="severity" class="severity-item">
+        <span class="pl-eyebrow">{{ severity }}</span>
+        <span class="pl-mono">{{ count }}</span>
+      </span>
+    </div>
+    <PlTable
+      :columns="BUG_COLUMNS"
+      :rows="bugs.items"
+      row-key="key"
+      :label="`Production bugs of ${pod.name}`"
+      clickable
+      empty-text="No production bug in this period."
+      @row-click="openKey = $event.key"
+    >
+      <template #cell-key="{ row }"><span class="pl-key nowrap">{{ row.key }}</span></template>
+      <template #cell-status="{ row }"><Badge :text="row.status" :tone="itemTone(row.status)" /></template>
+    </PlTable>
+  </PlCard>
 
-    <PlCard title="Shared members" subtitle="Members who also plan time for other PODs · sorted by name">
-      <template #actions><Badge text="Demo" tone="accent" /></template>
-      <PlTable
-        :columns="SHARED_COLUMNS"
-        :rows="shared"
-        row-key="id"
-        :label="`Members of ${pod.name} shared with other PODs`"
-        empty-text="No member of this POD sits in another POD."
-      >
-        <template #cell-name="{ row }">
-          <span class="who"><span class="pl-avatar" aria-hidden="true">{{ row.initials }}</span>{{ row.name }}</span>
-        </template>
-        <template #cell-totalText="{ row }">
-          <span class="nowrap">
-            <span class="pl-mono">{{ row.totalText }}</span>
-            <Badge v-if="row.total > 100" text="Overallocated" tone="danger" class="prod" />
-          </span>
-        </template>
-      </PlTable>
-    </PlCard>
-  </div>
-
-  <PodItemDrawer :item-key="openKey" :model="model" @close="openKey = null" />
+  <PodMemberDrawer :employee-id="memberId" :model="model" :pod-id="pod.id" @close="memberId = null" @item="openItemFromMember" />
+  <PodItemDrawer :item-key="openKey" :model="model" @close="itemClosed" />
 </template>
 
 <style scoped>
@@ -603,24 +811,40 @@ watch(
 }
 
 .meter-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 160px;
+}
+
+.meter-cell .pl-meter {
+  flex: 1 1 80px;
+}
+
+.member-section {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.member-section > * {
+  min-width: 0;
+}
+
+.member-section > h2 {
+  margin: 0;
+}
+
+.live-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sprint-row {
   display: block;
-  min-width: 180px;
-}
-
-/* the meter's own label repeats the row's person, so it stays for screen readers only */
-.meter-cell :deep(.pl-meter-row) {
-  position: relative;
-  grid-template-columns: minmax(100px, 1fr) 48px;
-  padding: 0;
-}
-
-.meter-cell :deep(.pl-meter-row > span:first-child) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+  width: 100%;
 }
 
 .heat-scroll {

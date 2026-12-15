@@ -360,7 +360,7 @@ Kept as they are: the switch (3.1, 3.2), drill-down and drawer (4.3), effort dis
 
 The order follows the demo: overview → POD → member utilization and forecast → unassigned ticket → Best capacity fit → simulation → updated forecast.
 
-- [ ] 11.1 `PodsView.vue` builds `teamFor()` once per period and passes it down. `PodOverview.vue` (minimum for the flow):
+- [x] 11.1 `PodsView.vue` builds `teamFor()` once per period and passes it down. `PodOverview.vue` (minimum for the flow):
   - a comparison table without FTE, capacity or utilization columns
   - an "Available for more work" card (forecast < 60%, sorted by name)
   - an "Unassigned work" card whose rows open the assignment drawer
@@ -368,14 +368,14 @@ The order follows the demo: overview → POD → member utilization and forecast
   Verify: `e2e/pods.spec.js` "overview":
   - three PODs, no "FTE", "Allocation" or POD "Utilization" header
   - an unassigned row opens the drawer
-- [ ] 11.2 `PodManageDialog.vue`: remove allocation and projects/components; add the read-only `MOTADATA` project, the Owning POD value, the JQL preview, the match count with its 0-match warning, and the "Proposed Jira field" note; a members table of name, role, Dedicated/Shared after save, other PODs in `<details>`, membership count and Remove.
+- [x] 11.2 `PodManageDialog.vue`: remove allocation and projects/components; add the read-only `MOTADATA` project, the Owning POD value, the JQL preview, the match count with its 0-match warning, and the "Proposed Jira field" note; a members table of name, role, Dedicated/Shared after save, other PODs in `<details>`, membership count and Remove.
 
   Verify: `e2e/pods.spec.js` "manage":
   - a Dedicated Logs member added to NET shows Shared everywhere
   - the duplicate value is refused
   - the JQL text is shown
   - reload keeps changes, and Reset restores three PODs
-- [ ] 11.3 `PodDetail.vue`:
+- [x] 11.3 `PodDetail.vue`:
   - KPIs (dedicated, shared, attributed, remaining hours, unestimated)
   - **Member utilization & forecast**: `TeamHeatmap` with the members' rows from `teamFor()`, using the shared tooltips, and the member table (People's live columns, plus role, membership, effort here and elsewhere, and free hours; filters for role, membership and band; contributor badge; productivity caption)
   - the unassigned and upcoming card
@@ -393,10 +393,10 @@ The order follows the demo: overview → POD → member utilization and forecast
   - the Blocked filter and Clear work
   - a closed sprint shows the note
   - the scenario 12 suggestion appears in Logs
-- [ ] 11.4 Add `PodMemberDrawer.vue`: the People forecast breakdown lines and issue columns (via `heatmapPresentation.js`), each issue's owning POD, excluded days, the unestimated note, completed items, contribution by POD and activity, and contributed-not-assigned tickets.
+- [x] 11.4 Add `PodMemberDrawer.vue`: the People forecast breakdown lines and issue columns (via `heatmapPresentation.js`), each issue's owning POD, excluded days, the unestimated note, completed items, contribution by POD and activity, and contributed-not-assigned tickets.
 
   Verify: e2e "member": the scenario 3 drawer reads "Capacity left: 5 working days × 6 h focus = 30 h" and "36 h remaining ÷ 30 h capacity left = 120%", with RUM 6 h, Logs 18 h and NET 12 h of issues.
-- [ ] 11.5 Add `PodAssignDrawer.vue`:
+- [x] 11.5 Add `PodAssignDrawer.vue`:
   - the ticket facts and an hours input (required when unestimated)
   - free members (rebalance rule) with sprint fit, then the not-free list with reasons
   - the "include other people" toggle
@@ -410,7 +410,7 @@ The order follows the demo: overview → POD → member utilization and forecast
   - changing the hours changes projections
   - the scenario 6 ticket shows the alert
   - closing without confirming leaves it unassigned
-- [ ] 11.6 Demo-flow e2e: overview → POD → member forecast → unassigned ticket → capacity fit → confirm → the member's cells, table figures and drawer show the new forecast in every POD they belong to and in Shared resources, and they leave "Available for more work" if they cross 60% → a ticket in another POD sees the new forecast → logged cells unchanged → Undo restores.
+- [x] 11.6 Demo-flow e2e: overview → POD → member forecast → unassigned ticket → capacity fit → confirm → the member's cells, table figures and drawer show the new forecast in every POD they belong to and in Shared resources, and they leave "Available for more work" if they cross 60% → a ticket in another POD sees the new forecast → logged cells unchanged → Undo restores.
 
   Verify: the `pods.spec.js` "demo flow" test passes.
 

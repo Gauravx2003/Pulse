@@ -1,47 +1,21 @@
 /**
- * POD utilization prototype: every derived figure, as pure functions (change pod-utilization-prototype, design
- * decisions 5 and 6). No Vue import, so `node --test` loads it as is.
+ * POD utilization prototype: POD figures as aggregations of the Team utilization rows (change
+ * pod-utilization-prototype, design decision 6). No Vue import, so `node --test` loads it as is.
  *
- * Every function takes one `model`: `{ pods, memberships, employees, period }`, where `period` is the result of
- * `generatePeriod`. Utilization is always a total ÷ a total, never a mean of percentages, and every ratio goes
- * through `ratio`, which gives `null` for a zero denominator (the UI shows `—`).
+ * Every function takes one `model`: `{ pods, memberships, employees, team }`, where `team` is the adapter response
+ * (`podTeamAdapter.teamFor`) for the selected period. This module calculates no capacity, utilization, stale,
+ * bottleneck or band figure of its own: it selects people's rows from `team` and passes them to the existing
+ * aggregations (`closedKpis`, `liveKpis`, `sprintMetrics`, `bottleneckCard`), or groups their per-issue hours
+ * (`breakdown.issues[].hours`) by the owning POD of each issue. There is no FTE and no POD utilization percentage.
+ *
+ * Ownership (decision 5): a POD owns the items whose Owning POD value equals its `owningPodValue`, ignoring case and
+ * surrounding spaces. Items no active POD claims are Unmapped work.
+ *
+ * The only new calculations are the effort distribution and the contribution matrix (Pulse has no activity type).
  */
-import { BAND_TONES } from '../../../kit/tones.js';
 import { ROLES, STATUSES, WORK_TYPES } from './podMock.js';
-
-/** An open item idle this many days or more is stale (demo constant). */
-export const STALE_DAYS = 3;
-
-/** An open item waiting this many days or more in Review or QA is a phase bottleneck (demo constant). */
-export const WAIT_DAYS = 2;
-
-/** Stalled rows shown on the bottleneck card; the rest are counted as "+N more". */
-const STALLED_LIMIT = 5;
-
-/**
- * Demo utilization bands, in percent. EXCEPTION to baseline design decision 5 (no band limit in the UI): allowed
- * only because the prototype has no backend. They mirror the default rules of work/team-utilization and the edges
- * of `Workload.band` (under < 60, healthy < 85, at capacity ≤ 100, over ≤ 120, critical above). Production
- * replaces this constant with the CalcService bands.
- */
-export const DEMO_BANDS = [
-  { key: 'under', label: 'Under', below: 60, tone: BAND_TONES[0] },
-  { key: 'healthy', label: 'Healthy', below: 85, tone: BAND_TONES[1] },
-  { key: 'capacity', label: 'At capacity', upTo: 100, tone: BAND_TONES[2] },
-  { key: 'over', label: 'Over', upTo: 120, tone: BAND_TONES[3] },
-  { key: 'critical', label: 'Critical', tone: BAND_TONES[4] },
-];
-
-/** The demo band of a utilization percent, or null for no value. */
-export function bandOf(percent) {
-  if (percent == null || Number.isNaN(Number(percent))) {
-    return null;
-  }
-
-  const v = Number(percent);
-
-  return DEMO_BANDS.find((b) => (b.below != null ? v < b.below : b.upTo != null ? v <= b.upTo : true));
-}
+import { bottleneckCard, closedKpis, issueOf, liveKpis, sprintMetrics } from './podTeamAdapter.js';
+import { classify } from './podStore.js';
 
 /** n ÷ d, or null when d is 0 (or either is missing). */
 export function ratio(n, d) {
@@ -58,9 +32,8 @@ export function percent(n, d) {
   return r == null ? null : r * 100;
 }
 
-function round(value, digits = 2) {
-  const f = 10 ** digits;
-  return Math.round(value * f) / f;
+function round2(value) {
+  return Math.round(value * 100) / 100;
 }
 
 function sum(list, fn = (x) => x) {
@@ -71,400 +44,343 @@ function byName(a, b) {
   return String(a.name).localeCompare(String(b.name));
 }
 
-function initials(name) {
-  return String(name ?? '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('');
+// ---------------------------------------------------------------------------------------------------------------
+// The model's parts
+
+function period(model) {
+  return model.team?.internal?.period ?? { items: [], effort: [] };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Indexes of a period, cached per period object (the period is regenerated only when its key changes)
+/** The closed people rows (`closedKpis` input) of the period, by person id. */
+function periodRows(model) {
+  return new Map((model.team?.internal?.periodRows ?? []).map((r) => [r.id, r]));
+}
 
-const INDEXES = new WeakMap();
+/** The period table rows, with their `breakdown`, by person id. */
+function periodPeople(model) {
+  return new Map((model.team?.internal?.periodPeople ?? []).filter(Boolean).map((r) => [r.id, r]));
+}
 
-function index(period) {
-  let idx = INDEXES.get(period);
-
-  if (idx) {
-    return idx;
-  }
-
-  const itemsByKey = new Map();
-  const itemsByPod = new Map();
-
-  for (const it of period.items ?? []) {
-    itemsByKey.set(it.key, it);
-
-    if (!itemsByPod.has(it.podId)) {
-      itemsByPod.set(it.podId, []);
-    }
-
-    itemsByPod.get(it.podId).push(it);
-  }
-
-  const effortByPod = new Map();
-  const effortByEmployee = new Map();
-
-  for (const e of period.effort ?? []) {
-    const item = itemsByKey.get(e.itemKey);
-
-    if (item) {
-      if (!effortByPod.has(item.podId)) {
-        effortByPod.set(item.podId, []);
-      }
-
-      effortByPod.get(item.podId).push(e);
-    }
-
-    if (!effortByEmployee.has(e.employeeId)) {
-      effortByEmployee.set(e.employeeId, []);
-    }
-
-    effortByEmployee.get(e.employeeId).push(e);
-  }
-
-  const workingSet = new Set(period.workingDays ?? []);
-  const leave = new Set();
-
-  for (const l of period.leave ?? []) {
-    if (workingSet.has(l.date)) {
-      leave.add(`${l.employeeId}|${l.date}`);
-    }
-  }
-
-  idx = { itemsByKey, itemsByPod, effortByPod, effortByEmployee, leave };
-  INDEXES.set(period, idx);
-  return idx;
+/** The live (or planned) load rows (`liveKpis` / `rebalance` input), by person id. */
+function loadRows(model) {
+  return new Map((model.team?.internal?.loadRows ?? []).map((r) => [r.id, r]));
 }
 
 function employeeMap(model) {
   return new Map((model.employees ?? []).map((e) => [e.id, e]));
 }
 
-function membersOf(model, podId) {
-  return (model.memberships ?? []).filter((m) => m.podId === podId);
-}
-
-function podItems(model, podId) {
-  return index(model.period).itemsByPod.get(podId) ?? [];
-}
-
-function podEffort(model, podId) {
-  return index(model.period).effortByPod.get(podId) ?? [];
-}
-
 function activePods(model) {
   return (model.pods ?? []).filter((p) => p.active !== false);
 }
 
-function onLeave(model, employeeId, date) {
-  return index(model.period).leave.has(`${employeeId}|${date}`);
+function ownerKey(value) {
+  const v = value == null ? '' : String(value).trim().toLowerCase();
+  return v || null;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Capacity
+/** The active POD owning an item, or null for Unmapped work. */
+export function owningPodOf(model, item) {
+  const owner = ownerKey(item?.owningPod);
 
-/** Available hours of an employee in the period: (working days − leave days) × daily hours. */
-export function availableHours(employee, period) {
-  if (!employee) {
-    return 0;
+  if (!owner) {
+    return null;
   }
 
-  const leave = index(period).leave;
-  const days = (period.workingDays ?? []).filter((d) => !leave.has(`${employee.id}|${d}`)).length;
-
-  return days * (employee.dailyHours ?? 8);
+  return activePods(model).find((p) => ownerKey(p.owningPodValue) === owner) ?? null;
 }
 
-function memberCapacity(employee, allocation, period) {
-  return availableHours(employee, period) * (allocation / 100);
+/** The items a POD owns (its Owning POD value), in the period. */
+export function podItems(model, podId) {
+  const pod = (model.pods ?? []).find((p) => p.id === podId);
+  const owner = ownerKey(pod?.owningPodValue);
+
+  return owner ? period(model).items.filter((it) => ownerKey(it.owningPod) === owner) : [];
+}
+
+/** The items no active POD claims. */
+export function unmappedItems(model) {
+  return period(model).items.filter((it) => !owningPodOf(model, it));
+}
+
+/** The person ids of a POD's members. */
+export function memberIds(model, podId) {
+  return (model.memberships ?? []).filter((m) => m.podId === podId).map((m) => m.employeeId);
+}
+
+function classOf(model, employeeId) {
+  return classify(employeeId, model).kind;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// POD summary and overview
+// Headcount and classification
 
 /**
- * The figures of one POD: capacity, FTE, effort (member and non-member), utilization, committed, completed,
- * completion, blocked, remaining and production bugs.
+ * Active PODs and the unique people in them (each counted once), split into Dedicated and Shared, plus the people in
+ * no active POD (Unassigned).
  */
-export function podSummary(model, podId) {
-  const pod = (model.pods ?? []).find((p) => p.id === podId);
-  const employees = employeeMap(model);
-  const members = membersOf(model, podId);
-  const memberIds = new Set(members.map((m) => m.employeeId));
-  const capacity = sum(members, (m) => memberCapacity(employees.get(m.employeeId), m.allocation, model.period));
-  const fte = sum(members, (m) => m.allocation / 100);
-  const effortEntries = podEffort(model, podId);
-  const effort = sum(effortEntries, (e) => e.hours);
-  const nonMemberEffort = sum(
-    effortEntries.filter((e) => !memberIds.has(e.employeeId)),
-    (e) => e.hours,
-  );
-  const items = podItems(model, podId);
-  const committedItems = items.filter((i) => i.committed);
-  const completed = committedItems.filter((i) => i.status === 'Done').length;
+export function headcount(model) {
+  const counts = { Dedicated: 0, Shared: 0, Unassigned: 0 };
+
+  for (const e of model.employees ?? []) {
+    counts[classOf(model, e.id)] += 1;
+  }
+
+  return {
+    activePods: activePods(model).length,
+    uniqueMembers: counts.Dedicated + counts.Shared,
+    dedicated: counts.Dedicated,
+    shared: counts.Shared,
+    unassigned: counts.Unassigned,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Effort: the period breakdown's per-issue hours, grouped by owning POD
+
+const ISSUE_HOURS = new WeakMap();
+
+/** Every person's `breakdown.issues[]` as `{ employeeId, key, hours }`, cached per response. */
+function issueHours(model) {
+  const team = model.team;
+
+  if (team && ISSUE_HOURS.has(team)) {
+    return ISSUE_HOURS.get(team);
+  }
+
+  const out = [];
+
+  for (const row of periodPeople(model).values()) {
+    for (const issue of row.breakdown?.issues ?? []) {
+      out.push({ employeeId: row.id, key: issue.key, hours: issue.hours });
+    }
+  }
+
+  if (team) {
+    ISSUE_HOURS.set(team, out);
+  }
+
+  return out;
+}
+
+function ownersByKey(model) {
+  const owners = new Map();
+
+  for (const it of period(model).items) {
+    owners.set(it.key, owningPodOf(model, it)?.id ?? null);
+  }
+
+  return owners;
+}
+
+/**
+ * Effort by owning POD: `{ pods: { [podId]: hours }, unmapped, total }`. Σ pods + unmapped = total = Σ of every
+ * person's `breakdown.issues[].hours`.
+ */
+export function effortByOwner(model) {
+  const owners = ownersByKey(model);
+  const pods = Object.fromEntries(activePods(model).map((p) => [p.id, 0]));
+  let unmapped = 0;
+  let total = 0;
+
+  for (const x of issueHours(model)) {
+    const podId = owners.get(x.key) ?? null;
+    total += x.hours;
+
+    if (podId) {
+      pods[podId] += x.hours;
+    } else {
+      unmapped += x.hours;
+    }
+  }
+
+  return {
+    pods: Object.fromEntries(Object.entries(pods).map(([k, v]) => [k, round2(v)])),
+    unmapped: round2(unmapped),
+    total: round2(total),
+  };
+}
+
+/**
+ * A POD's attributed effort (the hours on its items, whoever logged them), split by the contributor: Dedicated members,
+ * Shared members, and non-members. Also the Dedicated members' hours elsewhere (other PODs and Unmapped work).
+ * `byPerson` maps each contributor to their hours here and elsewhere.
+ */
+export function podEffort(model, podId) {
+  const owners = ownersByKey(model);
+  const members = new Set(memberIds(model, podId));
+  const classes = new Map((model.employees ?? []).map((e) => [e.id, classOf(model, e.id)]));
+  const byPerson = new Map();
+  let attributed = 0;
+  let dedicated = 0;
+  let shared = 0;
+  let nonMember = 0;
+  let dedicatedElsewhere = 0;
+
+  for (const x of issueHours(model)) {
+    const here = owners.get(x.key) === podId;
+    const member = members.has(x.employeeId);
+    const kind = member ? classes.get(x.employeeId) : null;
+    const person = byPerson.get(x.employeeId) ?? { employeeId: x.employeeId, here: 0, elsewhere: 0 };
+
+    person[here ? 'here' : 'elsewhere'] += x.hours;
+    byPerson.set(x.employeeId, person);
+
+    if (here) {
+      attributed += x.hours;
+
+      if (kind === 'Dedicated') {
+        dedicated += x.hours;
+      } else if (kind === 'Shared') {
+        shared += x.hours;
+      } else {
+        // not a member, or a member only through an inactive POD
+        nonMember += x.hours;
+      }
+    } else if (member && kind === 'Dedicated') {
+      dedicatedElsewhere += x.hours;
+    }
+  }
 
   return {
     podId,
-    name: pod?.name ?? podId,
-    code: pod?.code ?? '',
-    active: pod ? pod.active !== false : false,
-    members: members.length,
-    fte: round(fte),
-    capacity: round(capacity),
-    effort: round(effort),
-    memberEffort: round(effort - nonMemberEffort),
-    nonMemberEffort: round(nonMemberEffort),
-    utilization: percent(effort, capacity),
-    items: items.length,
-    committed: committedItems.length,
-    completed,
-    completion: percent(completed, committedItems.length),
-    blocked: items.filter((i) => i.blocked).length,
-    remaining: round(sum(items.filter((i) => i.status !== 'Done'), (i) => i.remainingHours)),
-    productionBugs: items.filter((i) => i.productionBug).length,
-  };
-}
-
-/** Summaries of every POD (active and inactive), sorted by name. */
-export function podSummaries(model) {
-  return (model.pods ?? []).map((p) => podSummary(model, p.id)).sort(byName);
-}
-
-/**
- * The overview KPIs over the active PODs: active PODs, unique members, FTE, capacity, effort, overall utilization
- * (Σ effort ÷ Σ capacity) and completion (Σ completed ÷ Σ committed).
- */
-export function overview(model) {
-  const pods = activePods(model);
-  const summaries = pods.map((p) => podSummary(model, p.id));
-  const activeIds = new Set(pods.map((p) => p.id));
-  const unique = new Set((model.memberships ?? []).filter((m) => activeIds.has(m.podId)).map((m) => m.employeeId));
-  const capacity = sum(summaries, (s) => s.capacity);
-  const effort = sum(summaries, (s) => s.effort);
-  const committed = sum(summaries, (s) => s.committed);
-  const completed = sum(summaries, (s) => s.completed);
-
-  return {
-    activePods: pods.length,
-    uniqueMembers: unique.size,
-    fte: round(sum(summaries, (s) => s.fte)),
-    capacity: round(capacity),
-    effort: round(effort),
-    utilization: percent(effort, capacity),
-    committed,
-    completed,
-    completion: percent(completed, committed),
+    attributed: round2(attributed),
+    dedicated: round2(dedicated),
+    shared: round2(shared),
+    nonMember: round2(nonMember),
+    dedicatedElsewhere: round2(dedicatedElsewhere),
+    byPerson: new Map([...byPerson].map(([id, p]) => [id, { ...p, here: round2(p.here), elsewhere: round2(p.elsewhere) }])),
   };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// POD detail
+// Capacity: Team utilization's period capacity and team utilization over chosen rows, each person once
 
-/**
- * Capacity, effort and utilization per function (PMG, Backend, Frontend, QA). Capacity is grouped by the member's
- * role, effort by the contributor's role (members and non-members alike).
- */
-const WORK_TYPE_KEYS = new Set(WORK_TYPES.map((w) => w.key));
-
-/** The work type of an effort entry; an entry without a known one counts as Other Activities, so totals reconcile. */
-function activityOf(entry) {
-  return WORK_TYPE_KEYS.has(entry.activity) ? entry.activity : 'other';
-}
-
-/**
- * POD effort distribution (design decisions 5 and 11): hours on the POD's items by work type, and each type's share
- * of the POD's consumed effort. A share of effort, never a utilization: no capacity is allocated per work type.
- * Returns `{ total, types: [{ key, label, hours, share }] }`; shares are null when the POD has no effort.
- */
-export function effortDistribution(model, podId) {
-  const entries = podEffort(model, podId);
-  const total = sum(entries, (e) => e.hours);
+/** `closedKpis` over some people's period rows, with their Σ `breakdown.capacityHours` and Σ logged hours. */
+function capacityOf(model, ids) {
+  const rows = periodRows(model);
+  const people = periodPeople(model);
+  const chosen = ids.filter((id) => rows.has(id));
+  const kpis = closedKpis(chosen.map((id) => rows.get(id)));
 
   return {
-    total: round(total),
-    types: WORK_TYPES.map((w) => {
-      const hours = sum(
-        entries.filter((e) => activityOf(e) === w.key),
-        (e) => e.hours,
-      );
-
-      return { key: w.key, label: w.label, hours: round(hours), share: percent(hours, total) };
-    }),
+    people: chosen.length,
+    capacityHours: round2(sum(chosen, (id) => people.get(id)?.breakdown?.capacityHours)),
+    loggedHours: round2(sum(chosen, (id) => rows.get(id).logged)),
+    utilization: chosen.length ? kpis.utilization : null,
   };
 }
 
 /**
- * Cross-functional contribution (design decision 11): effort hours on the POD's items by the contributor's primary
- * role (rows) and work type (columns), with row and column totals. Non-members count under their role. Aggregated
- * by role only: no individual's mix of work types is exposed.
- * Returns `{ workTypes, rows: [{ role, cells: { [type]: hours }, total }], totals: { [type]: hours }, total }`.
+ * Capacity accounting (decision 6), each person counted once:
+ * - `organization`: everyone on the roster
+ * - `pods[podId].dedicated`: the POD's Dedicated members, with `closedKpis` team utilization (across all their work),
+ *   and `homeShare`, the share of dedicated capacity used by the POD's own items (a separate figure)
+ * - `pool`: every Shared person, once
+ * - `unassigned`: the people in no active POD
+ *
+ * Σ dedicated capacity over PODs + pool + unassigned = organization.
  */
-export function contributionMatrix(model, podId) {
-  const employees = employeeMap(model);
-  const entries = podEffort(model, podId);
-  const cell = (role, type) =>
-    sum(
-      entries.filter((e) => employees.get(e.employeeId)?.role === role && activityOf(e) === type),
-      (e) => e.hours,
-    );
+export function capacity(model) {
+  const roster = (model.employees ?? []).map((e) => e.id);
+  const byClass = { Dedicated: [], Shared: [], Unassigned: [] };
 
-  const rows = ROLES.map((role) => {
-    const cells = Object.fromEntries(WORK_TYPES.map((w) => [w.key, round(cell(role, w.key))]));
-
-    return {
-      role,
-      cells,
-      total: round(sum(
-        entries.filter((e) => employees.get(e.employeeId)?.role === role),
-        (e) => e.hours,
-      )),
-    };
-  });
-
-  return {
-    workTypes: WORK_TYPES.map((w) => ({ key: w.key, label: w.label })),
-    rows,
-    totals: Object.fromEntries(effortDistribution(model, podId).types.map((t) => [t.key, t.hours])),
-    total: round(sum(entries, (e) => e.hours)),
-  };
-}
-
-/** The POD's members, sorted by name: allocation, available hours, capacity, effort, utilization and other PODs. */
-export function memberRows(model, podId) {
-  const employees = employeeMap(model);
-  const effortEntries = podEffort(model, podId);
-
-  return membersOf(model, podId)
-    .map((m) => {
-      const e = employees.get(m.employeeId);
-      const available = availableHours(e, model.period);
-      const capacity = available * (m.allocation / 100);
-      const effort = sum(
-        effortEntries.filter((x) => x.employeeId === m.employeeId),
-        (x) => x.hours,
-      );
-
-      return {
-        employeeId: m.employeeId,
-        name: e?.name ?? m.employeeId,
-        initials: initials(e?.name),
-        role: e?.role ?? '',
-        allocation: m.allocation,
-        available: round(available),
-        capacity: round(capacity),
-        effort: round(effort),
-        utilization: percent(effort, capacity),
-        otherPods: (model.memberships ?? []).filter((x) => x.employeeId === m.employeeId && x.podId !== podId).length,
-      };
-    })
-    .sort(byName);
-}
-
-const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-function dayLabel(date) {
-  const d = new Date(`${date}T00:00:00Z`);
-  return `${WEEKDAY[d.getUTCDay()]} ${d.getUTCDate()}`;
-}
-
-/** ISO week number of a date (YYYY-MM-DD). */
-function isoWeek(date) {
-  const d = new Date(`${date}T00:00:00Z`);
-  const day = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - day);
-  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
-
-  return { year: d.getUTCFullYear(), week: Math.ceil(((d - yearStart) / 86400000 + 1) / 7) };
-}
-
-function cellOf(effort, capacity) {
-  const value = percent(effort, capacity);
-  const shown = value == null ? 0 : Math.round(value);
-
-  return { value: shown, band: bandOf(shown)?.tone ?? '' };
-}
-
-/**
- * The member heatmap of a POD, in the `TeamHeatmap` shape: `{ days, dates, rows }`. A cell is the day's effort on
- * the POD's items ÷ (daily hours × allocation), or `{ label: 'Leave' }`. A release groups the days by ISO week
- * (a week of leave only reads Leave). `avg` is the member's total effort ÷ total capacity over the columns.
- */
-export function heatmapRows(model, podId) {
-  const employees = employeeMap(model);
-  const workingDays = model.period.workingDays ?? [];
-  const weekly = model.period.kind === 'release';
-  const effortEntries = podEffort(model, podId);
-
-  // Columns: one per day, or one per ISO week for a release.
-  const columns = [];
-
-  if (weekly) {
-    const byWeek = new Map();
-
-    for (const date of workingDays) {
-      const { year, week } = isoWeek(date);
-      const k = `${year}-W${week}`;
-
-      if (!byWeek.has(k)) {
-        byWeek.set(k, { label: `Wk ${week}`, dates: [] });
-        columns.push(byWeek.get(k));
-      }
-
-      byWeek.get(k).dates.push(date);
-    }
-  } else {
-    for (const date of workingDays) {
-      columns.push({ label: dayLabel(date), dates: [date] });
-    }
+  for (const id of roster) {
+    byClass[classOf(model, id)].push(id);
   }
 
-  const rows = membersOf(model, podId)
-    .map((m) => {
-      const e = employees.get(m.employeeId);
-      const daily = (e?.dailyHours ?? 8) * (m.allocation / 100);
-      const hoursByDate = new Map();
+  const pods = {};
 
-      for (const x of effortEntries) {
-        if (x.employeeId === m.employeeId) {
-          hoursByDate.set(x.date, (hoursByDate.get(x.date) ?? 0) + x.hours);
-        }
-      }
+  for (const pod of activePods(model)) {
+    const ids = memberIds(model, pod.id).filter((id) => classOf(model, id) === 'Dedicated');
+    const dedicated = capacityOf(model, ids);
+    const effort = podEffort(model, pod.id);
+    const homeShare = percent(effort.dedicated, dedicated.capacityHours);
 
-      let totalEffort = 0;
-      let totalCapacity = 0;
+    pods[pod.id] = {
+      dedicated: {
+        ...dedicated,
+        homeEffort: effort.dedicated,
+        elsewhereEffort: effort.dedicatedElsewhere,
+        homeShare: homeShare == null ? null : Math.round(homeShare),
+      },
+    };
+  }
 
-      const cells = columns.map((col) => {
-        const present = col.dates.filter((d) => !onLeave(model, m.employeeId, d));
+  const pool = capacityOf(model, byClass.Shared);
+  const poolEffort = sum(issueHours(model).filter((x) => byClass.Shared.includes(x.employeeId)), (x) => x.hours);
 
-        if (!present.length) {
-          return { label: 'Leave' };
-        }
+  return {
+    organization: capacityOf(model, roster),
+    pods,
+    pool: { ...pool, effortHours: round2(poolEffort) },
+    unassigned: capacityOf(model, byClass.Unassigned),
+  };
+}
 
-        const effort = sum(present, (d) => hoursByDate.get(d) ?? 0);
-        const capacity = daily * present.length;
-        totalEffort += effort;
-        totalCapacity += capacity;
+// ---------------------------------------------------------------------------------------------------------------
+// Live load of members (never a POD utilization)
 
-        return cellOf(effort, capacity);
-      });
+/**
+ * `liveKpis` over the live rows of a POD's members: their load across all their work (overloaded, under-utilized,
+ * stale share). Null outside the live sprint.
+ */
+export function memberLoad(model, podId) {
+  if (model.team?.internal?.layout !== 'live') {
+    return null;
+  }
 
-      const avg = percent(totalEffort, totalCapacity);
+  const rows = loadRows(model);
 
-      return {
-        id: m.employeeId,
-        name: e?.name ?? m.employeeId,
-        initials: initials(e?.name),
-        cells,
-        avg: avg == null ? null : Math.round(avg),
-      };
-    })
-    .sort(byName);
+  return liveKpis(memberIds(model, podId).filter((id) => rows.has(id)).map((id) => rows.get(id)));
+}
 
-  return { days: columns.map((c) => c.label), dates: columns.map((c) => c.dates), rows };
+/**
+ * A POD's open work in the live (or planned) sprint: remaining hours of its assigned open issues (each person's
+ * resolved `remainingHours`, simulated assignments included), its unassigned tickets and their hours (the contract's
+ * `unassigned`), and the open items without an estimate. Null in a closed period.
+ */
+export function podOpenWork(model, podId) {
+  const layout = model.team?.internal?.layout;
+
+  if (layout !== 'live' && layout !== 'planned') {
+    return null;
+  }
+
+  const owned = new Set(podItems(model, podId).map((it) => it.key));
+  const items = new Map(period(model).items.map((it) => [it.key, it]));
+  const assigned = Object.values(model.team.internal.liveIssues ?? {})
+    .flat()
+    .filter((issue) => owned.has(issue.key) && issue.status !== 'Done');
+  const loose = (model.team.unassigned?.items ?? []).filter((issue) => owned.has(issue.key) && issue.status !== 'Done');
+  const unestimated = [...assigned, ...loose].filter((issue) => items.get(issue.key)?.estimated === false && !issue.simulated);
+
+  return {
+    remainingHours: round2(sum(assigned, (i) => i.remainingHours)),
+    unassignedHours: round2(sum(loose, (i) => i.remainingHours)),
+    unassigned: loose.map((issue) => ({ ...issue, estimated: items.get(issue.key)?.estimated !== false })),
+    unestimated: unestimated.length,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Delivery, status, stale and blocked, bottlenecks, quality
+
+/**
+ * Delivery by Pulse's commitment definition (`SprintMetrics.of`) over the committed items: done ÷ committed in story
+ * points, or in issues when none are committed in points (`unit`), and carried over (closed periods). `commitment` is
+ * null with nothing committed. With `podId` null, over every active POD's items.
+ */
+export function delivery(model, podId = null) {
+  const items = podId ? podItems(model, podId) : period(model).items.filter((it) => owningPodOf(model, it));
+  const closed = model.team?.internal?.layout === 'closed';
+  const m = sprintMetrics(
+    items
+      .filter((it) => it.committed)
+      .map((it) => ({ key: it.key, status: it.status, storyPoints: it.storyPoints, carriedOver: closed && it.status !== 'Done' })),
+  );
+
+  return { committed: m.com, done: m.dsp, commitment: m.commit, unit: m.unit, carriedOver: m.carry.length, issues: m.issues };
 }
 
 /** Items per status, in workflow order: `[{ status, count, share }]` (share in percent, null with no items). */
@@ -477,93 +393,52 @@ export function statusDistribution(model, podId) {
   });
 }
 
-function assigneeName(employees, id) {
-  return employees.get(id)?.name ?? null;
+/** The POD's items as the adapter's issues at the response's today (with Pulse's flags). */
+function podIssues(model, podId) {
+  const today = model.team?.internal?.today;
+  return podItems(model, podId).map((it) => ({ item: it, issue: issueOf(it, today) }));
 }
 
 /**
- * The POD's phase bottlenecks in the `PhaseBottlenecksCard` shape: average phase days over its Done items, and
- * the open items waiting `WAIT_DAYS` or more in Review or QA, longest first.
+ * Blocked, stale and overdue items of a POD, by Pulse's rules (`Workload.flags`: Stale after `staleDays` idle days,
+ * Overdue past the due date), longest waiting first.
  */
-export function bottlenecks(model, podId, periodShort = '') {
-  const employees = employeeMap(model);
-  const items = podItems(model, podId);
-  const done = items.filter((i) => i.status === 'Done');
-  const avg = (phase) => (done.length ? round(sum(done, (i) => i.phaseDays?.[phase]) / done.length, 1) : 0);
-
-  const stalled = items
-    .filter((i) => i.status !== 'Done')
-    .map((i) => {
-      if (i.status === 'In Review' && (i.phaseDays?.review ?? 0) >= WAIT_DAYS) {
-        return { item: i, phase: 'review', flag: 'Review wait', days: i.phaseDays.review };
-      }
-
-      if (i.status === 'In QA' && (i.phaseDays?.qa ?? 0) >= WAIT_DAYS) {
-        return { item: i, phase: 'qa', flag: 'QA wait', days: i.phaseDays.qa };
-      }
-
-      return null;
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.days - a.days || a.item.key.localeCompare(b.item.key));
-
-  return {
-    period: { short: periodShort },
-    averages: {
-      n: done.length,
-      phases: {
-        dev: { days: avg('dev') },
-        review: { days: avg('review') },
-        qa: { days: avg('qa') },
-        blocked: { days: avg('blocked') },
-      },
-    },
-    stalled: {
-      items: stalled.slice(0, STALLED_LIMIT).map((s) => ({
-        key: s.item.key,
-        summary: s.item.title,
-        assignee: assigneeName(employees, s.item.assigneeId),
-        phase: s.phase,
-        flag: s.flag,
-        days: s.days,
-        severity: s.days >= WAIT_DAYS * 2 ? 'High' : 'Medium',
-      })),
-      total: stalled.length,
-    },
-  };
-}
-
-/** Blocked items and stale items (open, idle `STALE_DAYS` or more) of a POD, longest waiting first. */
 export function staleBlocked(model, podId) {
   const employees = employeeMap(model);
-  const items = podItems(model, podId);
-  const row = (i) => ({
-    key: i.key,
-    title: i.title,
-    status: i.status,
-    assignee: assigneeName(employees, i.assigneeId),
-    blockedReason: i.blockedReason,
-    blockedDays: i.phaseDays?.blocked ?? 0,
-    idleDays: i.idleDays,
+  const row = ({ item, issue }) => ({
+    key: item.key,
+    title: item.title,
+    status: item.status,
+    assignee: employees.get(item.assigneeId)?.name ?? null,
+    blockedReason: item.blockedReason,
+    blockedDays: item.phaseDays?.blocked ?? 0,
+    idleDays: issue.idleDays,
+    flags: issue.flags.map((f) => f[1]),
   });
+  const issues = podIssues(model, podId);
+  const has = (label) => ({ issue }) => issue.flags.some((f) => f[1] === label);
 
   return {
-    blocked: items
-      .filter((i) => i.blocked)
-      .sort((a, b) => (b.phaseDays?.blocked ?? 0) - (a.phaseDays?.blocked ?? 0) || a.key.localeCompare(b.key))
+    blocked: issues
+      .filter(({ item }) => item.blocked)
+      .sort((a, b) => (b.item.phaseDays?.blocked ?? 0) - (a.item.phaseDays?.blocked ?? 0) || a.item.key.localeCompare(b.item.key))
       .map(row),
-    stale: items
-      .filter((i) => i.status !== 'Done' && i.idleDays >= STALE_DAYS)
-      .sort((a, b) => b.idleDays - a.idleDays || a.key.localeCompare(b.key))
-      .map(row),
+    stale: issues.filter(has('Stale')).sort((a, b) => b.issue.idleDays - a.issue.idleDays || a.item.key.localeCompare(b.item.key)).map(row),
+    overdue: issues.filter(has('Overdue')).sort((a, b) => a.item.key.localeCompare(b.item.key)).map(row),
   };
 }
 
-/** Bugs of a POD: totals, production bugs (open and by severity) and the production bug list. */
+/** The POD's `PhaseBottlenecksCard` payload: `PhaseDwell.averages` and `PhaseDwell.stalled` over its items. */
+export function bottlenecks(model, podId, periodShort = '') {
+  const names = new Map((model.employees ?? []).map((e) => [e.id, e.name]));
+  return bottleneckCard(podItems(model, podId), model.team?.internal?.today, names, periodShort);
+}
+
+/** Bugs of a POD: totals, production bugs (`BugStats.isProduction`: environment Production), open and by severity. */
 export function quality(model, podId) {
   const employees = employeeMap(model);
   const bugs = podItems(model, podId).filter((i) => i.type === 'Bug');
-  const production = bugs.filter((i) => i.productionBug);
+  const production = bugs.filter((i) => i.environment === 'Production');
   const bySeverity = {};
 
   for (const s of ['Critical', 'High', 'Medium', 'Low']) {
@@ -580,77 +455,75 @@ export function quality(model, podId) {
       title: i.title,
       status: i.status,
       severity: i.severity,
-      assignee: assigneeName(employees, i.assigneeId),
+      assignee: employees.get(i.assigneeId)?.name ?? null,
     })),
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Effort distribution and contribution matrix (the only new calculations)
+
+const WORK_TYPE_KEYS = new Set(WORK_TYPES.map((w) => w.key));
+
+/** The work type of an effort entry; an entry without a known one counts as Other Activities, so totals reconcile. */
+function activityOf(entry) {
+  return WORK_TYPE_KEYS.has(entry.activity) ? entry.activity : 'other';
+}
+
+/** The effort entries on a POD's items (the entries behind its per-issue hours). */
+function podEntries(model, podId) {
+  const owned = new Set(podItems(model, podId).map((it) => it.key));
+  return (period(model).effort ?? []).filter((e) => owned.has(e.itemKey));
+}
+
 /**
- * Everyone in more than one POD, sorted by name. Per POD: planned %, allocated hours, actual hours on its items,
- * variance (actual − allocated) and the actual share of available hours. Overall: total planned %, all effort ÷
- * available hours, Overallocated (planned above 100%) and Overloaded (utilization above 100%).
+ * POD effort distribution (decisions 6 and 10): hours on the POD's items by work type, and each type's share of its
+ * attributed effort. A share of effort, never a utilization. `{ total, types: [{ key, label, hours, share }] }`;
+ * shares are null with no effort.
  */
-export function sharedResources(model) {
+export function effortDistribution(model, podId) {
+  const entries = podEntries(model, podId);
+  const total = sum(entries, (e) => e.hours);
+
+  return {
+    total: round2(total),
+    types: WORK_TYPES.map((w) => {
+      const hours = sum(
+        entries.filter((e) => activityOf(e) === w.key),
+        (e) => e.hours,
+      );
+
+      return { key: w.key, label: w.label, hours: round2(hours), share: percent(hours, total) };
+    }),
+  };
+}
+
+/**
+ * Cross-functional contribution: hours on the POD's items by the contributor's primary role (rows) and work type
+ * (columns), with totals. Non-members count under their role. Aggregated by role only.
+ * `{ workTypes, rows: [{ role, cells: { [type]: hours }, total }], totals: { [type]: hours }, total }`.
+ */
+export function contributionMatrix(model, podId) {
   const employees = employeeMap(model);
-  const pods = new Map((model.pods ?? []).map((p) => [p.id, p]));
-  const byEmployee = new Map();
+  const entries = podEntries(model, podId);
+  const roleOf = (e) => employees.get(e.employeeId)?.role;
 
-  for (const m of model.memberships ?? []) {
-    if (!byEmployee.has(m.employeeId)) {
-      byEmployee.set(m.employeeId, []);
-    }
+  const rows = ROLES.map((role) => {
+    const mine = entries.filter((e) => roleOf(e) === role);
+    const cells = Object.fromEntries(WORK_TYPES.map((w) => [w.key, round2(sum(mine.filter((e) => activityOf(e) === w.key), (e) => e.hours))]));
 
-    byEmployee.get(m.employeeId).push(m);
-  }
+    return { role, cells, total: round2(sum(mine, (e) => e.hours)) };
+  });
 
-  const idx = index(model.period);
-  const rows = [];
+  return {
+    workTypes: WORK_TYPES.map((w) => ({ key: w.key, label: w.label })),
+    rows,
+    totals: Object.fromEntries(effortDistribution(model, podId).types.map((t) => [t.key, t.hours])),
+    total: round2(sum(entries, (e) => e.hours)),
+  };
+}
 
-  for (const [employeeId, memberships] of byEmployee) {
-    if (memberships.length < 2) {
-      continue;
-    }
-
-    const e = employees.get(employeeId);
-    const available = availableHours(e, model.period);
-    const entries = idx.effortByEmployee.get(employeeId) ?? [];
-    const totalEffort = sum(entries, (x) => x.hours);
-    const totalAllocation = sum(memberships, (m) => m.allocation);
-    const utilization = percent(totalEffort, available);
-
-    rows.push({
-      employeeId,
-      name: e?.name ?? employeeId,
-      initials: initials(e?.name),
-      role: e?.role ?? '',
-      available: round(available),
-      pods: memberships
-        .map((m) => {
-          const allocated = available * (m.allocation / 100);
-          const actual = sum(
-            entries.filter((x) => idx.itemsByKey.get(x.itemKey)?.podId === m.podId),
-            (x) => x.hours,
-          );
-
-          return {
-            podId: m.podId,
-            code: pods.get(m.podId)?.code ?? '',
-            name: pods.get(m.podId)?.name ?? m.podId,
-            allocation: m.allocation,
-            allocatedHours: round(allocated),
-            actualHours: round(actual),
-            variance: round(actual - allocated),
-            actualShare: percent(actual, available),
-          };
-        })
-        .sort(byName),
-      totalAllocation,
-      effort: round(totalEffort),
-      utilization,
-      overallocated: totalAllocation > 100,
-      overloaded: utilization != null && utilization > 100,
-    });
-  }
-
-  return rows.sort(byName);
+/** Every POD, sorted by name, with its id, name, code and whether it is active (the comparison's rows). */
+export function podList(model) {
+  return (model.pods ?? []).map((p) => ({ podId: p.id, name: p.name, code: p.code, active: p.active !== false })).sort(byName);
 }

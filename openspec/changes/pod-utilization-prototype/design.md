@@ -150,7 +150,7 @@ Unchanged from the approved revision:
 
 | Metric | Derived from |
 | --- | --- |
-| Organization capacity | Σ `breakdown.capacityHours` of the period rows of everyone in an active POD (each row once) |
+| Organization capacity | Σ `breakdown.capacityHours` of the period rows of everyone on the roster (each row once), so Unassigned people and their Unmapped work sit inside the organization totals |
 | Dedicated capacity and utilization (POD) | `closedKpis(rows of its Dedicated members)`, which gives Σ capacity hours and team utilization, exactly as People's team figure is calculated |
 | Shared pool capacity and utilization | `closedKpis(rows of all Shared people)` |
 | Members' live load (POD) | `liveKpis(live rows of its members)`: overloaded, under-utilized, stale alert. Labelled "members' load across all work", never POD utilization |
@@ -184,6 +184,7 @@ The existing forecast decides everything:
   - after = `toAfter` = round((`work` + ticket hours ÷ `focus`) ÷ `cap` × 100)
   - free capacity now = `capacityHoursLeft` − `remainingHours`; after = now − ticket hours
 - **Sprint fit,** using the `ActionCenter.forecast` mirror over the member's open issues plus the ticket, in due-date order: the percentage that fits and the issues that would carry over, with `FORECAST_FIT_TONES`. It replaces any new deadline logic.
+  - The mirror is totals-based: carry-over appears only once the remaining work exceeds the capacity left, so sprint fit drops below 100% exactly when the projected forecast goes above 100%. A due-date clash at a lower forecast is not detected, and no scenario claims it (decided 2026-12-15 during task 10.3: keep the exact mirror, add no deadline math).
 - **Order among free members:** most free capacity after assignment first, then lower `util`, then name.
   - This is the one deliberate extension to rebalance, which takes the first person by `util`. Capacity weighting is what the brief asks for, and it uses only existing fields.
   - Historical utilization, role, ticket counts and experience are not used.
@@ -300,7 +301,6 @@ The POD effort distribution donut and the cross-functional contribution matrix a
 10. A member with 2 leave days in the remaining sprint: `capacityDays` 3, 18 h, with the days listed as excluded.
 11. A member onboarding (no forecast, not free) and one with an overdue issue (not free).
 12. A Shared member above 100% with a To Do issue, and a free member in the same POD: the per-POD rebalance suggestion appears.
-13. A member whose sprint fit drops below 100% after a ticket (a due-date clash): Available for assignment, not Best capacity fit, with the carry-over issue named.
 
 ### 16. Tests
 

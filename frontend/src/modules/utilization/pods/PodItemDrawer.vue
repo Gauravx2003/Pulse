@@ -34,7 +34,14 @@ const employees = computed(() => new Map(props.model.employees.map((e) => [e.id,
 
 const item = computed(() => (props.itemKey ? props.model.period.items.find((i) => i.key === props.itemKey) ?? null : null));
 
-const podName = computed(() => props.model.pods.find((p) => p.id === item.value?.podId)?.name ?? item.value?.podId ?? '');
+// the POD whose Owning POD value the item carries (ignoring case); none for Unmapped work (transition, see 12.4)
+const owner = computed(() => {
+  const value = String(item.value?.owningPod ?? '').trim().toLowerCase();
+
+  return value ? props.model.pods.find((p) => p.owningPodValue.trim().toLowerCase() === value) ?? null : null;
+});
+
+const podName = computed(() => owner.value?.name ?? 'Unmapped');
 
 const assignee = computed(() => employees.value.get(item.value?.assigneeId)?.name ?? 'Unassigned');
 
@@ -44,7 +51,7 @@ const contributors = computed(() => {
     return [];
   }
 
-  const members = new Set(props.model.memberships.filter((m) => m.podId === item.value.podId).map((m) => m.employeeId));
+  const members = new Set(props.model.memberships.filter((m) => m.podId === owner.value?.id).map((m) => m.employeeId));
   const byEmployee = new Map();
 
   for (const e of props.model.period.effort) {
@@ -77,7 +84,7 @@ const phases = computed(() => PHASES.map((p) => ({ ...p, days: item.value?.phase
       <div class="badges">
         <Badge :text="item.status" :tone="item.blocked ? 'danger' : statusTone(item.status)" />
         <Badge :text="item.type" />
-        <Badge v-if="item.productionBug" :text="`Production bug · ${item.severity}`" tone="danger" />
+        <Badge v-if="item.environment === 'Production'" :text="`Production bug · ${item.severity}`" tone="danger" />
         <Badge v-if="item.committed" text="Committed" tone="info" />
         <Badge text="Demo" tone="accent" />
       </div>

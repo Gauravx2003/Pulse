@@ -8,7 +8,7 @@ import { computed } from 'vue';
 import { Badge, UtilizationMeter } from '@/kit/index.js';
 import { PlCard, PlTable } from '@/ui/index.js';
 import { hours, pct } from '../../work/presentation.js';
-import { bandOf, sharedResources } from './podMetrics.js';
+import { bandOf, sharedResources } from './podMetricsLegacy.js';
 
 const props = defineProps({
   /** `{ pods, memberships, employees, period }` (podMetrics) */

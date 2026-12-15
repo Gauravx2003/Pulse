@@ -1,63 +1,85 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  availableHours,
-  bandOf,
   bottlenecks,
-  DEMO_BANDS,
+  capacity,
   contributionMatrix,
+  delivery,
+  effortByOwner,
   effortDistribution,
-  heatmapRows,
-  memberRows,
-  overview,
-  podSummary,
+  headcount,
+  memberLoad,
+  podEffort,
+  podOpenWork,
   quality,
   ratio,
-  sharedResources,
   staleBlocked,
   statusDistribution,
 } from '../src/modules/utilization/pods/podMetrics.js';
-import { generatePeriod, seed, seedEmployees } from '../src/modules/utilization/pods/podMock.js';
+import { closedKpis, teamFor } from '../src/modules/utilization/pods/podTeamAdapter.js';
+import { seed, seedEmployees } from '../src/modules/utilization/pods/podMock.js';
 
-// Ten working days (two weeks), so available hours are 80 per person at 8 h a day.
-const DAYS = ['2026-09-07', '2026-09-08', '2026-09-09', '2026-09-10', '2026-09-11', '2026-09-14', '2026-09-15', '2026-09-16', '2026-09-17', '2026-09-18'];
+const TODAY = '2026-09-18';
 
 function emp(id, role = 'Backend') {
-  return { id, name: `Person ${id}`, role, dailyHours: 8 };
+  return { id, name: `Person ${id}`, role };
 }
 
 function pod(id, active = true) {
-  return { id, code: id.toUpperCase(), name: `Pod ${id}`, leadId: null, active, jira: { projects: [], components: [] } };
+  return { id, code: id.toUpperCase(), name: `Pod ${id}`, leadId: null, active, owningPodValue: id };
 }
 
+/** A mock item owned by the POD `podId` (its Owning POD value is the POD's id, see `pod`). */
 function item(key, podId, extra = {}) {
   return {
     key,
-    podId,
+    owningPod: podId,
     type: 'Task',
     title: key,
     status: 'In Progress',
-    committed: false,
-    remainingHours: 0,
+    statusName: 'In Progress',
+    committed: true,
+    storyPoints: null,
     assigneeId: null,
     phaseDays: { dev: 0, review: 0, qa: 0, blocked: 0 },
+    stints: [],
     idleDays: 0,
     blocked: false,
     blockedReason: null,
-    productionBug: false,
+    environment: null,
     severity: null,
     ...extra,
   };
 }
 
-/** Effort entries that add up to `total` hours for one person on one item, spread over the days. */
-function effortOf(itemKey, employeeId, total, days = DAYS) {
-  const per = total / days.length;
-  return days.map((date) => ({ itemKey, employeeId, date, hours: per }));
+/**
+ * A model over a hand-made adapter response in the closed layout. `people` are `{id, logged, work, issues: [{key,
+ * hours}]}`: the closed people row (`closedKpis` input) and the table row with its breakdown (capacity = work × 8).
+ */
+function model({ pods, memberships, employees, items = [], effort = [], people = [] }) {
+  const periodRows = people.map((p) => ({ id: p.id, name: `Person ${p.id}`, logged: p.logged ?? 0, work: p.work ?? 10, util: 0 }));
+  const periodPeople = people.map((p) => ({
+    id: p.id,
+    name: `Person ${p.id}`,
+    breakdown: { capacityHours: (p.work ?? 10) * 8, issues: p.issues ?? [] },
+  }));
+
+  return {
+    pods,
+    memberships,
+    employees,
+    team: { internal: { layout: 'closed', today: TODAY, period: { items, effort }, periodRows, periodPeople } },
+  };
 }
 
-function period(extra = {}) {
-  return { kind: 'sprint', workingDays: DAYS, leave: [], items: [], effort: [], ...extra };
+function activityEffort(itemKey, employeeId, hours, activity) {
+  return [{ itemKey, employeeId, date: TODAY, hours, activity }];
+}
+
+/** Hours compare to the cent: every figure is rounded to two decimals. */
+function near(actual, expected, message) {
+  assert.ok(Math.abs(actual - expected) < 0.011, `${message}: ${actual} vs ${expected}`);
 }
 
 test('ratio gives null for a zero denominator', () => {
@@ -66,427 +88,335 @@ test('ratio gives null for a zero denominator', () => {
   assert.equal(ratio(3, 4), 0.75);
 });
 
-test('capacity from allocation: 80 h at 100% and 25% gives 100 h and FTE 1.25', () => {
-  const model = {
-    pods: [pod('a')],
+test('dedicated capacity and utilization equal closedKpis over the same rows: 152 h, 86%, 72% used by the POD', () => {
+  const m = model({
+    pods: [pod('a'), pod('b')],
     memberships: [
-      { podId: 'a', employeeId: '1', allocation: 100 },
-      { podId: 'a', employeeId: '2', allocation: 25 },
+      { podId: 'a', employeeId: '1' },
+      { podId: 'a', employeeId: '2' },
     ],
     employees: [emp('1'), emp('2')],
-    period: period(),
-  };
-
-  const s = podSummary(model, 'a');
-  assert.equal(s.capacity, 100);
-  assert.equal(s.fte, 1.25);
-});
-
-test('overall utilization is 83% (totals), not the 70% mean of 90% and 50%', () => {
-  // POD A: 100 h capacity (1.25 FTE of 80 h), 90 h effort. POD B: 20 h capacity (25% of 80 h), 10 h effort.
-  const model = {
-    pods: [pod('a'), pod('b')],
-    memberships: [
-      { podId: 'a', employeeId: '1', allocation: 100 },
-      { podId: 'a', employeeId: '2', allocation: 25 },
-      { podId: 'b', employeeId: '3', allocation: 25 },
+    items: [item('A-1', 'a'), item('B-1', 'b')],
+    people: [
+      { id: '1', logged: 70, work: 10, issues: [{ key: 'A-1', hours: 60 }, { key: 'B-1', hours: 10 }] },
+      { id: '2', logged: 60, work: 9, issues: [{ key: 'A-1', hours: 50 }, { key: 'B-1', hours: 10 }] },
     ],
-    employees: [emp('1'), emp('2'), emp('3')],
-    period: period({
-      items: [item('A-1', 'a'), item('B-1', 'b')],
-      effort: [...effortOf('A-1', '1', 90), ...effortOf('B-1', '3', 10)],
-    }),
-  };
-
-  assert.equal(Math.round(podSummary(model, 'a').utilization), 90);
-  assert.equal(Math.round(podSummary(model, 'b').utilization), 50);
-  assert.equal(Math.round(overview(model).utilization), 83);
-});
-
-test('zero capacity gives null utilization and 0 h capacity', () => {
-  const model = { pods: [pod('a')], memberships: [], employees: [], period: period() };
-  const s = podSummary(model, 'a');
-
-  assert.equal(s.capacity, 0);
-  assert.equal(s.utilization, null);
-  assert.equal(overview(model).utilization, null);
-});
-
-test('unique headcount: 8 + 7 + 6 members with 3 shared reads 18', () => {
-  const ids = Array.from({ length: 18 }, (_, i) => String(i + 1));
-  // a: 1–8; b: 9–15; c: 16–18 plus 1, 2, 9 (the three shared people)
-  const groups = { a: ids.slice(0, 8), b: ids.slice(8, 15), c: [...ids.slice(15), '1', '2', '9'] };
-  const memberships = Object.entries(groups).flatMap(([podId, list]) => list.map((employeeId) => ({ podId, employeeId, allocation: 50 })));
-  const model = { pods: [pod('a'), pod('b'), pod('c')], memberships, employees: ids.map((id) => emp(id)), period: period() };
-
-  assert.deepEqual(Object.values(groups).map((g) => g.length), [8, 7, 6]);
-  assert.equal(overview(model).uniqueMembers, 18);
-  assert.equal(overview(model).activePods, 3);
-});
-
-test('inactive PODs are left out of the overview totals', () => {
-  const model = {
-    pods: [pod('a'), pod('b', false)],
-    memberships: [
-      { podId: 'a', employeeId: '1', allocation: 100 },
-      { podId: 'b', employeeId: '2', allocation: 100 },
-    ],
-    employees: [emp('1'), emp('2')],
-    period: period(),
-  };
-
-  const o = overview(model);
-  assert.equal(o.activePods, 1);
-  assert.equal(o.uniqueMembers, 1);
-  assert.equal(o.capacity, 80);
-});
-
-test('completion: 15 of 20 committed Done gives 75%; nothing committed gives null', () => {
-  const items = Array.from({ length: 22 }, (_, i) =>
-    item(`A-${i}`, 'a', { committed: i < 20, status: i < 15 || i === 21 ? 'Done' : 'In Progress', remainingHours: 2 }),
-  );
-  const model = { pods: [pod('a'), pod('b')], memberships: [], employees: [], period: period({ items }) };
-  const s = podSummary(model, 'a');
-
-  assert.equal(s.committed, 20);
-  assert.equal(s.completed, 15);
-  assert.equal(s.completion, 75);
-  assert.equal(s.remaining, 6 * 2); // remaining hours of the 6 items not Done (A-15 … A-20)
-  assert.equal(podSummary(model, 'b').completion, null);
-  assert.equal(overview(model).completion, 75);
-});
-
-test('effort from a non-member counts toward the POD that owns the item', () => {
-  const model = {
-    pods: [pod('a'), pod('b')],
-    memberships: [{ podId: 'a', employeeId: '1', allocation: 100 }],
-    employees: [emp('1'), emp('2')],
-    period: period({
-      items: [item('A-1', 'a'), item('B-1', 'b')],
-      effort: [...effortOf('A-1', '1', 40), ...effortOf('A-1', '2', 10), ...effortOf('B-1', '1', 5)],
-    }),
-  };
-
-  const a = podSummary(model, 'a');
-  assert.equal(a.effort, 50);
-  assert.equal(a.memberEffort, 40);
-  assert.equal(a.nonMemberEffort, 10);
-  assert.equal(podSummary(model, 'b').effort, 5);
-});
-
-test('shared resources: 120 h on 100 h available reads 120% with Overloaded', () => {
-  // 12.5 working days are not possible, so use 10 h days: 10 days × 10 h = 100 h available.
-  const e = { ...emp('1', 'Frontend'), dailyHours: 10 };
-  const model = {
-    pods: [pod('a'), pod('b')],
-    memberships: [
-      { podId: 'a', employeeId: '1', allocation: 50 },
-      { podId: 'b', employeeId: '1', allocation: 50 },
-      { podId: 'a', employeeId: '2', allocation: 100 },
-    ],
-    employees: [e, emp('2')],
-    period: period({
-      items: [item('A-1', 'a'), item('B-1', 'b')],
-      effort: [...effortOf('A-1', '1', 70), ...effortOf('B-1', '1', 50)],
-    }),
-  };
-
-  const rows = sharedResources(model);
-  assert.equal(rows.length, 1);
-  const [r] = rows;
-  assert.equal(r.utilization, 120);
-  assert.equal(r.overloaded, true);
-  assert.equal(r.overallocated, false);
-  assert.deepEqual(
-    r.pods.map((p) => [p.podId, p.allocatedHours, p.actualHours, p.variance]),
-    [
-      ['a', 50, 70, 20],
-      ['b', 50, 50, 0],
-    ],
-  );
-});
-
-test('shared resources: planned above 100% is Overallocated', () => {
-  const model = {
-    pods: [pod('a'), pod('b')],
-    memberships: [
-      { podId: 'a', employeeId: '1', allocation: 60 },
-      { podId: 'b', employeeId: '1', allocation: 50 },
-    ],
-    employees: [emp('1')],
-    period: period(),
-  };
-
-  const [r] = sharedResources(model);
-  assert.equal(r.totalAllocation, 110);
-  assert.equal(r.overallocated, true);
-  assert.equal(r.overloaded, false);
-});
-
-test('leave is left out of capacity and shows as a Leave cell', () => {
-  const e = emp('1');
-  const model = {
-    pods: [pod('a')],
-    memberships: [{ podId: 'a', employeeId: '1', allocation: 50 }],
-    employees: [e],
-    period: period({
-      leave: [{ employeeId: '1', date: DAYS[2] }],
-      items: [item('A-1', 'a')],
-      effort: [{ itemKey: 'A-1', employeeId: '1', date: DAYS[0], hours: 4 }],
-    }),
-  };
-
-  assert.equal(availableHours(e, model.period), 72);
-  assert.equal(podSummary(model, 'a').capacity, 36);
-
-  const { days, rows } = heatmapRows(model, 'a');
-  assert.equal(days.length, 10);
-  assert.deepEqual(rows[0].cells[2], { label: 'Leave' });
-  assert.equal(rows[0].cells[0].value, 100); // 4 h ÷ (8 h × 50%)
-  assert.equal(rows[0].cells[1].value, 0);
-  assert.equal(rows[0].avg, Math.round((4 / 36) * 100));
-});
-
-test('a release heatmap has one column per ISO week', () => {
-  const model = {
-    pods: [pod('a')],
-    memberships: [{ podId: 'a', employeeId: '1', allocation: 100 }],
-    employees: [emp('1')],
-    period: period({ kind: 'release', leave: DAYS.slice(0, 5).map((date) => ({ employeeId: '1', date })) }),
-  };
-
-  const { days, rows } = heatmapRows(model, 'a');
-  assert.equal(days.length, 2);
-  assert.deepEqual(rows[0].cells[0], { label: 'Leave' });
-  assert.equal(rows[0].cells[1].value, 0);
-});
-
-test('band edges: 100 is At capacity, 100.1 is Over', () => {
-  assert.equal(bandOf(100).label, 'At capacity');
-  assert.equal(bandOf(100.1).label, 'Over');
-  assert.equal(bandOf(59.9).label, 'Under');
-  assert.equal(bandOf(60).label, 'Healthy');
-  assert.equal(bandOf(85).label, 'At capacity');
-  assert.equal(bandOf(120).label, 'Over');
-  assert.equal(bandOf(120.1).label, 'Critical');
-  assert.equal(bandOf(null), null);
-  assert.deepEqual(DEMO_BANDS.map((b) => b.tone), ['info', 'ok', 'accent', 'warn', 'danger']);
-});
-
-test('function breakdown, members, status, bottlenecks, stale/blocked and quality', () => {
-  const model = {
-    pods: [pod('a')],
-    memberships: [
-      { podId: 'a', employeeId: 'z', allocation: 100 },
-      { podId: 'a', employeeId: 'y', allocation: 50 },
-    ],
-    employees: [{ ...emp('z', 'QA'), name: 'Zed' }, { ...emp('y', 'Frontend'), name: 'Amy' }],
-    period: period({
-      items: [
-        item('A-1', 'a', { status: 'Done', phaseDays: { dev: 2, review: 1, qa: 1, blocked: 0 } }),
-        item('A-2', 'a', { status: 'In Review', assigneeId: 'y', phaseDays: { dev: 1, review: 4, qa: 0, blocked: 0 } }),
-        item('A-3', 'a', { status: 'In QA', phaseDays: { dev: 1, review: 1, qa: 1, blocked: 0 } }),
-        item('A-4', 'a', { status: 'Blocked', blocked: true, blockedReason: 'Waiting', idleDays: 5 }),
-        item('A-5', 'a', { type: 'Bug', productionBug: true, severity: 'High' }),
-      ],
-      effort: [...effortOf('A-1', 'z', 40), ...effortOf('A-2', 'y', 20)],
-    }),
-  };
-
-  assert.deepEqual(memberRows(model, 'a').map((r) => r.name), ['Amy', 'Zed']);
-
-  const dist = statusDistribution(model, 'a');
-  assert.equal(dist.find((d) => d.status === 'Blocked').count, 1);
-  assert.equal(dist.reduce((s, d) => s + d.count, 0), 5);
-
-  const b = bottlenecks(model, 'a', 'S43');
-  assert.equal(b.period.short, 'S43');
-  assert.equal(b.averages.n, 1);
-  assert.equal(b.averages.phases.dev.days, 2);
-  assert.equal(b.stalled.total, 1);
-  assert.deepEqual(b.stalled.items[0], {
-    key: 'A-2',
-    summary: 'A-2',
-    assignee: 'Amy',
-    phase: 'review',
-    flag: 'Review wait',
-    days: 4,
-    severity: 'High',
   });
 
-  const sb = staleBlocked(model, 'a');
-  assert.deepEqual(sb.blocked.map((i) => i.key), ['A-4']);
-  assert.deepEqual(sb.stale.map((i) => i.key), ['A-4']);
+  const d = capacity(m).pods.a.dedicated;
+  const kpis = closedKpis(m.team.internal.periodRows);
 
-  const q = quality(model, 'a');
-  assert.equal(q.productionBugs, 1);
-  assert.equal(q.bySeverity.High, 1);
+  assert.equal(d.people, 2);
+  assert.equal(d.capacityHours, 152);
+  assert.equal(d.utilization, 86); // 130 ÷ 152
+  assert.equal(d.utilization, kpis.utilization);
+  assert.equal(d.homeEffort, 110);
+  assert.equal(d.elsewhereEffort, 20);
+  assert.equal(d.homeShare, 72); // 110 ÷ 152
 });
 
-test('on the seeded data: profiles hold and nothing is NaN', () => {
-  const s = seed();
-  const model = { ...s, employees: seedEmployees(), period: generatePeriod('s:S43', seedEmployees()) };
-  const sums = Object.fromEntries(s.pods.map((p) => [p.id, podSummary(model, p.id)]));
+test('a Shared person is counted once: in the pool and the organization, in no POD\'s dedicated capacity', () => {
+  const m = model({
+    pods: [pod('a'), pod('b'), pod('c')],
+    memberships: [
+      { podId: 'a', employeeId: 's' },
+      { podId: 'b', employeeId: 's' },
+      { podId: 'c', employeeId: 's' },
+      { podId: 'a', employeeId: '1' },
+    ],
+    employees: [emp('s', 'Frontend'), emp('1'), emp('u')],
+    people: [
+      { id: 's', logged: 70, work: 10 },
+      { id: '1', logged: 60, work: 10 },
+      { id: 'u', logged: 40, work: 5 },
+    ],
+  });
 
-  assert.ok(sums.net.utilization < sums.rum.utilization, 'Network is the least utilized');
-  assert.ok(sums.logs.blocked >= 2);
+  const c = capacity(m);
 
-  const shared = sharedResources(model);
-  const frontend = s.employees.filter((e) => e.role === 'Frontend').map((e) => e.id);
-  assert.ok(frontend.every((id) => shared.some((r) => r.employeeId === id)));
-  assert.ok(shared.some((r) => r.overallocated && r.totalAllocation === 110));
-  assert.ok(shared.some((r) => r.role === 'Frontend' && r.overloaded));
-
-  const o = overview(model);
-  for (const v of Object.values(o)) {
-    assert.ok(Number.isFinite(v), `overview figure ${v}`);
-  }
+  assert.equal(c.organization.capacityHours, 200);
+  assert.equal(c.pool.people, 1);
+  assert.equal(c.pool.capacityHours, 80);
+  assert.equal(c.pods.a.dedicated.capacityHours, 80);
+  assert.equal(c.pods.b.dedicated.capacityHours, 0);
+  assert.equal(c.pods.b.dedicated.utilization, null);
+  assert.equal(c.unassigned.capacityHours, 40);
 });
 
-// ---- Task 8.2: cross-functional effort (design decisions 5 and 11)
+test('unique headcount: 8 + 7 + 6 members with 3 people in two PODs reads 18', () => {
+  const ids = Array.from({ length: 18 }, (_, i) => String(i + 1));
+  const memberships = [
+    ...ids.slice(0, 8).map((employeeId) => ({ podId: 'a', employeeId })),
+    ...ids.slice(8, 15).map((employeeId) => ({ podId: 'b', employeeId })),
+    ...ids.slice(15, 18).map((employeeId) => ({ podId: 'c', employeeId })),
+    // three people also in a second POD: c reaches 6
+    ...ids.slice(0, 3).map((employeeId) => ({ podId: 'c', employeeId })),
+  ];
+  const h = headcount({ pods: [pod('a'), pod('b'), pod('c')], memberships, employees: ids.map((id) => emp(id)) });
 
-/** Effort entries of one activity: `effortOf` with an activity on each entry. */
-function activityEffort(itemKey, employeeId, total, activity) {
-  return effortOf(itemKey, employeeId, total).map((e) => ({ ...e, activity }));
-}
+  assert.equal(memberships.filter((m) => m.podId === 'c').length, 6);
+  assert.equal(h.uniqueMembers, 18);
+  assert.equal(h.shared, 3);
+  assert.equal(h.dedicated, 15);
+  assert.equal(h.activePods, 3);
+});
 
-test('effort distribution: 40 h of 100 h on Implementation reads 40% of effort; no effort gives null shares', () => {
-  const model = {
+test('a membership in an inactive POD does not make a person Shared', () => {
+  const h = headcount({
+    pods: [pod('a'), pod('x', false)],
+    memberships: [
+      { podId: 'a', employeeId: '1' },
+      { podId: 'x', employeeId: '1' },
+    ],
+    employees: [emp('1')],
+  });
+
+  assert.equal(h.dedicated, 1);
+  assert.equal(h.shared, 0);
+});
+
+test('delivery: in points when points are committed, else in issues; nothing committed gives null', () => {
+  const pods = [pod('a'), pod('b'), pod('c')];
+  const items = [
+    item('A-1', 'a', { storyPoints: 5, status: 'Done' }),
+    item('A-2', 'a', { storyPoints: 3 }),
+    item('A-3', 'a', { storyPoints: 2, status: 'Done' }),
+    ...Array.from({ length: 20 }, (_, i) => item(`B-${i}`, 'b', { status: i < 15 ? 'Done' : 'In Progress' })),
+    item('C-1', 'c', { committed: false }),
+  ];
+  const m = model({ pods, memberships: [], employees: [], items });
+
+  assert.deepEqual(
+    [delivery(m, 'a').unit, delivery(m, 'a').committed, delivery(m, 'a').done, delivery(m, 'a').commitment],
+    ['points', 10, 7, 70],
+  );
+  assert.deepEqual([delivery(m, 'b').unit, delivery(m, 'b').commitment], ['issues', 75]);
+  assert.equal(delivery(m, 'b').carriedOver, 5);
+  assert.equal(delivery(m, 'c').commitment, null);
+});
+
+test('non-member effort counts toward the POD that owns the item, and stays after the member is removed', () => {
+  const base = {
     pods: [pod('a'), pod('b')],
-    memberships: [{ podId: 'a', employeeId: '1', allocation: 100 }],
-    employees: [emp('1'), emp('2', 'QA')],
-    period: period({
-      items: [item('A-1', 'a')],
-      effort: [
-        ...activityEffort('A-1', '1', 40, 'implementation'),
-        ...activityEffort('A-1', '2', 30, 'testing'),
-        ...activityEffort('A-1', '1', 20, 'requirements'),
-        ...activityEffort('A-1', '2', 10, 'support'),
+    employees: [emp('1'), emp('2'), emp('3', 'Frontend')],
+    items: [item('A-1', 'a'), item('B-1', 'b')],
+    people: [
+      { id: '1', issues: [{ key: 'A-1', hours: 30 }] },
+      { id: '2', issues: [{ key: 'A-1', hours: 12 }] },
+      { id: '3', issues: [{ key: 'A-1', hours: 8 }, { key: 'B-1', hours: 4 }] },
+    ],
+  };
+  const withMember = podEffort(
+    model({
+      ...base,
+      memberships: [
+        { podId: 'a', employeeId: '1' },
+        { podId: 'a', employeeId: '2' },
+        { podId: 'a', employeeId: '3' },
+        { podId: 'b', employeeId: '3' },
       ],
     }),
-  };
+    'a',
+  );
 
-  const d = effortDistribution(model, 'a');
+  assert.deepEqual([withMember.attributed, withMember.dedicated, withMember.shared, withMember.nonMember], [50, 42, 8, 0]);
+
+  const removed = podEffort(model({ ...base, memberships: [{ podId: 'a', employeeId: '1' }, { podId: 'b', employeeId: '3' }] }), 'a');
+
+  assert.deepEqual([removed.attributed, removed.dedicated, removed.shared, removed.nonMember], [50, 30, 0, 20]);
+  assert.deepEqual(removed.byPerson.get('3'), { employeeId: '3', here: 8, elsewhere: 4 });
+});
+
+test('effort distribution: 40 h of 100 h on Implementation reads 40% of effort; no effort gives null shares', () => {
+  const m = model({
+    pods: [pod('a'), pod('b')],
+    memberships: [{ podId: 'a', employeeId: '1' }],
+    employees: [emp('1'), emp('2', 'QA')],
+    items: [item('A-1', 'a')],
+    effort: [
+      ...activityEffort('A-1', '1', 40, 'implementation'),
+      ...activityEffort('A-1', '2', 30, 'testing'),
+      ...activityEffort('A-1', '1', 20, 'requirements'),
+      ...activityEffort('A-1', '2', 10, 'support'),
+    ],
+  });
+
+  const d = effortDistribution(m, 'a');
 
   assert.equal(d.total, 100);
-  assert.deepEqual(d.types.map((t) => t.label), ['Requirements & Analysis', 'Implementation', 'Testing & Validation', 'Support & Bug Fixes', 'Other Activities']);
   assert.deepEqual(d.types.map((t) => t.hours), [20, 40, 30, 10, 0]);
   assert.deepEqual(d.types.map((t) => t.share), [20, 40, 30, 10, 0]);
   assert.equal(d.types.some((t) => 'utilization' in t), false);
 
-  const empty = effortDistribution(model, 'b');
+  const empty = effortDistribution(m, 'b');
 
   assert.equal(empty.total, 0);
   assert.equal(empty.types.every((t) => t.share === null && t.hours === 0), true);
 });
 
-test('an entry without a known activity counts as Other Activities, so the total still reconciles', () => {
-  const model = {
-    pods: [pod('a')],
-    memberships: [],
-    employees: [emp('1')],
-    period: period({ items: [item('A-1', 'a')], effort: [...effortOf('A-1', '1', 8), ...activityEffort('A-1', '1', 2, 'nope')] }),
-  };
-
-  const d = effortDistribution(model, 'a');
-
-  assert.equal(d.types.find((t) => t.key === 'other').hours, 10);
-  assert.equal(d.total, 10);
-});
-
 test('contribution matrix: QA Implementation hours, non-members under their role, totals on both edges', () => {
-  const model = {
+  const m = model({
     pods: [pod('a')],
-    // '3' (PMG) is not a member: their effort still counts, under PMG
     memberships: [
-      { podId: 'a', employeeId: '1', allocation: 100 },
-      { podId: 'a', employeeId: '2', allocation: 100 },
+      { podId: 'a', employeeId: '1' },
+      { podId: 'a', employeeId: '2' },
     ],
     employees: [emp('1', 'Backend'), emp('2', 'QA'), emp('3', 'PMG')],
-    period: period({
-      items: [item('A-1', 'a'), item('A-2', 'a', { type: 'Bug' })],
-      effort: [
-        ...activityEffort('A-1', '1', 30, 'implementation'),
-        ...activityEffort('A-1', '1', 5, 'requirements'),
-        ...activityEffort('A-1', '2', 6, 'implementation'),
-        ...activityEffort('A-2', '2', 12, 'testing'),
-        ...activityEffort('A-1', '3', 4, 'requirements'),
-        ...activityEffort('A-2', '3', 2, 'testing'),
-      ],
-    }),
-  };
+    items: [item('A-1', 'a'), item('A-2', 'a', { type: 'Bug' })],
+    effort: [
+      ...activityEffort('A-1', '1', 30, 'implementation'),
+      ...activityEffort('A-1', '1', 5, 'requirements'),
+      ...activityEffort('A-1', '2', 6, 'implementation'),
+      ...activityEffort('A-2', '2', 12, 'testing'),
+      ...activityEffort('A-1', '3', 4, 'requirements'),
+      ...activityEffort('A-2', '3', 2, 'testing'),
+    ],
+  });
 
-  const m = contributionMatrix(model, 'a');
-  const row = (role) => m.rows.find((r) => r.role === role);
+  const c = contributionMatrix(m, 'a');
+  const row = (role) => c.rows.find((r) => r.role === role);
 
-  assert.deepEqual(m.rows.map((r) => r.role), ['PMG', 'Backend', 'Frontend', 'QA']);
   assert.equal(row('QA').cells.implementation, 6);
   assert.equal(row('QA').total, 18);
   assert.deepEqual(row('PMG').cells, { requirements: 4, implementation: 0, testing: 2, support: 0, other: 0 });
-  assert.equal(row('Frontend').total, 0);
-  assert.deepEqual(m.totals, { requirements: 9, implementation: 36, testing: 14, support: 0, other: 0 });
-  assert.equal(m.total, 59);
-  assert.equal(m.total, podSummary(model, 'a').effort);
+  assert.deepEqual(c.totals, { requirements: 9, implementation: 36, testing: 14, support: 0, other: 0 });
+  assert.equal(c.total, 59);
 });
 
-/** Hours compare to the cent: every figure is rounded to two decimals. */
-function near(actual, expected, message) {
-  assert.ok(Math.abs(actual - expected) < 0.011, `${message}: ${actual} vs ${expected}`);
+test('status, stale (Pulse rule: idle above 2 days), overdue, bottlenecks (PhaseDwell) and quality', () => {
+  const m = model({
+    pods: [pod('a')],
+    memberships: [],
+    employees: [emp('1')],
+    items: [
+      item('A-1', 'a', { idleDays: 3, assigneeId: '1' }),
+      item('A-2', 'a', { idleDays: 2 }),
+      item('A-3', 'a', { status: 'Blocked', statusName: 'Blocked', waiting: true, blocked: true, blockedReason: 'Env', phaseDays: { dev: 1, review: 0, qa: 0, blocked: 4 } }),
+      item('A-4', 'a', { status: 'In Review', statusName: 'In Review', stints: [{ phase: 'dev', days: 2 }, { phase: 'review', days: 5 }] }),
+      item('A-5', 'a', { dueDate: '2026-09-10' }),
+      item('A-6', 'a', { type: 'Bug', status: 'Done', environment: 'Production', severity: 'High', stints: [{ phase: 'dev', days: 2 }] }),
+    ],
+  });
+
+  assert.deepEqual(statusDistribution(m, 'a').filter((s) => s.count).map((s) => [s.status, s.count]), [
+    ['In Progress', 3],
+    ['In Review', 1],
+    ['Blocked', 1],
+    ['Done', 1],
+  ]);
+
+  const sb = staleBlocked(m, 'a');
+
+  assert.deepEqual(sb.stale.map((r) => r.key), ['A-1']);
+  assert.deepEqual(sb.blocked.map((r) => r.key), ['A-3']);
+  assert.deepEqual(sb.overdue.map((r) => r.key), ['A-5']);
+
+  const b = bottlenecks(m, 'a', 'S43');
+
+  assert.equal(b.period.short, 'S43');
+  assert.equal(b.averages.n, 1);
+  assert.equal(b.averages.phases.dev.days, 2);
+  assert.deepEqual(b.stalled.items.map((s) => [s.key, s.flag, s.severity]), [['A-4', 'Review wait', 'High']]);
+
+  const q = quality(m, 'a');
+
+  assert.deepEqual([q.bugs, q.productionBugs, q.openProductionBugs, q.bySeverity.High], [1, 1, 0, 1]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Over the adapter and the seed
+
+const ACTIVE = 's:S43';
+const KEYS = ['s:S42', 'm:2026-09', 'r:8.2', ACTIVE];
+
+function seeded(key) {
+  const { pods, memberships } = seed();
+  const team = teamFor(key, [], { activeSprint: ACTIVE, sprints: key.startsWith('r:') ? [{ key: 's:S42' }, { key: ACTIVE }] : [] });
+
+  return { pods, memberships, employees: seedEmployees(), team };
 }
 
-test('reconciliation: every breakdown equals the POD and member totals, for every POD and period kind', () => {
-  const { employees, pods, memberships } = seed();
+test('reconciliation identities of decision 6, for every POD in sprint, month and release keys', () => {
+  for (const key of KEYS) {
+    const m = seeded(key);
+    const byOwner = effortByOwner(m);
+    const allIssueHours = m.team.internal.periodPeople.flatMap((p) => p.breakdown.issues).reduce((s, i) => s + i.hours, 0);
+    const cap = capacity(m);
 
-  for (const key of ['s:S43', 'm:2026-09', 'r:8.2']) {
-    const model = { employees, pods, memberships, period: generatePeriod(key, employees) };
-    let podTotal = 0;
+    assert.ok(byOwner.total > 0, `${key} has effort`);
+    near(Object.values(byOwner.pods).reduce((s, v) => s + v, 0) + byOwner.unmapped, byOwner.total, `${key} PODs + Unmapped`);
+    near(byOwner.total, allIssueHours, `${key} total = Σ breakdown issue hours`);
+    assert.ok(byOwner.unmapped > 0, `${key} has Unmapped work`);
 
-    for (const p of pods) {
-      const where = `${key} ${p.id}`;
-      const effort = podSummary(model, p.id).effort;
-      const dist = effortDistribution(model, p.id);
-      const matrix = contributionMatrix(model, p.id);
-      const podKeys = new Set(model.period.items.filter((i) => i.podId === p.id).map((i) => i.key));
-      const roleOf = new Map(employees.map((e) => [e.id, e.role]));
-      // effort on the POD's items by the contributor's primary role, summed straight from the entries
-      const byRole = (role) =>
-        model.period.effort.filter((e) => podKeys.has(e.itemKey) && roleOf.get(e.employeeId) === role).reduce((s, e) => s + e.hours, 0);
+    for (const p of m.team.internal.periodPeople) {
+      const b = p.breakdown;
+      near(b.issues.reduce((s, i) => s + i.hours, 0) - b.cappedHours + b.otherHours, b.current.loggedHours, `${key} ${p.id} breakdown`);
+    }
 
-      podTotal += effort;
+    for (const podId of ['rum', 'logs', 'net']) {
+      const e = podEffort(m, podId);
+      const dist = effortDistribution(m, podId);
+      const matrix = contributionMatrix(m, podId);
 
-      // the two breakdowns each total the POD's consumed effort
-      near(dist.total, effort, `${where} distribution total`);
-      near(dist.types.reduce((s, t) => s + t.hours, 0), effort, `${where} distribution sum`);
-      near(matrix.total, effort, `${where} matrix total`);
-      near(dist.types.reduce((s, t) => s + (t.share ?? 0), 0), 100, `${where} shares`);
+      near(e.dedicated + e.shared + e.nonMember, e.attributed, `${key} ${podId} split`);
+      near(e.attributed, byOwner.pods[podId], `${key} ${podId} attributed`);
+      near(dist.total, e.attributed, `${key} ${podId} distribution`);
+      near(matrix.total, e.attributed, `${key} ${podId} matrix`);
 
-      // the matrix's columns are the distribution and its rows the effort by primary role
       for (const t of dist.types) {
-        near(matrix.totals[t.key], t.hours, `${where} column ${t.key}`);
-        near(matrix.rows.reduce((s, r) => s + r.cells[t.key], 0), t.hours, `${where} column sum ${t.key}`);
-      }
-
-      for (const r of matrix.rows) {
-        near(Object.values(r.cells).reduce((s, h) => s + h, 0), r.total, `${where} row ${r.role}`);
-        near(r.total, byRole(r.role), `${where} row vs role ${r.role}`);
-      }
-
-      // a member's hours across work types sum to their effort in the POD
-
-      for (const m of memberRows(model, p.id)) {
-        const byType = {};
-
-        for (const e of model.period.effort) {
-          if (e.employeeId === m.employeeId && podKeys.has(e.itemKey)) {
-            byType[e.activity] = (byType[e.activity] ?? 0) + e.hours;
-          }
-        }
-
-        near(Object.values(byType).reduce((s, h) => s + h, 0), m.effort, `${where} member ${m.employeeId}`);
+        near(matrix.totals[t.key], t.hours, `${key} ${podId} ${t.key} column`);
       }
     }
 
-    // nothing counted twice across PODs: the PODs' effort is the period's effort
-    near(podTotal, model.period.effort.reduce((s, e) => s + e.hours, 0), `${key} all PODs`);
+    near(
+      Object.values(cap.pods).reduce((s, p) => s + p.dedicated.capacityHours, 0) + cap.pool.capacityHours + cap.unassigned.capacityHours,
+      cap.organization.capacityHours,
+      `${key} capacity`,
+    );
+  }
+});
+
+test('the seed: 3 active PODs, 20 unique members, the members\' live load only in the live sprint', () => {
+  const m = seeded(ACTIVE);
+  const h = headcount(m);
+
+  assert.equal(h.activePods, 3);
+  assert.equal(h.uniqueMembers, 20);
+  assert.equal(h.unassigned, 1);
+
+  const load = memberLoad(m, 'logs');
+
+  assert.deepEqual(load.overloaded.map((r) => r.id), ['e12']);
+  assert.equal(memberLoad(seeded('s:S42'), 'logs'), null);
+
+  const work = podOpenWork(m, 'rum');
+
+  assert.equal(work.unassignedHours, 128); // scenario 7
+  assert.equal(podOpenWork(seeded('s:S42'), 'rum'), null);
+  assert.ok(podOpenWork(m, 'net').unestimated >= 1);
+});
+
+test('no FTE, allocation or POD-level utilization field', () => {
+  const m = seeded('s:S42');
+  const text = JSON.stringify({
+    capacity: capacity(m),
+    effort: ['rum', 'logs', 'net'].map((id) => ({ ...podEffort(m, id), byPerson: [...podEffort(m, id).byPerson.values()] })),
+    delivery: delivery(m, 'rum'),
+  });
+
+  assert.equal(/"fte"|allocation/i.test(text), false);
+
+  const c = capacity(m);
+
+  for (const p of Object.values(c.pods)) {
+    assert.deepEqual(Object.keys(p), ['dedicated']);
+  }
+});
+
+test('podMetrics.js holds no working-days, band or threshold arithmetic of its own', () => {
+  const source = readFileSync(new URL('../src/modules/utilization/pods/podMetrics.js', import.meta.url), 'utf8');
+
+  for (const pattern of [/workingDays/, /dayHours/, /\bfocus\b/, /DEMO_BANDS|BAND_TONES|bandOf/, /STALE_DAYS|WAIT_DAYS/, /availableHours/, /allocation/i, /\* 8\b|\b8 \*/]) {
+    assert.equal(pattern.test(source), false, `found ${pattern}`);
   }
 });

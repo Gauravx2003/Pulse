@@ -25,7 +25,7 @@ import {
   STALE_DAYS,
   staleBlocked,
   statusDistribution,
-} from './podMetrics.js';
+} from './podMetricsLegacy.js';
 import PodItemDrawer from './PodItemDrawer.vue';
 
 const props = defineProps({
@@ -188,7 +188,8 @@ const shared = computed(() => {
     .filter((m) => m.otherPods > 0)
     .map((m) => {
       const others = props.model.memberships.filter((x) => x.employeeId === m.employeeId && x.podId !== props.pod.id);
-      const total = m.allocation + others.reduce((s, x) => s + x.allocation, 0);
+      // transition (task 9): memberships carry no allocation; 11.3 replaces this card
+      const total = m.allocation + others.reduce((s, x) => s + (x.allocation ?? 100), 0);
 
       return {
         id: m.employeeId,
@@ -197,7 +198,7 @@ const shared = computed(() => {
         role: m.role,
         here: `${m.allocation}%`,
         others: others
-          .map((x) => `${pods.get(x.podId)?.name ?? x.podId} ${x.allocation}%`)
+          .map((x) => `${pods.get(x.podId)?.name ?? x.podId} ${x.allocation ?? 100}%`)
           .sort()
           .join(' · '),
         total,
@@ -220,7 +221,7 @@ function clearFilters() {
 
 const items = computed(() =>
   props.model.period.items
-    .filter((i) => i.podId === props.pod.id)
+    .filter((i) => String(i.owningPod ?? '').toLowerCase() === props.pod.owningPodValue.toLowerCase())
     .map((i) => ({
       ...i,
       assignee: employees.value.get(i.assigneeId)?.name ?? 'Unassigned',
@@ -427,7 +428,7 @@ watch(
       <template #cell-key="{ row }"><span class="pl-key nowrap">{{ row.key }}</span></template>
       <template #cell-status="{ row }"><Badge :text="row.status" :tone="itemTone(row.status)" /></template>
       <template #cell-type="{ row }">
-        <span class="nowrap">{{ row.type }}<Badge v-if="row.productionBug" text="Prod" tone="danger" class="prod" /></span>
+        <span class="nowrap">{{ row.type }}<Badge v-if="row.environment === 'Production'" text="Prod" tone="danger" class="prod" /></span>
       </template>
     </PlTable>
   </PlCard>

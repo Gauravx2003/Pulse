@@ -225,7 +225,7 @@ Kept as they are: the switch (3.1, 3.2), drill-down and drawer (4.3), effort dis
 
 ## 9. Revised data model and store (P0)
 
-- [ ] 9.1 Revise `pods/podMock.js` (design decisions 4, 5 and 15):
+- [x] 9.1 Revise `pods/podMock.js` (design decisions 4, 5 and 15):
   - a clearly fictional roster `{id, name, role, title, level, joinedOn}`, with no skills
   - PODs with `owningPodValue`; memberships `{podId, employeeId}` with no allocation; at least four Shared Frontend engineers; one person Unassigned
   - mock holidays, leave and visits
@@ -244,7 +244,7 @@ Kept as they are: the switch (3.1, 3.2), drill-down and drawer (4.3), effort dis
   - in the active sprint, no effort after the demo date
   - every role logs at least three work types
   - a roster scan against the real-looking names agreed in review finds none
-- [ ] 9.2 Revise `pods/podStore.js` (decisions 8, 12 and 13):
+- [x] 9.2 Revise `pods/podStore.js` (decisions 8, 12 and 13):
   - key `pulse.demo.podUtilization.v2`, with the v1 key deleted
   - `savePod` validation: name, code, lead, unique case-insensitive `owningPodValue`, no duplicate member, no percentage
   - `classify`
@@ -264,16 +264,30 @@ Kept as they are: the switch (3.1, 3.2), drill-down and drawer (4.3), effort dis
   - a re-simulation replaced
   - an invalid stored assignment dropped
   - reset clears everything
-- [ ] 9.3 Move `forecastTip`, `dayTip`, `excludedNote`, `more`, the breakdown line builders and `FORECAST_ISSUE_COLUMNS` from `TeamUtilizationView.vue` into `utilization/heatmapPresentation.js`, unchanged, and import them back (decision 1).
+- [x] 9.3 Move `forecastTip`, `dayTip`, `excludedNote`, `more`, the breakdown line builders and `FORECAST_ISSUE_COLUMNS` from `TeamUtilizationView.vue` into `utilization/heatmapPresentation.js`, unchanged, and import them back (decision 1).
 
   Verify:
   - `git diff` of `TeamUtilizationView.vue` shows only removed function bodies and the new import; the template is unchanged
   - `utilization.spec.js` passes unchanged
   - lint passes
 
+  Results (2026-12-15):
+  - `npm run lint`: passes, 0 warnings
+  - `npm run build`: passes
+  - `npm run test:unit`: 49 tests, 49 pass (`podMock` 19, `podStore` 11, `podMetrics` 19)
+  - `utilization.spec.js` (chrome project): 9 passed, unchanged. A first run failed because the People template also calls `excludedNote`; importing it fixed that.
+  - `TeamUtilizationView.vue` diff: the removed helpers, the new import and `pushText` dropped from the push import (it was used only by `dayTip`). The forecast and day lines of `breakdownFormula` became `forecastLines(f)` and `dayLines(d, value)`, because they were inline and could not be imported otherwise. `periodLines` moved too.
+
+  Notes:
+  - **Transition bridge until groups 10–11** (agreed before coding): `podMetrics.js` resolves an item's POD from `owningPod` against `owningPodValue` (ignoring case), and a membership without an allocation counts as 100% (`allocationOf`). `PodManageDialog.vue` lost the allocation inputs and Jira chips and gained an Owning POD value with its match count and JQL. `PodItemDrawer.vue` and `PodDetail.vue` read `owningPod` and `environment`. The `podMetrics` unit helpers use `owningPod` and `environment`. The reconciliation test now adds Unmapped effort. 10.1, 11.2, 11.3 and 12.4 replace all of this.
+  - `e2e/pods.spec.js` imports `jiraMatches`, `OVERALLOCATED_EMPLOYEE_ID` and other exports that no longer exist, so it does not load until it is rewritten in groups 11–12. While it fails to load, a run that includes the `flows` project stops too: run single suites with `--project=chrome`.
+  - The mock now takes `generatePeriod(key, employees, { active: true })` for the live sprint, with `demoDate`, `holidays`, `visits`, `days` (day facts) and `issueHours`. `PodsView.vue` does not pass `active` yet: 10.2 / 11.1 do.
+  - Onboarding is a mock training plan (`ONBOARDING_IDS`), as in Pulse, not derived from `joinedOn`.
+  - Issue for 10.3: scenario 13 cannot happen with the `ActionCenter.forecast` mirror. Its fit is totals-based (`pct` = capacity ÷ remaining, and `carry` is non-empty only when the total exceeds capacity), so sprint fit drops below 100% exactly when the projected `util` goes above 100%. A due-date clash alone changes only the order of the carry list. The data for it is in place (e09 at 40%, plus a 10 h NET ticket due the same day as e09's issue), but the decision needs a call before 10.3. **Decided 2026-12-15:** keep the exact mirror and drop scenario 13 (design decisions 7 and 15, the spec's "Due-date clash" scenario and 10.3's check updated).
+
 ## 10. Contract adapter and pure metrics (P0)
 
-- [ ] 10.1 Revise `pods/podMetrics.js` as aggregations over adapter rows (decision 6):
+- [x] 10.1 Revise `pods/podMetrics.js` as aggregations over adapter rows (decision 6):
   - dedicated, pool and organization capacity and utilization via `closedKpis` and `breakdown.capacityHours` over the selected rows
   - members' live load via `liveKpis`
   - attributed effort and its split from `breakdown.issues[].hours` grouped by owning POD
@@ -290,7 +304,7 @@ Kept as they are: the switch (3.1, 3.2), drill-down and drawer (4.3), effort dis
   - every reconciliation identity of decision 6, for every POD in sprint, month and release keys
   - no `fte` or POD-level `utilization` field
   - `grep` finds no working-days or band arithmetic in `podMetrics.js`
-- [ ] 10.2 Add `pods/podTeamAdapter.js` (decisions 2 and 3): `teamFor(periodKey, assignments)` returns the `/utilization/team` contract for the whole roster. It uses the live layout for the active sprint (demo date), the planned layout for a sprint not started, and the closed layout otherwise, with a release showing utilization by sprint. It is built from the mirrors in decision 2's table, each with its Java source in a comment, and also returns the `PhaseBottlenecksCard` payload.
+- [x] 10.2 Add `pods/podTeamAdapter.js` (decisions 2 and 3): `teamFor(periodKey, assignments)` returns the `/utilization/team` contract for the whole roster. It uses the live layout for the active sprint (demo date), the planned layout for a sprint not started, and the closed layout otherwise, with a release showing utilization by sprint. It is built from the mirrors in decision 2's table, each with its Java source in a comment, and also returns the `PhaseBottlenecksCard` payload.
 
   Verify: `unit/podTeamAdapter.test.js` checks:
   - the response has every field People reads (`people[]`, `heatmap.rows[].cells/forecast/now`, `unassigned`, `kpis`)
@@ -306,13 +320,13 @@ Kept as they are: the switch (3.1, 3.2), drill-down and drawer (4.3), effort dis
   - `remainingHours`: a waiting issue → 0; points only → points × `hoursPerPoint`
   - `closedKpis` and `liveKpis` reproduce hand-computed team figures
   - one person's `forecast` is deep-equal across the full response and every POD filter
-- [ ] 10.3 Add `capacityFit(team, itemKey, hours, podId, {includeAll})`, the per-POD `rebalance` mirror (without `skillsMatch`), the `sprintFit` mirror of `ActionCenter.forecast`, and the assignment overlay applied inside `teamFor` (decisions 7 and 8).
+- [x] 10.3 Add `capacityFit(team, itemKey, hours, podId, {includeAll})`, the per-POD `rebalance` mirror (without `skillsMatch`), the `sprintFit` mirror of `ActionCenter.forecast`, and the assignment overlay applied inside `teamFor` (decisions 7 and 8).
 
   Verify: `unit/podTeamAdapter.test.js` checks:
   - A (33%) offered, B (70%) listed as not free
   - C (15 h free) above D (7.2 h free)
   - the 6 h of 30 h + 12 h → 60%, 12 h free, Best capacity fit projection, equal to rebalance's `toAfter`
-  - the scenario 13 due-date clash: sprint fit < 100% with the carry-over named, not Best capacity fit
+  - ~~the scenario 13 due-date clash~~ (dropped, see 9.3 notes): sprint fit < 100% only once the work exceeds the capacity left, with the carry-over named, never Best capacity fit
   - 12 → 24 h recalculating
   - onboarding, overdue, `cap` 0 and ≥ 60% members listed as not free, with reasons
   - the 36 h ticket returning no fit and the four options
@@ -323,6 +337,24 @@ Kept as they are: the switch (3.1, 3.2), drill-down and drawer (4.3), effort dis
   - two sequential assignments accumulating across PODs
   - the overlay leaving logged cells, effort and period figures unchanged
   - undo restoring the earlier forecast
+
+  Results (2026-12-15):
+  - `npm run lint`: passes, 0 warnings
+  - `npm run build`: passes (the adapter is not imported by a view yet; 11.1 wires it in)
+  - `npm run test:unit`: 73 tests, 73 pass (`podMock` 20, `podStore` 11, `podMetrics` 14, `podTeamAdapter` 28)
+  - The mock reproduces decision 15 through the mirrors: e04 20% (Best capacity fit for the 12 h RUM ticket, → 60%, 12 h free), e05 33% and e10 70% (A and B), e12 120% Over, e16 25% (QA, offered), e17 3 days / 18 h / 50% with two Leave days excluded, e13 overdue, e14 onboarding with no forecast, the 36 h Logs ticket with no fit, RUM 128 h unassigned. The scenario 12 suggestion in Logs moves e12's 6 h To Do issue to e17 (120% → 100%, 50% → 83%).
+  - No People file changed in group 10, so `utilization.spec.js` was not rerun.
+
+  Notes:
+  - **Order:** done as 10.2 → 10.1 → 10.3, because 10.1 groups the adapter's rows.
+  - **Transition (agreed before coding):** the first prototype's metrics moved unchanged to a temporary `pods/podMetricsLegacy.js`. `PodOverview.vue`, `PodDetail.vue` and `PodSharedResources.vue` import it until groups 11–12 rewrite them; those groups delete the file. Nothing new imports it. `e2e/pods.spec.js` still does not load (see 9.3).
+  - **Added to `podMock.js`:** a planned-sprint mode (`generatePeriod(key, employees, { planned: true })`: all To Do, about 20% unassigned, nothing logged), its own function and PRNG stream, so the history and the live sprint are unchanged. Nothing generated a sprint that has not started before.
+  - **`teamFor(periodKey, assignments, options)`:** `options.activeSprint` and `options.planned` come from GET /periods (`activeSprint`, the period's `planned`); `sprints` lists a release's sprints for utilization by sprint. The response carries `bottlenecks` (the `PhaseBottlenecksCard` payload) and an `internal` field that is not part of the contract: the per-person load and period rows, live issues and To Do lists the server keeps inside `TeamFormulas`, and the mock period. Only `podMetrics.js` and `capacityFit` read it.
+  - **The live sprint's history:** People shows no period rows for the live sprint, but decision 6's POD effort needs them, so `internal.periodRows` / `periodPeople` hold the same closed-layout rows up to the demo date.
+  - **Faithful consequences of the mirrors:** at the demo date 50% of the sprint has passed, above `notStartedPct` (40), so every To Do issue counts as Not started in the stale signal (`kpis.stale`, `staleIssues`, `liveKpis` over members), as in Pulse; the table's Stale column counts the Stale flag only. A simulated ticket is a To Do issue, so it is Not started too.
+  - **Mock deviations from Pulse:** a release's breakdown keeps its per-issue hours (Pulse passes no day facts for a release, so its breakdown lists none), so POD effort reads for a release. The mock records idle working days directly (`idleDays`) where Pulse counts them from the last activity. Of `Workload.flags`, Estimate +50% and Low logged time are left out: they feed no POD figure.
+  - **Decision 6 wording fixed:** organization capacity counts everyone on the roster once (it said "everyone in an active POD", which contradicted its own identity "dedicated + pool + unassigned = organization").
+  - `capacityFit` and the per-POD `podRebalance` live in `podTeamAdapter.js`, so no POD module outside it computes `util` (14.1). The team-wide `suggestion` of the live response is the same rebalance without `skillsMatch`.
 
 ## 11. Demo-flow UI (P0)
 

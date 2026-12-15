@@ -115,7 +115,7 @@ No backend, database, API, Jira, permission, calculation-engine or appraisal cha
   - its presentation: the forecast and day tooltips and breakdown lines move unchanged from `TeamUtilizationView.vue` into a shared `heatmapPresentation.js`, used by People and PODs
   - the rebalance rule for who is free for more work, its projection formula, and its suggestion (without skill matching), applied per POD
   - the existing aggregations: `closedKpis`, `liveKpis` and `plannedKpis`; the period breakdown's per-issue hours for POD effort; the commitment definition for delivery
-  - the existing rules for stale issues, phase bottlenecks and production bugs; the sprint fit (`ActionCenter.forecast`) for due-date clashes; the planned-sprint layout for upcoming tickets; utilization by sprint for releases
+  - the existing rules for stale issues, phase bottlenecks and production bugs; the sprint fit (`ActionCenter.forecast`) for carry-over; the planned-sprint layout for upcoming tickets; utilization by sprint for releases
   - the Action Center workload triggers as POD Attention reasons
 - **Reuses existing UI:**
   - `PlTable`, `PlDrawer`, `PlModal`, `PlTabs`, `PlField`, `PlAlert`, `PlConfirm`, `StatTile`, `UtilizationMeter`, `TeamHeatmap`, `Badge` and `BuildPie`

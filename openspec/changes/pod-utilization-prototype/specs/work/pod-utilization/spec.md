@@ -243,10 +243,6 @@ Primary role, skills, historical utilization, ticket counts and experience SHALL
 - **WHEN** a member has 30 h left and 6 h remaining, and the ticket needs 12 h
 - **THEN** they show 20% → 60%, 24 h → 12 h free, and Best capacity fit
 
-#### Scenario: Due-date clash
-- **WHEN** adding the ticket would push one of a member's issues past the capacity left before its due date
-- **THEN** their sprint fit drops below 100% with that issue named, and they are not the Best capacity fit
-
 #### Scenario: Hours change
 - **WHEN** RM changes the ticket's hours from 12 to 24
 - **THEN** every member's projection and label is recalculated
